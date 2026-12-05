@@ -1,0 +1,52 @@
+name: Network Scan
+
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Comma-separated hosts/CIDRs to scan"
+        required: false
+        default: "127.0.0.1"
+      ports:
+        description: "Port spec (e.g. 22,80,443)"
+        required: false
+        default: "22,80,443"
+
+permissions:
+  contents: read
+
+jobs:
+  self-scan:
+    name: netprobe self-test scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run self-test (local loopback servers)
+        run: python -m netprobe.cli --self-test
+
+      - name: Run scan against targets
+        env:
+          NP_TARGETS: ${{ github.event.inputs.targets || '127.0.0.1' }}
+          NP_PORTS: ${{ github.event.inputs.ports || '22,80,443' }}
+        run: |
+          python -m netprobe.cli $NP_TARGETS -p $NP_PORTS \
+            --format json --timeout 3 --concurrency 16 \
+            > scan-results.json
+
+      - name: Upload scan results
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-results
+          path: scan-results.json
