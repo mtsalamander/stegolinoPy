@@ -1,0 +1,182 @@
+"""Byte-level protocol parsing into a Layer tree.
+
+Byte-level protocol analysis: turn captured payloads into a parse tree.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field as dc_field
+
+TLS_CONTENT_TYPES = {
+    0x14: "ChangeCipherSpec",
+    0x15: "Alert",
+    0x16: "Handshake",
+    0x17: "ApplicationData",
+}
+
+TLS_VERSIONS = {
+    b"\x03\x01": "TLS 1.0",
+    b"\x03\x02": "TLS 1.1",
+    b"\x03\x03": "TLS 1.2",
+    b"\x03\x04": "TLS 1.3",
+}
+
+TLS_HANDSHAKE_TYPES = {
+    0: "HelloRequest",
+    1: "ClientHello",
+    2: "ServerHello",
+    11: "Certificate",
+    12: "ServerKeyExchange",
+    13: "CertificateRequest",
+    14: "ServerHelloDone",
+    15: "CertificateVerify",
+    16: "ClientKeyExchange",
+    20: "Finished",
+}
+
+
+@dataclass(slots=True)
+class Field:
+    """A single protocol field: name, value, position in the payload."""
+
+    name: str
+    value: str
+    offset: int = 0
+    length: int = 0
+
+
+@dataclass(slots=True)
+class Layer:
+    """A protocol layer with fields and nested sub-layers."""
+
+    name: str
+    fields: list[Field] = dc_field(default_factory=list)
+    children: list["Layer"] = dc_field(default_factory=list)
+
+
+def _looks_like_tls(data: bytes) -> bool:
+    return len(data) >= 5 and data[0] in TLS_CONTENT_TYPES and data[1] == 0x03
+
+
+def _parse_tls_handshake(payload: bytes, offset: int = 0) -> list[Layer]:
+    """Parse a stream of TLS handshake messages from payload bytes."""
+    layers: list[Layer] = []
+    pos = 0
+    while pos + 4 <= len(payload):
+        hs_type = payload[pos]
+        hs_length = int.from_bytes(payload[pos + 1 : pos + 4], "big")
+        end = pos + 4 + hs_length
+        body = payload[pos + 4 : end]
+        name = TLS_HANDSHAKE_TYPES.get(hs_type, f"unknown (0x{hs_type:02x})")
+        layer = Layer(
+            name=f"Handshake ({name})",
+            fields=[
+                Field("Handshake Type", name, offset + pos, 1),
+                Field("Length", str(hs_length), offset + pos + 1, 3),
+            ],
+        )
+        if hs_type == 2 and len(body) >= 38:
+            layer.fields.append(Field("Version", TLS_VERSIONS.get(body[0:2], body[0:2].hex()), offset + pos + 4, 2))
+            layer.fields.append(Field("Random", body[2:34].hex(), offset + pos + 6, 32))
+        layers.append(layer)
+        if hs_length == 0 and hs_type == 0:
+            break
+        pos = end
+    return layers
+
+
+def _parse_tls(data: bytes) -> Layer:
+    """Parse a TLS stream: sequence of records, each with optional handshake messages."""
+    root = Layer(name="TLS Stream")
+    pos = 0
+    while pos + 5 <= len(data):
+        content_type = data[pos]
+        version = data[pos + 1 : pos + 3]
+        length = int.from_bytes(data[pos + 3 : pos + 5], "big")
+        payload = data[pos + 5 : pos + 5 + length]
+        record = Layer(
+            name=f"Record ({TLS_CONTENT_TYPES.get(content_type, f'0x{content_type:02x}')})",
+            fields=[
+                Field("Content Type", TLS_CONTENT_TYPES.get(content_type, f"0x{content_type:02x}"), pos, 1),
+                Field("Version", TLS_VERSIONS.get(version, version.hex()), pos + 1, 2),
+                Field("Length", str(length), pos + 3, 2),
+            ],
+        )
+        if content_type == 0x16:
+            record.children.extend(_parse_tls_handshake(payload, pos + 5))
+        root.children.append(record)
+        if length == 0 and payload:
+            break
+        pos += 5 + length
+    return root
+
+
+def _parse_http(data: bytes) -> Layer:
+    text = data.decode("utf-8", errors="replace")
+    lines = text.split("\r\n")
+    status_line = lines[0] if lines else ""
+
+    root = Layer(name="HTTP Response")
+    if status_line:
+        parts = status_line.split(" ", 2)
+        if len(parts) >= 2:
+            root.fields.append(Field("Status Line", status_line, 0, len(status_line) + 2))
+            root.fields.append(Field("Protocol", parts[0]))
+            root.fields.append(Field("Status Code", parts[1]))
+            root.fields.append(Field("Reason", parts[2] if len(parts) > 2 else ""))
+
+    for line in lines[1:]:
+        if not line:
+            break
+        if ":" in line:
+            name, _, value = line.partition(":")
+            root.fields.append(Field(name.strip(), value.strip()))
+        else:
+            root.fields.append(Field("Header", line))
+
+    return root
+
+
+def _parse_ssh(data: bytes) -> Layer:
+    text = data.decode("utf-8", errors="replace").strip()
+    return Layer(
+        name="SSH Banner",
+        fields=[Field("Banner", text), Field("Software", text.split("-", 2)[-1] if text else "")],
+    )
+
+
+def _parse_generic(data: bytes) -> Layer:
+    printable = sum(1 for b in data if 32 <= b < 127 or b in (9, 10, 13))
+    ratio = (printable / len(data) * 100) if data else 0.0
+    return Layer(
+        name="Raw Data",
+        fields=[
+            Field("Size", str(len(data))),
+            Field("Printable", f"{ratio:.1f}%"),
+            Field("First bytes", data[:16].hex()),
+        ],
+    )
+
+
+def parse_bytes(data: bytes) -> Layer:
+    """Identify and parse a captured payload into a layer tree."""
+    if not data:
+        return Layer(name="Empty")
+    if data.startswith(b"HTTP/"):
+        return _parse_http(data)
+    if data.startswith(b"SSH-"):
+        return _parse_ssh(data)
+    if _looks_like_tls(data):
+        return _parse_tls(data)
+    return _parse_generic(data)
+
+
+def hexdump(data: bytes, width: int = 16) -> str:
+    """Classic hexdump: offset, hex bytes, ASCII column."""
+    lines: list[str] = []
+    for offset in range(0, len(data), width):
+        chunk = data[offset : offset + width]
+        hex_part = " ".join(f"{b:02x}" for b in chunk)
+        ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+        lines.append(f"{offset:08x}  {hex_part:<{width * 3 - 1}}  |{ascii_part}|")
+    return "\n".join(lines)

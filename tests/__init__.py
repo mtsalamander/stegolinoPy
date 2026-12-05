@@ -1,3 +1,6 @@
+"""Test package for netprobe.
 """
-Tests for stegolinoPy package.
+
+"""
+Tests for netprobe package.
 """

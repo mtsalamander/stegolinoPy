@@ -1,56 +1,157 @@
-# stegolinoPy
+# netprobe
 
-A Python project for stegolino.
+A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
-## Description
+Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`).
 
-This is a Python package for [describe what your project does here]. The project provides functionality for [explain key features].
+## Architecture
 
-## Features
+- **core/**: Stable contracts (models, module protocol, scan context)
+- **engine/**: Orchestration (target parsing, runner)
+- **modules/**: Each scan type is an independent module
+- **analysis/**: Raw wire capture (tee proxy) and byte-level protocol parsing
+- **output/**: Report formatters (text, JSON)
+- **gui.py** / **gui_flow.py**: Tkinter GUI and protocol dataflow animation
 
-- Easy-to-use API
-- Well-documented code
-- Comprehensive tests
-- Cross-platform compatibility
+Adding a new scan type = one new file in `modules/`, registered in `modules/__init__.py`. No core changes needed.
 
 ## Installation
-
-You can install this package using pip:
 
 ```bash
 pip install .
 ```
 
-Or from GitHub directly:
+Or from source:
 
 ```bash
-pip install git+https://github.com/yourusername/stegolinoPy.git
+pip install -e .
 ```
 
 ## Usage
 
-```python
-import stegolinoPy
+### Command line
 
-# Example usage
-result = stegolinoPy.some_function()
-print(result)
+```bash
+# Scan single host
+netprobe example.com -p 80 443
+
+# Scan CIDR range
+netprobe 192.168.1.0/24 -p 22,80,443
+
+# Multiple hosts
+netprobe host1 host2 host3 -p 1-1024
+
+# JSON output
+netprobe example.com -p 443 --format json
+
+# Verbose logging
+netprobe example.com -p 80 --verbose
 ```
 
-## Contributing
+### GUI
 
-Contributions are welcome! Please follow these steps:
+```bash
+netprobe-gui        # or: python -m netprobe.gui
+```
 
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a new Pull Request
+Features:
+
+- Targets/ports/timeout/concurrency inputs
+- Module checkboxes (generated from the registry)
+- **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
+- **Self-Test** — runs all selected modules against a local server
+- **Run Tests** — executes `pytest tests/` in-process and shows output
+- **Flow** — animated client/server protocol dataflow window
+- **Analyze** — hexdump + protocol layer tree of the selected finding
+- **Export JSON** — full report including hex-encoded captures
+- Results table has a **Capture** column showing captured byte counts.
+
+Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`); `portscan` only checks liveness.
+
+### Protocol dataflow animation
+
+```bash
+netprobe-flow        # or: python -m netprobe.gui_flow
+```
+
+Animated client/server lanes (DNS, TCP, TLS, HTTP, ICMP, APP) with Play/Pause/Step/Reset and speed control.
+
+### Python API
+
+```python
+import asyncio
+from netprobe import parse_targets, ScanRunner, default_registry, format_text
+
+async def scan():
+    targets = parse_targets(["example.com"], ["80", "443"])
+    registry = default_registry()
+    runner = ScanRunner(registry.all(), concurrency=64)
+
+    report = await runner.run(targets, ctx_timeout=2.0)
+    print(format_text(report))
+
+asyncio.run(scan())
+```
+
+## Built-in Modules
+
+- **portscan**: TCP connect port scanner (liveness only, no capture)
+- **banner**: Banner grabbing from open ports (captures banner bytes)
+- **httpprobe**: HTTP/HTTPS HEAD request probe (captures raw response)
+- **icmp**: ICMP echo (ping) host discovery (raw socket; degrades gracefully without privileges)
+- **tlsprobe**: TLS certificate inspection (captures the real handshake via tee proxy)
+
+## Raw wire capture
+
+`netprobe.analysis.capture.WireCapture` is a local TCP tee proxy: it listens on loopback, forwards every byte to the real target, and records both directions. `tlsprobe` uses it to capture genuine TLS handshake bytes (no raw-socket privileges needed). Captured bytes are hex-encoded in JSON exports and shown in the GUI's hexdump/layer-tree pane.
+
+## Byte-level protocol analysis
+
+`netprobe.analysis.parser.parse_bytes()` turns captured payloads into a `Layer` tree:
+
+- **TLS**: record framing (content type, version, length) + handshake messages (ClientHello, ServerHello, ...)
+- **HTTP**: status line and headers
+- **SSH**: banner parsing
+- Anything else: generic raw-data stats
+
+## Adding Custom Modules
+
+1. Create a new file in `src/netprobe/modules/`:
+
+```python
+from netprobe.core.module import ScanModule
+from netprobe.core.models import Finding, ScanContext, Target
+
+class MyModule(ScanModule):
+    name = "mymodule"
+
+    async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+        # Your scan logic here
+        return [Finding(...)]
+```
+
+2. Register it in `src/netprobe/modules/__init__.py`:
+
+```python
+from .mymodule import MyModule
+
+def default_registry() -> ModuleRegistry:
+    registry = ModuleRegistry()
+    # ... existing registrations ...
+    registry.register(MyModule())
+    return registry
+```
+
+The GUI module checkboxes are generated from the registry automatically.
+
+## Testing
+
+```bash
+pytest tests/
+```
+
+Tests use real local servers (loopback TCP/TLS/HTTP fixtures), no mocks. TLS fixtures generate a self-signed cert with the system `openssl`.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- Thanks to [mention any contributors or resources]
+MIT License - see LICENSE file for details

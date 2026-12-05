@@ -1,0 +1,73 @@
+"""Target parsing: hosts, CIDRs, and port lists -> Targets.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from collections.abc import Iterable
+
+from netprobe.core.models import Target
+
+
+def _parse_port_spec(spec: str) -> list[int]:
+    """Expand a port spec like '80', '80,443', '1-1024' into port numbers."""
+    ports: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s), int(hi_s)
+            if not 0 <= lo <= hi <= 65535:
+                raise ValueError(f"invalid port range: {part!r}")
+            ports.extend(range(lo, hi + 1))
+        else:
+            port = int(part)
+            if not 0 <= port <= 65535:
+                raise ValueError(f"invalid port: {port}")
+            ports.append(port)
+    return ports
+
+
+def parse_targets(hosts: Iterable[str], ports: Iterable[str] | None = None) -> list[Target]:
+    """Turn user input into concrete Targets.
+
+    hosts may contain hostnames, IPv4/IPv6 literals, and CIDR networks.
+    ports may contain port numbers and ranges; if None, port is left unset.
+    """
+    port_list: list[int] | None = None
+    if ports:
+        for spec in ports:
+            port_list = (port_list or []) + _parse_port_spec(spec)
+
+    targets: list[Target] = []
+    seen: set[tuple[str, int | None]] = set()
+
+    def add(host: str, port: int | None) -> None:
+        key = (host, port)
+        if key not in seen:
+            seen.add(key)
+            targets.append(Target(host=host, port=port))
+
+    for entry in hosts:
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "/" in entry:
+            network = ipaddress.ip_network(entry, strict=False)
+            for host in network.hosts() if network.num_addresses > 2 else []:
+                host_str = str(host)
+                if port_list is None:
+                    add(host_str, None)
+                else:
+                    for port in port_list:
+                        add(host_str, port)
+        else:
+            if port_list is None:
+                add(entry, None)
+            else:
+                for port in port_list:
+                    add(entry, port)
+
+    return targets

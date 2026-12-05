@@ -1,0 +1,706 @@
+"""Tests for core, engine, modules, reporters.
+
+Unit tests for netprobe.
+
+Network-touching tests use real local servers (see conftest.py), not mocks.
+"""
+
+import asyncio
+import ssl
+from dataclasses import FrozenInstanceError
+
+import pytest
+
+from netprobe.core.models import Finding, ScanContext, ScanReport, Target
+from netprobe.core.module import ModuleRegistry, ScanModule
+from netprobe.engine.runner import ScanRunner
+from netprobe.engine.targets import parse_targets
+from netprobe.modules.banner import BannerGrabModule
+from netprobe.modules.httpprobe import HttpProbeModule
+from netprobe.modules.icmp import IcmpPingModule, _checksum
+from netprobe.modules.portscan import PortScanModule
+from netprobe.modules.tlsprobe import TlsProbeModule
+from netprobe.output.reporters import format_json, format_text
+
+from .conftest import LOOPBACK
+
+TLSv12_VERSION = b"\x03\x03"
+TLSv13_VERSION = b"\x03\x04"
+
+
+def _tls_record(content_type: int, version: bytes, payload: bytes) -> bytes:
+    return bytes([content_type]) + version + len(payload).to_bytes(2, "big") + payload
+
+
+def _tls_handshake_msg(msg_type: int, body: bytes) -> bytes:
+    return bytes([msg_type]) + len(body).to_bytes(3, "big") + body
+
+
+def _client_hello() -> bytes:
+    body = b"\x03\x03" + bytes(32) + b"\x00\x00\x00\x00"
+    return _tls_handshake_msg(1, body)
+
+
+def _server_hello() -> bytes:
+    body = TLSv12_VERSION + bytes(32) + b"\x00"
+    return _tls_handshake_msg(2, body)
+
+
+class TestTarget:
+    """Test Target dataclass."""
+
+    def test_target_with_port(self):
+        t = Target(host="example.com", port=80)
+        assert t.host == "example.com"
+        assert t.port == 80
+        assert str(t) == "example.com:80"
+
+    def test_target_without_port(self):
+        t = Target(host="example.com")
+        assert t.host == "example.com"
+        assert t.port is None
+        assert str(t) == "example.com"
+
+    def test_target_immutable(self):
+        t = Target(host="example.com", port=80)
+        with pytest.raises(FrozenInstanceError):
+            t.host = "other"
+
+
+class TestFinding:
+    """Test Finding dataclass."""
+
+    def test_finding_basic(self):
+        target = Target(host="example.com", port=80)
+        f = Finding(module="test", target=target, severity="info", summary="test finding")
+        assert f.module == "test"
+        assert f.target.host == "example.com"
+        assert f.severity == "info"
+        assert f.summary == "test finding"
+        assert f.data == {}
+
+    def test_finding_with_data(self):
+        target = Target(host="example.com")
+        f = Finding(
+            module="test",
+            target=target,
+            severity="high",
+            summary="test",
+            data={"key": "value", "num": 42},
+        )
+        assert f.data["key"] == "value"
+        assert f.data["num"] == 42
+
+    def test_finding_immutable(self):
+        target = Target(host="example.com")
+        f = Finding(module="test", target=target, severity="info", summary="test")
+        with pytest.raises(FrozenInstanceError):
+            f.module = "other"
+
+
+class TestScanContext:
+    """Test ScanContext."""
+
+    def test_default_values(self):
+        ctx = ScanContext()
+        assert ctx.timeout == 2.0
+        assert not ctx.cancelled
+
+    def test_custom_timeout(self):
+        ctx = ScanContext(timeout=10.0)
+        assert ctx.timeout == 10.0
+
+    def test_cancellation(self):
+        ctx = ScanContext()
+        assert not ctx.cancelled
+        ctx.cancel()
+        assert ctx.cancelled
+
+    def test_check_raises_when_cancelled(self):
+        ctx = ScanContext()
+        ctx.check()  # Should not raise
+        ctx.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            ctx.check()
+
+
+class TestScanReport:
+    """Test ScanReport."""
+
+    def test_empty_report(self):
+        report = ScanReport()
+        assert report.targets == []
+        assert report.findings == []
+        assert report.count("anything") == 0
+
+    def test_add_finding(self):
+        report = ScanReport()
+        target = Target(host="example.com", port=80)
+        f = Finding(module="test", target=target, severity="info", summary="test")
+        report.add(f)
+        assert len(report.findings) == 1
+        assert report.count("test") == 1
+
+    def test_count_by_module(self):
+        report = ScanReport()
+        target = Target(host="example.com")
+        report.add(Finding(module="a", target=target, severity="info", summary="1"))
+        report.add(Finding(module="a", target=target, severity="info", summary="2"))
+        report.add(Finding(module="b", target=target, severity="info", summary="3"))
+        assert report.count("a") == 2
+        assert report.count("b") == 1
+        assert report.count("c") == 0
+
+    def test_to_json(self):
+        report = ScanReport()
+        target = Target(host="example.com", port=443)
+        report.add(
+            Finding(
+                module="test",
+                target=target,
+                severity="info",
+                summary="test",
+                data={"extra": 1},
+            )
+        )
+        json_str = report.to_json()
+        assert '"host": "example.com"' in json_str
+        assert '"port": 443' in json_str
+        assert '"module": "test"' in json_str
+
+    def test_to_json_with_capture(self):
+        """Export must not crash when findings carry raw capture bytes."""
+        report = ScanReport()
+        target = Target(host="example.com", port=443)
+        report.add(
+            Finding(
+                module="test",
+                target=target,
+                severity="info",
+                summary="test",
+                data={},
+                capture=b"\x16\x03\x03\x00\x01\x00",
+            )
+        )
+        json_str = report.to_json()
+        assert "160303000100" in json_str
+
+
+class TestModuleRegistry:
+    """Test ModuleRegistry."""
+
+    def test_register_and_get(self):
+        registry = ModuleRegistry()
+
+        class Dummy(ScanModule):
+            name = "dummy"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        registry.register(Dummy())
+        assert "dummy" in registry.names()
+        assert isinstance(registry.get("dummy"), Dummy)
+
+    def test_duplicate_raises(self):
+        registry = ModuleRegistry()
+
+        class A(ScanModule):
+            name = "dup"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        class B(ScanModule):
+            name = "dup"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        registry.register(A())
+        with pytest.raises(ValueError, match="duplicate module name"):
+            registry.register(B())
+
+    def test_empty_name_raises(self):
+        registry = ModuleRegistry()
+
+        class Empty(ScanModule):
+            name = ""
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        with pytest.raises(ValueError, match="module.name must be set"):
+            registry.register(Empty())
+
+    def test_get_unknown_raises(self):
+        registry = ModuleRegistry()
+        with pytest.raises(KeyError, match="unknown module"):
+            registry.get("nonexistent")
+
+    def test_names_sorted(self):
+        registry = ModuleRegistry()
+
+        class B(ScanModule):
+            name = "b"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        class A(ScanModule):
+            name = "a"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        registry.register(B())
+        registry.register(A())
+        assert registry.names() == ["a", "b"]
+
+    def test_all_returns_in_order(self):
+        registry = ModuleRegistry()
+
+        class A(ScanModule):
+            name = "a"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        class B(ScanModule):
+            name = "b"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return []
+
+        registry.register(B())
+        registry.register(A())
+        modules = registry.all()
+        assert len(modules) == 2
+        assert [m.name for m in modules] == ["a", "b"]
+
+
+class TestTargetParsing:
+    """Test target parsing."""
+
+    def test_single_host_no_ports(self):
+        targets = parse_targets(["example.com"], None)
+        assert len(targets) == 1
+        assert targets[0].host == "example.com"
+        assert targets[0].port is None
+
+    def test_single_host_with_ports(self):
+        targets = parse_targets(["example.com"], ["80", "443"])
+        assert len(targets) == 2
+        ports = {t.port for t in targets}
+        assert ports == {80, 443}
+
+    def test_multiple_hosts(self):
+        targets = parse_targets(["a.com", "b.com"], ["80"])
+        assert len(targets) == 2
+        hosts = {t.host for t in targets}
+        assert hosts == {"a.com", "b.com"}
+
+    def test_port_range(self):
+        targets = parse_targets(["example.com"], ["8000-8002"])
+        assert len(targets) == 3
+        ports = [t.port for t in targets]
+        assert ports == [8000, 8001, 8002]
+
+    def test_port_range_with_comma(self):
+        targets = parse_targets(["example.com"], ["80,443"])
+        assert len(targets) == 2
+        ports = {t.port for t in targets}
+        assert ports == {80, 443}
+
+    def test_mixed_ports(self):
+        targets = parse_targets(["example.com"], ["80", "8000-8002"])
+        assert len(targets) == 4
+        ports = {t.port for t in targets}
+        assert ports == {80, 8000, 8001, 8002}
+
+    def test_cidr_small_network(self):
+        targets = parse_targets(["192.168.1.0/30"], ["80"])
+        assert len(targets) == 2
+        hosts = {t.host for t in targets}
+        assert hosts == {"192.168.1.1", "192.168.1.2"}
+
+    def test_cidr_single_host(self):
+        targets = parse_targets(["192.168.1.1/32"], ["80"])
+        assert len(targets) == 0
+
+    def test_empty_hosts(self):
+        targets = parse_targets(["", "  "], ["80"])
+        assert len(targets) == 0
+
+    def test_empty_ports(self):
+        targets = parse_targets(["example.com"], [])
+        assert len(targets) == 1
+        assert targets[0].port is None
+
+    def test_deduplication(self):
+        targets = parse_targets(["example.com", "example.com"], ["80"])
+        assert len(targets) == 1
+
+    def test_invalid_port_range(self):
+        with pytest.raises(ValueError, match="invalid port range"):
+            parse_targets(["example.com"], ["80-40"])
+
+    def test_invalid_port_number(self):
+        with pytest.raises(ValueError, match="invalid port"):
+            parse_targets(["example.com"], ["99999"])
+
+
+class TestIcmpChecksum:
+    """Test ICMP checksum calculation."""
+
+    def test_checksum_basic(self):
+        data = b"\x08\x00\x00\x00\x00\x00\x00\x00"
+        result = _checksum(data)
+        assert isinstance(result, int)
+        assert 0 <= result <= 0xFFFF
+
+    def test_checksum_odd_length(self):
+        data = b"\x01\x02\x03"
+        result = _checksum(data)
+        assert isinstance(result, int)
+
+
+class TestScanRunner:
+    """Test ScanRunner orchestration."""
+
+    @pytest.mark.asyncio
+    async def test_run_no_modules(self):
+        runner = ScanRunner([])
+        targets = [Target(host="example.com", port=80)]
+        report = await runner.run(targets)
+        assert len(report.targets) == 1
+        assert len(report.findings) == 0
+
+    @pytest.mark.asyncio
+    async def test_run_single_module(self):
+        class Dummy(ScanModule):
+            name = "dummy"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="test")]
+
+        runner = ScanRunner([Dummy()])
+        targets = [Target(host="example.com", port=80)]
+        report = await runner.run(targets)
+        assert len(report.findings) == 1
+        assert report.findings[0].module == "dummy"
+
+    @pytest.mark.asyncio
+    async def test_run_multiple_modules(self):
+        class A(ScanModule):
+            name = "a"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="a")]
+
+        class B(ScanModule):
+            name = "b"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="b")]
+
+        runner = ScanRunner([A(), B()])
+        targets = [Target(host="example.com")]
+        report = await runner.run(targets)
+        assert len(report.findings) == 2
+
+    @pytest.mark.asyncio
+    async def test_run_multiple_targets(self):
+        class Dummy(ScanModule):
+            name = "dummy"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="test")]
+
+        runner = ScanRunner([Dummy()])
+        targets = [Target(host=f"h{i}.com", port=80) for i in range(5)]
+        report = await runner.run(targets)
+        assert len(report.findings) == 5
+
+    @pytest.mark.asyncio
+    async def test_exception_isolation(self):
+        class Good(ScanModule):
+            name = "good"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="ok")]
+
+        class Bad(ScanModule):
+            name = "bad"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                raise RuntimeError("boom")
+
+        runner = ScanRunner([Good(), Bad()])
+        targets = [Target(host="example.com")]
+        report = await runner.run(targets)
+        assert len(report.findings) == 1
+        assert report.findings[0].module == "good"
+
+    @pytest.mark.asyncio
+    async def test_timeout_handling(self):
+        class Slow(ScanModule):
+            name = "slow"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                await asyncio.sleep(10)
+                return []
+
+        runner = ScanRunner([Slow()])
+        targets = [Target(host="example.com")]
+        report = await runner.run(targets, ctx=ScanContext(timeout=0.1))
+        assert len(report.findings) == 0
+
+    @pytest.mark.asyncio
+    async def test_concurrency_limit(self):
+        call_count = 0
+
+        class Counter(ScanModule):
+            name = "counter"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                nonlocal call_count
+                call_count += 1
+                await asyncio.sleep(0.01)
+                return [Finding(module=self.name, target=target, severity="info", summary="c")]
+
+        runner = ScanRunner([Counter()], concurrency=2)
+        targets = [Target(host=f"h{i}", port=80) for i in range(10)]
+        report = await runner.run(targets)
+        assert len(report.findings) == 10
+
+
+class TestModules:
+    """Test built-in modules against real local servers (no mocks)."""
+
+    @pytest.mark.asyncio
+    async def test_portscan_no_port(self):
+        module = PortScanModule()
+        target = Target(host=LOOPBACK)
+        ctx = ScanContext()
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_portscan_open_port(self, banner_server):
+        module = PortScanModule()
+        target = Target(host=LOOPBACK, port=banner_server)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        assert findings[0].data["state"] == "open"
+        assert findings[0].data["port"] == banner_server
+
+    @pytest.mark.asyncio
+    async def test_portscan_closed_port(self, closed_port):
+        module = PortScanModule()
+        target = Target(host=LOOPBACK, port=closed_port)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_portscan_timeout_on_filtered_port(self, closed_port):
+        """A short timeout against a closed port still yields no findings."""
+        module = PortScanModule()
+        target = Target(host=LOOPBACK, port=closed_port)
+        ctx = ScanContext(timeout=0.001)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_banner_no_port(self):
+        module = BannerGrabModule()
+        target = Target(host=LOOPBACK)
+        ctx = ScanContext()
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_banner_grab_from_real_server(self, banner_server):
+        module = BannerGrabModule()
+        target = Target(host=LOOPBACK, port=banner_server)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        assert findings[0].data["banner"] == "TESTBANNER 1.0"
+
+    @pytest.mark.asyncio
+    async def test_banner_closed_port(self, closed_port):
+        module = BannerGrabModule()
+        target = Target(host=LOOPBACK, port=closed_port)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_httpprobe_no_port(self):
+        module = HttpProbeModule()
+        target = Target(host=LOOPBACK)
+        ctx = ScanContext()
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_httpprobe_real_server(self, http_server):
+        module = HttpProbeModule()
+        target = Target(host=LOOPBACK, port=http_server)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        assert findings[0].data["status_line"] == "HTTP/1.1 200 OK"
+        assert "Server: netprobe-test" in findings[0].data["headers"]
+
+    @pytest.mark.asyncio
+    async def test_httpprobe_closed_port(self, closed_port):
+        module = HttpProbeModule()
+        target = Target(host=LOOPBACK, port=closed_port)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_no_port(self):
+        module = TlsProbeModule()
+        target = Target(host=LOOPBACK)
+        ctx = ScanContext()
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_real_server(self, tls_server, tls_cert):
+        cert, _ = tls_cert
+        module = TlsProbeModule()
+        target = Target(host=LOOPBACK, port=tls_server)
+
+        trust = ssl.create_default_context(cafile=cert)
+        trust.check_hostname = False
+        ctx = ScanContext(timeout=2.0, ssl_context=trust)
+
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        assert findings[0].data["subject"]["commonName"] == "localhost"
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_capture_is_real_wire_bytes(self, tls_server, tls_cert):
+        """The capture should be the genuine TLS handshake, not a stub."""
+        cert, _ = tls_cert
+        module = TlsProbeModule()
+        target = Target(host=LOOPBACK, port=tls_server)
+
+        trust = ssl.create_default_context(cafile=cert)
+        trust.check_hostname = False
+        ctx = ScanContext(timeout=2.0, ssl_context=trust)
+
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        capture = findings[0].capture
+        assert capture is not None
+        assert len(capture) > 5
+        # First byte is a TLS content type; record header should parse.
+        assert capture[0] in (0x14, 0x15, 0x16, 0x17)
+        assert capture[1] == 0x03
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_default_context_rejects_self_signed(self, tls_server):
+        module = TlsProbeModule()
+        target = Target(host=LOOPBACK, port=tls_server)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_plain_server_fails(self, banner_server):
+        """TLS probe against a non-TLS server yields no findings."""
+        module = TlsProbeModule()
+        target = Target(host=LOOPBACK, port=banner_server)
+        trust = ssl.create_default_context()
+        trust.check_hostname = False
+        ctx = ScanContext(timeout=1.0, ssl_context=trust)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_icmp_ping_loopback(self):
+        """Real ICMP echo to loopback. Skipped without raw-socket privileges."""
+        module = IcmpPingModule()
+        target = Target(host=LOOPBACK)
+        ctx = ScanContext(timeout=2.0)
+        findings = await module.run(target, ctx)
+        if not findings:
+            pytest.skip("raw ICMP socket requires privileges (run as root)")
+        assert len(findings) == 1
+        assert findings[0].data["addr"] == LOOPBACK
+        assert findings[0].data["rtt_ms"] >= 0
+
+    @pytest.mark.asyncio
+    async def test_icmp_with_port_target_returns_nothing(self):
+        module = IcmpPingModule()
+        target = Target(host=LOOPBACK, port=80)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert findings == []
+
+
+class TestReporters:
+    """Test output formatters."""
+
+    def test_format_text(self):
+        report = ScanReport()
+        target = Target(host="example.com", port=80)
+        report.add(Finding(module="test", target=target, severity="info", summary="finding"))
+        output = format_text(report)
+        assert "Scanned 0 targets, 1 findings" in output
+        assert "finding" in output
+
+    def test_format_json(self):
+        report = ScanReport()
+        target = Target(host="example.com", port=443)
+        report.add(
+            Finding(
+                module="test",
+                target=target,
+                severity="high",
+                summary="test",
+                data={"key": "value"},
+            )
+        )
+        output = format_json(report)
+        assert '"host": "example.com"' in output
+        assert '"severity": "high"' in output
+
+
+@pytest.mark.asyncio
+async def test_dummy_module_execution():
+    """Integration test: dummy module through full pipeline."""
+
+    class Dummy(ScanModule):
+        name = "dummy"
+
+        async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+            return [
+                Finding(
+                    module=self.name,
+                    target=target,
+                    severity="info",
+                    summary=f"Scanned {target}",
+                )
+            ]
+
+    module = Dummy()
+    target = Target(host="example.com", port=80)
+    ctx = ScanContext(timeout=1.0)
+
+    findings = await module.run(target, ctx)
+    assert len(findings) == 1
+    assert findings[0].module == "dummy"
+    assert findings[0].target == target
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

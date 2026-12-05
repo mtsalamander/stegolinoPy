@@ -84,3 +84,6 @@ ENV/
 
 # Documentation
 docs/_build/
+
+# Pytest
+.pytest_cache/

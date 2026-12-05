@@ -1,0 +1,118 @@
+"""Raw wire capture via a local tee proxy.
+
+The proxy listens on loopback, forwards every byte to the real target, and
+records what flowed in both directions. This yields genuine wire bytes
+(e.g. a real TLS handshake) without raw-socket privileges.
+"""
+
+from __future__ import annotations
+
+import select
+import socket
+import threading
+
+_MAX_CAPTURE = 1 << 20  # 1 MiB cap
+
+
+class WireCapture:
+    """A local TCP proxy that records all bytes flowing through it."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self._target = (host, port)
+        self._buffer = bytearray()
+        self._lock = threading.Lock()
+        self._eof = threading.Event()
+        self._server: socket.socket | None = None
+        self._running = False
+        self._thread: threading.Thread | None = None
+
+    @property
+    def port(self) -> int | None:
+        return self._server.getsockname()[1] if self._server else None
+
+    def start(self) -> int:
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", 0))
+        server.listen(8)
+        server.settimeout(0.2)
+        self._server = server
+        self._running = True
+        self._thread = threading.Thread(target=self._accept_loop, daemon=True)
+        self._thread.start()
+        return server.getsockname()[1]
+
+    def _accept_loop(self) -> None:
+        while self._running:
+            try:
+                conn, _ = self._server.accept()
+            except OSError:
+                continue
+            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    def _handle(self, conn: socket.socket) -> None:
+        try:
+            upstream = socket.create_connection(self._target, timeout=10)
+        except OSError:
+            conn.close()
+            return
+        upstream.setblocking(False)
+        conn.setblocking(False)
+        self._eof.clear()
+        threads = [
+            threading.Thread(target=self._pump, args=(conn, upstream), daemon=True),
+            threading.Thread(target=self._pump, args=(upstream, conn), daemon=True),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        try:
+            conn.close()
+        except OSError:
+            pass
+        try:
+            upstream.close()
+        except OSError:
+            pass
+
+    def _pump(self, src: socket.socket, dst: socket.socket) -> None:
+        try:
+            while not self._eof.is_set():
+                try:
+                    ready, _, _ = select.select([src], [], [], 0.1)
+                    if not ready:
+                        continue
+                    chunk = src.recv(65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                with self._lock:
+                    if len(self._buffer) < _MAX_CAPTURE:
+                        self._buffer.extend(chunk)
+                try:
+                    dst.sendall(chunk)
+                except OSError:
+                    break
+        finally:
+            self._eof.set()
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+    def data(self) -> bytes:
+        with self._lock:
+            return bytes(self._buffer)
+
+    def stop(self) -> bytes:
+        self._running = False
+        if self._server:
+            try:
+                self._server.close()
+            except OSError:
+                pass
+        if self._thread:
+            self._thread.join(timeout=1.0)
+        return self.data()

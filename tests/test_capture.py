@@ -1,0 +1,96 @@
+"""Tests for the WireCapture tee proxy.
+"""
+
+import asyncio
+import socket
+import threading
+
+import pytest
+
+from netprobe.analysis.capture import WireCapture
+
+LOOPBACK = "127.0.0.1"
+
+
+@pytest.fixture
+def echo_server():
+    """Real TCP echo server running on a background event loop."""
+
+    loop = asyncio.new_event_loop()
+
+    async def handle(reader, writer):
+        data = await reader.read(4096)
+        writer.write(data)
+        await writer.drain()
+        try:
+            await reader.read(1)
+        except Exception:
+            pass
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+    async def start():
+        server = await asyncio.start_server(handle, LOOPBACK, 0)
+        return server, server.sockets[0].getsockname()[1]
+
+    server, port = loop.run_until_complete(start())
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    try:
+        yield port
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=2)
+        loop.close()
+
+
+class TestWireCapture:
+    """Real network capture via a tee proxy (no mocks)."""
+
+    def test_start_binds_ephemeral_port(self, echo_server):
+        capture = WireCapture(LOOPBACK, echo_server)
+        port = capture.start()
+        assert port > 0
+        assert capture.stop() == b""
+
+    def test_records_both_directions(self, echo_server):
+        capture = WireCapture(LOOPBACK, echo_server)
+        proxy_port = capture.start()
+        try:
+            with socket.create_connection((LOOPBACK, proxy_port), timeout=3) as sock:
+                sock.sendall(b"hello")
+                sock.settimeout(3)
+                got = b""
+                while len(got) < 5:
+                    chunk = sock.recv(1024)
+                    if not chunk:
+                        break
+                    got += chunk
+                assert got == b"hello"
+        finally:
+            wire = capture.stop()
+        # Both directions are recorded: client->server and server->client.
+        assert wire.count(b"hello") == 2
+
+    def test_stop_returns_captured_bytes(self, echo_server):
+        capture = WireCapture(LOOPBACK, echo_server)
+        proxy_port = capture.start()
+        with socket.create_connection((LOOPBACK, proxy_port), timeout=3) as sock:
+            sock.sendall(b"abc")
+            sock.settimeout(3)
+            sock.recv(1024)
+        wire = capture.stop()
+        assert wire.count(b"abc") == 2
+
+    def test_data_before_stop(self, echo_server):
+        capture = WireCapture(LOOPBACK, echo_server)
+        proxy_port = capture.start()
+        with socket.create_connection((LOOPBACK, proxy_port), timeout=3) as sock:
+            sock.sendall(b"xyz")
+            sock.settimeout(3)
+            sock.recv(1024)
+        assert capture.data().count(b"xyz") == 2
+        assert capture.stop().count(b"xyz") == 2
