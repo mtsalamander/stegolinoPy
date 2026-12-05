@@ -4,6 +4,10 @@ A modular network scanner built with modern Python engineering principles: simpl
 
 Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`).
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![Security Scan](../../actions/workflows/security-scan.yml/badge.svg)](../../actions/workflows/security-scan.yml)
+[![Network Scan](../../actions/workflows/network-scan.yml/badge.svg)](../../actions/workflows/network-scan.yml)
+
 ## Architecture
 
 - **core/**: Stable contracts (models, module protocol, scan context)
@@ -151,6 +155,12 @@ pytest tests/
 ```
 
 Tests use real local servers (loopback TCP/TLS/HTTP fixtures), no mocks. TLS fixtures generate a self-signed cert with the system `openssl`.
+
+## GitHub Actions
+
+- **CI** (`.github/workflows/ci.yml`): runs the test suite on every push/PR across Python 3.10–3.14 on Ubuntu and macOS; builds and validates the package (sdist/wheel).
+- **Security Scan** (`.github/workflows/security-scan.yml`): weekly bandit SAST, pip-audit dependency CVE check, and CodeQL analysis.
+- **Network Scan** (`.github/workflows/network-scan.yml`): weekly scheduled netprobe scan (and manual dispatch with custom targets/ports); uploads results as an artifact.
 
 ## License
 
