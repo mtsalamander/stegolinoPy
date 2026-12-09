@@ -1,5 +1,25 @@
 """ICMP echo (ping) host discovery.
+
+What it is for:
+    Discovers whether a host is alive by sending an ICMP echo request and
+    waiting for the echo reply, measuring the round-trip time. Works for
+    hosts that block all TCP ports. Requires raw-socket privileges (root or
+    CAP_NET_RAW on Linux); degrades gracefully to no findings otherwise.
+
+Flow:
+    1. Target has a port -> ICMP pings hosts, not ports, return [].
+    2. Open a raw ICMP socket; if that fails (no privileges) return [].
+    3. Build an echo request packet (RFC 1071 checksum) and send it.
+    4. Wait for a reply within the timeout; on echo reply, measure RTT and
+       emit one Finding carrying the raw reply bytes as the capture.
+    5. Timeout or any error -> emit nothing.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

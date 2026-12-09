@@ -1,7 +1,24 @@
 """HTTP/HTTPS HEAD probe (captures raw response bytes).
 
-HTTP/HTTPS probe: fetches headers and reports server info, capturing the response.
+What it is for:
+    Fetches the HTTP response headers of a target and reports the server
+    identity (status line, Server header, etc.). Uses HEAD so no body is
+    transferred; TLS is used automatically for ports 443/8443.
+
+Flow:
+    1. Target has no port -> nothing to do, return [].
+    2. Connect (optionally TLS for 443/8443) and send a HEAD request.
+    3. Read response lines up to the blank line separating headers from body.
+    4. Emit one Finding with the status line, parsed headers, and the raw
+       response bytes as the capture.
+    5. Connection errors or timeouts -> emit nothing.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

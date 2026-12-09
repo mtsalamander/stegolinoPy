@@ -1,8 +1,22 @@
 """Animated protocol dataflow visualization (client/server lanes).
 
+What it is for:
+    Teaches/illustrates what a scan module actually does on the wire: an
+    animated sequence of packets between client and server lanes, derived
+    from the real protocol structure of each module.
 
-Launch with: python -m netprobe.gui_flow  (or the `netprobe-flow` entry point)
+Flow:
+    build_steps(module) produces the Step list (e.g. TLS: ClientHello ->
+    ServerHello -> Certificate -> ...; ICMP: Echo Request -> Echo Reply).
+    FlowAnimator animates them across canvas lanes with play/pause/speed
+    controls. Launch with: python -m netprobe.gui_flow
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

@@ -1,9 +1,22 @@
 """Public API of netprobe: a modular network scanner (stdlib only).
 
-netprobe - A modular network scanner.
+What it is for:
+    The package entry point: exposes the pieces external users need
+    (parse_targets, ScanRunner, default_registry, format_text, format_json)
+    so `import netprobe` gives you a working scanner without reaching into
+    subpackages.
 
-Simple, robust, extendable architecture for network scanning tasks.
+Flow:
+    parse_targets() turns user input into Target objects, ScanRunner fans
+    them out to modules with bounded concurrency, and the format_* functions
+    render the resulting ScanReport as text or JSON.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from netprobe.engine.targets import parse_targets
 from netprobe.engine.runner import ScanRunner

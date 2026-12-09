@@ -1,5 +1,22 @@
 """Target parsing: hosts, CIDRs, and port lists -> Targets.
+
+What it is for:
+    Converts raw user input (hostnames, IPs, CIDR networks, port specs like
+    "80,443,1-1024") into a deduplicated list of concrete Target objects.
+
+Flow:
+    1. Each port spec is expanded by _parse_port_spec into port numbers
+       (ranges inclusive, validated 0-65535).
+    2. Each host entry: CIDR -> expand to network hosts (x ports);
+       hostname/IP -> single host (x ports).
+    3. Deduplicate (host, port) pairs preserving order.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

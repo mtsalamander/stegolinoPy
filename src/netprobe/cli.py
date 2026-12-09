@@ -1,5 +1,23 @@
 """Command-line interface for netprobe.
+
+What it is for:
+    Non-GUI access to all scan modules: parse targets/ports, run the
+    registered modules over them, and print the report as text or JSON.
+    Also provides --self-test for CI smoke testing.
+
+Flow:
+    1. Parse arguments: hosts, --ports, --timeout, --concurrency, --format,
+       --self-test, --verbose.
+    2. --self-test: spin up a local loopback server and scan it (sanity check).
+    3. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
+       modules -> format_text or format_json to stdout.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 import argparse
 import asyncio

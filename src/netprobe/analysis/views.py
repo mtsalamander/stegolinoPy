@@ -1,7 +1,21 @@
 """Tkinter views for captured bytes: hexdump and layer tree.
 
-Protocol analysis views for the GUI: hexdump, layer tree, and capture capture.
+What it is for:
+    The GUI presentation of captured wire bytes: a monospace hexdump pane
+    and an expandable tree of parsed protocol layers/fields.
+
+Flow:
+    gui.py double-click -> set_data(capture) on both views:
+    HexdumpView renders hexdump(data); LayerTreeView parses the bytes via
+    parse_bytes() and inserts one row per layer, expanding nested layers
+    recursively.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

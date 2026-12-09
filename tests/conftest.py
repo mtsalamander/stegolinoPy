@@ -1,7 +1,22 @@
 """Shared pytest fixtures: real local servers (no mocks).
 
-Shared fixtures: real local servers for network tests (no mocks).
+What it is for:
+    Test infrastructure that spins up real loopback servers so tests
+    exercise genuine network behavior (no mocks).
+
+Flow:
+    banner_server: TCP server sending a banner on connect.
+    http_server: HTTP/1.1 server answering HEAD requests.
+    closed_port: a port that is definitely closed (bind, read, release).
+    tls_cert / tls_server: self-signed cert via system openssl; real TLS
+    server. All fixtures yield the port and clean up afterwards.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 import asyncio
 import shutil

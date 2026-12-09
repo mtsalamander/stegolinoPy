@@ -1,7 +1,24 @@
 """Banner grabbing from open ports (captures banner bytes).
 
-Banner grab module: reads first line from an open port and captures it.
+What it is for:
+    Identifies the service listening on a port by reading the first line the
+    service sends unprompted (e.g. SSH sends "SSH-2.0-...", SMTP sends a
+    greeting). Useful for service fingerprinting without sending any request.
+
+Flow:
+    1. Target has no port -> nothing to do, return [].
+    2. Connect to the target and wait (with timeout) for the service to send
+       a banner line.
+    3. If a banner line arrives, emit one Finding carrying the raw banner
+       bytes as the capture (analyzable in the GUI).
+    4. Close the connection; no banner or an error -> emit nothing.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

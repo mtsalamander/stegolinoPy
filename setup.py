@@ -1,3 +1,20 @@
+"""Packaging for netprobe.
+
+What it is for:
+    Builds and installs the package; declares the console entry points
+    (netprobe CLI, netprobe-gui, netprobe-flow) and Python compatibility.
+
+Flow:
+    `python -m build` -> sdist/wheel; `pip install .` -> console scripts
+    wired to netprobe.cli.main, netprobe.gui.main, netprobe.gui_flow.main.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
+
 from setuptools import setup, find_packages
 
 with open("README.md", "r", encoding="utf-8") as fh:

@@ -1,7 +1,23 @@
 """Runs modules over targets with bounded concurrency and error isolation.
 
-Orchestrates modules over targets with bounded concurrency and error isolation.
+What it is for:
+    Executes every (module, target) pair concurrently while guaranteeing that
+    a slow or failing probe can never hang or abort the scan.
+
+Flow:
+    1. Create one asyncio task per (module, target) pair, gated by a
+       Semaphore for bounded concurrency.
+    2. Each guarded() call enforces ctx.timeout via asyncio.wait_for, logs
+       failures per module/target, and honors cooperative cancellation.
+    3. gather() collects all results; list results are merged into the
+       ScanReport, which is returned.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

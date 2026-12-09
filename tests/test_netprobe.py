@@ -1,9 +1,20 @@
 """Tests for core, engine, modules, reporters.
 
-Unit tests for netprobe.
+What it is for:
+    The main test suite: models (Target/Finding/ScanReport/ScanContext),
+    target parsing, the runner's concurrency/error isolation, every scan
+    module against real loopback servers, and the text/JSON reporters.
 
-Network-touching tests use real local servers (see conftest.py), not mocks.
+Flow:
+    Network-touching tests use real local servers (conftest.py fixtures);
+    the ICMP test skips when raw sockets need privileges.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 import asyncio
 import ssl

@@ -1,5 +1,21 @@
 """The module contract: ScanModule ABC and ModuleRegistry.
+
+What it is for:
+    Defines how a scan type plugs into the system: ScanModule is the ABC a
+    scan implements, ModuleRegistry is the explicit name->module map.
+
+Flow:
+    To add a scan type: subclass ScanModule, set a unique `name`, implement
+    `async run(target, ctx) -> list[Finding]`, then register the instance
+    in modules/__init__.default_registry(). The runner and GUI pick it up
+    automatically.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

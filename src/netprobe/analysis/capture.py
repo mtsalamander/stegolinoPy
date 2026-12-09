@@ -1,9 +1,27 @@
 """Raw wire capture via a local tee proxy.
 
-The proxy listens on loopback, forwards every byte to the real target, and
-records what flowed in both directions. This yields genuine wire bytes
-(e.g. a real TLS handshake) without raw-socket privileges.
+What it is for:
+    Records the genuine bytes exchanged between a client and a real server
+    without raw-socket privileges: a loopback TCP proxy that forwards every
+    byte to the target while copying both directions into a buffer.
+
+Flow:
+    1. start(): bind 127.0.0.1:0, accept connections in a background thread.
+    2. On connect: open the upstream connection to the real target; spawn one
+       _pump thread per direction (nonblocking sockets + select with 0.1s
+       timeout) that copies bytes through and appends them to the shared
+       buffer (capped at 1 MiB, lock-protected).
+    3. data(): snapshot of everything captured so far.
+    4. stop(): close the listener, join the accept thread, return the buffer.
+
+Used by tlsprobe so its Finding carries the real TLS handshake bytes.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

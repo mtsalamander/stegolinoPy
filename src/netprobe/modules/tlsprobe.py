@@ -1,10 +1,27 @@
 """TLS certificate inspection with real wire capture.
 
-TLS/SSL certificate inspection with real wire capture.
+What it is for:
+    Connects to a TLS service, completes the handshake, and reports the
+    server certificate (subject, issuer, expiry) plus the negotiated
+    protocol version and cipher suite.
 
-The probe connects through a local tee proxy (analysis.capture.WireCapture),
-so the finding carries the genuine TLS handshake bytes from the wire.
+Flow:
+    1. Target has no port -> nothing to do, return [].
+    2. Start a local tee proxy (analysis.capture.WireCapture) that forwards
+       every byte to the real target while recording both directions.
+    3. Connect through the proxy with TLS (trusting the configured CA or a
+       custom ScanContext.ssl_context) and complete the handshake.
+    4. Extract the peer certificate, version, and cipher; read the captured
+       wire bytes (the genuine handshake) and emit one Finding with them as
+       the capture.
+    5. Any handshake failure (e.g. untrusted self-signed cert) -> emit nothing.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

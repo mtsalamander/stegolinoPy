@@ -1,7 +1,19 @@
 """Tests for the protocol parser and hexdump.
 
-Tests for protocol analysis: parser and hexdump.
+What it is for:
+    Verifies analysis/parser.py: TLS record/handshake parsing, HTTP/SSH
+    sniffing, generic raw fallback, and hexdump rendering.
+
+Flow:
+    Tests build synthetic byte payloads (helper functions like
+    _tls_record/_tls_handshake_msg) and assert on the resulting Layer tree.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from netprobe.analysis.parser import Field, Layer, hexdump, parse_bytes
 

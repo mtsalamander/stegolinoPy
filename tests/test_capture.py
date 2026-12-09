@@ -1,5 +1,21 @@
 """Tests for the WireCapture tee proxy.
+
+What it is for:
+    Verifies that WireCapture records genuine wire bytes flowing between a
+    real client and a real loopback server, including multi-record TLS
+    streams.
+
+Flow:
+    A real echo server runs on a background event loop; clients send data
+    through the capture proxy; assertions check the recorded buffer
+    (e.g. wire.count(b"hello")).
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 import asyncio
 import socket

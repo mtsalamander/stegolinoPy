@@ -1,5 +1,23 @@
 """Typed scan result objects: Target, Finding, ScanReport, ScanContext.
+
+What it is for:
+    The data model of the whole system, defined once and shared by every
+    module, the engine, the reporters, and the GUI.
+
+Flow:
+    Target: an immutable (host, port) pair produced by engine/targets.
+    Finding: one observation a module makes about a target, optionally with
+        raw capture bytes; to_json() serializes it (hex-encoding captures).
+    ScanReport: aggregates targets + findings for a run; to_json() for export.
+    ScanContext: per-run shared state (timeout, SSL context, cooperative
+        cancellation) passed to every module's run().
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

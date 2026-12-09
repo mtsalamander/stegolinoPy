@@ -1,7 +1,21 @@
 """Text and JSON report formatters.
 
-Output formatters for scan reports.
+What it is for:
+    Turns a ScanReport into the two output shapes netprobe supports:
+    human-readable text (CLI default) and JSON (for scripts/CI artifacts).
+
+Flow:
+    format_text: summary line ("Scanned N targets, M findings") followed by
+    one "[severity] module: summary (target)" line per finding.
+    format_json: delegates to ScanReport.to_json(); binary captures are
+    hex-encoded so the output stays valid JSON.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

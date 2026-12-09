@@ -1,7 +1,22 @@
 """Byte-level protocol parsing into a Layer tree.
 
-Byte-level protocol analysis: turn captured payloads into a parse tree.
+What it is for:
+    Turns raw captured bytes into a structured, human-inspectable protocol
+    tree (Field/Layer) that the GUI's LayerTreeView renders.
+
+Flow:
+    parse_bytes(data) sniffs the payload (TLS / HTTP / SSH heuristics) and
+    dispatches to the matching parser, which returns a root Layer whose
+    children are the protocol layers (e.g. one Layer per TLS record, each
+    with its handshake messages as sub-layers). hexdump() renders the raw
+    bytes in classic offset/hex/ASCII form.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 

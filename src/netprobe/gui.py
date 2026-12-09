@@ -1,9 +1,26 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
 
-Tkinter GUI for netprobe: start scans, run self-tests, inspect results.
+What it is for:
+    The desktop front end: pick targets/ports/modules, run scans or the
+    self-test, inspect findings, and analyze captured bytes (hexdump +
+    layer tree). Launch with: python -m netprobe.gui
 
-Launch with: python -m netprobe.gui  (or the `netprobe-gui` entry point)
+Flow:
+    1. Inputs: targets, ports, timeout, concurrency, module checkboxes
+       (generated from default_registry()).
+    2. Start Scan: parse_targets() -> ScanRunner in a worker thread;
+       findings stream back via a queue polled by the Tk event loop.
+    3. Double-click a row: JSON details, hexdump, and layer tree of its
+       capture; "Flow" opens gui_flow.FlowAnimator for the protocol steps.
+    4. Self-Test scans a local loopback server; Run Tests shells out to
+       pytest; Export JSON writes the report to disk.
 """
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Last updated   : 2026-12-09
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 
