@@ -30,9 +30,9 @@ netprobe-gui
 | Run Tests | Executes `pytest tests/` and shows the output |
 | Flow | Opens the animated protocol dataflow window |
 | Analyze | Shows hexdump + layer tree of the selected finding |
-| Export JSON | Writes the full report (captures hex-encoded) |
+| Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
 
-The results table's **Capture** column shows how many bytes each finding captured. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes.
+The results table's **Capture** column shows how many bytes each finding captured, and the **Frames** column shows how many TCP segments it saw. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree.
 
 ## Protocol dataflow animation
 
@@ -64,14 +64,17 @@ asyncio.run(scan())
 ## Analyzing captured bytes
 
 ```python
-from netprobe.analysis import parse_bytes, hexdump
+from netprobe.analysis import parse_bytes, parse_frames, hexdump
 
 data = b"\x16\x03\x03\x00\x01\x00"
 layer = parse_bytes(data)          # Layer tree: TLS records, handshake messages
 print(hexdump(data))              # offset / hex / ASCII dump
+
+frames = [("c2s", 512), ("s2c", 1024)]   # from WireCapture.frames()
+summary = parse_frames(frames)     # TCP Frames layer: per-direction totals
 ```
 
-The parser identifies TLS record streams (with handshake message breakdown), HTTP responses, SSH banners, and falls back to generic raw-data stats.
+The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats.
 
 ## Raw wire capture
 
@@ -84,6 +87,7 @@ capture = WireCapture("example.com", 443)
 proxy_port = capture.start()
 # ... connect to 127.0.0.1:proxy_port, do the handshake ...
 wire = capture.stop()              # bytes that flowed through the proxy
+frames = capture.frames()          # per-segment (direction, size) records
 ```
 
 ## Writing a Custom Module

@@ -22,7 +22,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from netprobe.analysis.parser import Field, Layer, hexdump, parse_bytes
+from netprobe.analysis.parser import Field, Layer, hexdump, parse_bytes, parse_frames
 
 LAYER_COLORS = {
     "TLS": "#e65100",
@@ -78,10 +78,15 @@ class LayerTreeView(tk.Frame):
         self._layers: list[Layer] = []
         self._field_map: dict[str, Field] = {}
 
-    def set_data(self, data: bytes) -> None:
+    def set_data(self, data: bytes, frames: list[tuple[str, int]] | None = None) -> None:
         self._tree.delete(*self._tree.get_children())
         self._layers.clear()
         self._field_map.clear()
+
+        if frames:
+            root = parse_frames(frames)
+            self._layers.append(root)
+            self._insert_layer("", root)
 
         if not data:
             return

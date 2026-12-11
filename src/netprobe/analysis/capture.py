@@ -33,11 +33,17 @@ _MAX_CAPTURE = 1 << 20  # 1 MiB cap
 
 
 class WireCapture:
-    """A local TCP proxy that records all bytes flowing through it."""
+    """A local TCP proxy that records all bytes flowing through it.
+
+    Records both a flat byte buffer (data()) and per-segment frame records
+    (frames()) with direction and size, so consumers can distinguish which
+    bytes were client->server vs server->client and how they were segmented.
+    """
 
     def __init__(self, host: str, port: int) -> None:
         self._target = (host, port)
         self._buffer = bytearray()
+        self._frames: list[tuple[str, int]] = []
         self._lock = threading.Lock()
         self._eof = threading.Event()
         self._server: socket.socket | None = None
@@ -78,8 +84,8 @@ class WireCapture:
         conn.setblocking(False)
         self._eof.clear()
         threads = [
-            threading.Thread(target=self._pump, args=(conn, upstream), daemon=True),
-            threading.Thread(target=self._pump, args=(upstream, conn), daemon=True),
+            threading.Thread(target=self._pump, args=(conn, upstream, "c2s"), daemon=True),
+            threading.Thread(target=self._pump, args=(upstream, conn, "s2c"), daemon=True),
         ]
         for t in threads:
             t.start()
@@ -94,7 +100,7 @@ class WireCapture:
         except OSError:
             pass
 
-    def _pump(self, src: socket.socket, dst: socket.socket) -> None:
+    def _pump(self, src: socket.socket, dst: socket.socket, direction: str) -> None:
         try:
             while not self._eof.is_set():
                 try:
@@ -109,6 +115,7 @@ class WireCapture:
                 with self._lock:
                     if len(self._buffer) < _MAX_CAPTURE:
                         self._buffer.extend(chunk)
+                    self._frames.append((direction, len(chunk)))
                 try:
                     dst.sendall(chunk)
                 except OSError:
@@ -123,6 +130,11 @@ class WireCapture:
     def data(self) -> bytes:
         with self._lock:
             return bytes(self._buffer)
+
+    def frames(self) -> list[tuple[str, int]]:
+        """Per-received-chunk records: (direction, size), in arrival order."""
+        with self._lock:
+            return list(self._frames)
 
     def stop(self) -> bytes:
         self._running = False

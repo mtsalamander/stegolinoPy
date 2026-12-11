@@ -17,7 +17,7 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
-from .parser import Field, Layer, hexdump, parse_bytes
+from .parser import Field, Layer, hexdump, parse_bytes, parse_frames
 from .views import HexdumpView, LayerTreeView, analyze
 
-__all__ = ["Field", "Layer", "hexdump", "parse_bytes", "HexdumpView", "LayerTreeView", "analyze"]
+__all__ = ["Field", "Layer", "hexdump", "parse_bytes", "parse_frames", "HexdumpView", "LayerTreeView", "analyze"]

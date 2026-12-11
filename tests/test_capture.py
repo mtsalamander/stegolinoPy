@@ -3,12 +3,12 @@
 What it is for:
     Verifies that WireCapture records genuine wire bytes flowing between a
     real client and a real loopback server, including multi-record TLS
-    streams.
+    streams and per-direction frame records.
 
 Flow:
     A real echo server runs on a background event loop; clients send data
     through the capture proxy; assertions check the recorded buffer
-    (e.g. wire.count(b"hello")).
+    (e.g. wire.count(b"hello")) and frames() direction/size records.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -90,6 +90,22 @@ class TestWireCapture:
             wire = capture.stop()
         # Both directions are recorded: client->server and server->client.
         assert wire.count(b"hello") == 2
+
+    def test_frames_record_direction_and_size(self, echo_server):
+        capture = WireCapture(LOOPBACK, echo_server)
+        proxy_port = capture.start()
+        try:
+            with socket.create_connection((LOOPBACK, proxy_port), timeout=3) as sock:
+                sock.sendall(b"abc")
+                sock.settimeout(3)
+                sock.recv(1024)
+        finally:
+            capture.stop()
+        frames = capture.frames()
+        dirs = {d for d, _ in frames}
+        assert "c2s" in dirs and "s2c" in dirs
+        assert sum(size for d, size in frames if d == "c2s") >= 3
+        assert sum(size for d, size in frames if d == "s2c") >= 3
 
     def test_stop_returns_captured_bytes(self, echo_server):
         capture = WireCapture(LOOPBACK, echo_server)

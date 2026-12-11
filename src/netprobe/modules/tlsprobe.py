@@ -70,6 +70,7 @@ class TlsProbeModule(ScanModule):
 
                 await asyncio.sleep(0.05)
                 wire = capture.data()
+                frames = capture.frames()
 
                 return [
                     Finding(
@@ -88,6 +89,7 @@ class TlsProbeModule(ScanModule):
                             "cipher": cipher,
                         },
                         capture=wire or None,
+                        frames=frames,
                     )
                 ]
             finally:

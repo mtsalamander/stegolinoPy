@@ -47,6 +47,7 @@ class Finding:
     severity: "info" | "low" | "medium" | "high"
     data must be JSON-serializable.
     capture: raw bytes transferred (optional), analyzed by the GUI.
+    frames: per-direction segment records (direction, size), optional.
     """
 
     module: str
@@ -55,6 +56,7 @@ class Finding:
     summary: str
     data: dict[str, Any] = field(default_factory=dict)
     capture: bytes | None = None
+    frames: list[tuple[str, int]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         d = asdict(self)
@@ -63,6 +65,7 @@ class Finding:
             d["capture"] = self.capture.hex()
         else:
             d["capture"] = None
+        d["frames"] = [{"direction": dirn, "size": size} for dirn, size in self.frames]
         return d
 
 
@@ -87,6 +90,7 @@ class ScanReport:
             d = asdict(f)
             d["target"] = asdict(f.target)
             d["capture"] = f.capture.hex() if f.capture is not None else None
+            d["frames"] = [{"direction": dirn, "size": size} for dirn, size in f.frames]
             findings.append(d)
         return json.dumps(
             {

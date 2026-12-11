@@ -23,12 +23,12 @@ with open("README.md", "r", encoding="utf-8") as fh:
 setup(
     name="netprobe",
     version="0.1.0",
-    author="Your Name",
-    author_email="your.email@example.com",
+    author="mtsalamander",
+    author_email="",
     description="A modular network scanner",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/yourusername/netprobe",
+    url="https://github.com/mtsalamander/stegolinoPy",
     package_dir={"": "src"},
     packages=find_packages(where="src"),
     classifiers=[
@@ -49,6 +49,8 @@ setup(
         "dev": [
             "pytest>=7.0",
             "pytest-asyncio>=0.21",
+            # Only needed to regenerate the tutorial images (docs/make_images.py).
+            "Pillow>=10.0",
         ],
     },
 )

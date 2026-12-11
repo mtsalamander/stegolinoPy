@@ -196,6 +196,24 @@ class TestScanReport:
         json_str = report.to_json()
         assert "160303000100" in json_str
 
+    def test_to_json_with_frames(self):
+        """Export must serialize per-segment frame records."""
+        report = ScanReport()
+        target = Target(host="example.com", port=443)
+        report.add(
+            Finding(
+                module="test",
+                target=target,
+                severity="info",
+                summary="test",
+                frames=[("c2s", 512), ("s2c", 1024)],
+            )
+        )
+        json_str = report.to_json()
+        assert '"direction": "c2s"' in json_str
+        assert '"size": 512' in json_str
+        assert '"direction": "s2c"' in json_str
+
 
 class TestModuleRegistry:
     """Test ModuleRegistry."""
@@ -616,6 +634,10 @@ class TestModules:
         # First byte is a TLS content type; record header should parse.
         assert capture[0] in (0x14, 0x15, 0x16, 0x17)
         assert capture[1] == 0x03
+        # Frames should record both directions of the real handshake.
+        frames = findings[0].frames
+        dirs = {d for d, _ in frames}
+        assert "c2s" in dirs and "s2c" in dirs
 
     @pytest.mark.asyncio
     async def test_tlsprobe_default_context_rejects_self_signed(self, tls_server):

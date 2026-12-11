@@ -49,12 +49,13 @@ SEVERITY_COLORS = {
     "high": "#c62828",
 }
 
-COLUMNS = ("severity", "module", "target", "capture", "summary")
+COLUMNS = ("severity", "module", "target", "capture", "frames", "summary")
 HEADINGS = {
     "severity": "Severity",
     "module": "Module",
     "target": "Target",
     "capture": "Capture",
+    "frames": "Frames",
     "summary": "Summary",
 }
 
@@ -144,6 +145,7 @@ class App(tk.Tk):
         self.tree.column("module", width=110, stretch=False)
         self.tree.column("target", width=220)
         self.tree.column("capture", width=80, stretch=False, anchor="center")
+        self.tree.column("frames", width=80, stretch=False, anchor="center")
         self.tree.column("summary", width=380)
         for severity, color in SEVERITY_COLORS.items():
             self.tree.tag_configure(severity, foreground=color)
@@ -203,11 +205,12 @@ class App(tk.Tk):
         self._findings.append(finding)
         iid = str(len(self._findings) - 1)
         capture_info = f"{len(finding.capture)} B" if finding.capture else "-"
+        frames_info = str(len(finding.frames)) if finding.frames else "-"
         self.tree.insert(
             "",
             "end",
             iid=iid,
-            values=(finding.severity, finding.module, str(finding.target), capture_info, finding.summary),
+            values=(finding.severity, finding.module, str(finding.target), capture_info, frames_info, finding.summary),
             tags=(finding.severity,),
         )
         self.tree.yview_moveto(1.0)
@@ -396,10 +399,10 @@ class App(tk.Tk):
 
         if finding.capture:
             self.hexdump_view.set_data(finding.capture)
-            self.layer_tree.set_data(finding.capture)
+            self.layer_tree.set_data(finding.capture, frames=finding.frames)
         else:
             self.hexdump_view.set_data(b"")
-            self.layer_tree.set_data(b"")
+            self.layer_tree.set_data(b"", frames=finding.frames)
 
     def _clear(self) -> None:
         self.tree.delete(*self.tree.get_children())
@@ -408,7 +411,7 @@ class App(tk.Tk):
         self.detail.delete("1.0", "end")
         self.detail.configure(state="disabled")
         self.hexdump_view.set_data(b"")
-        self.layer_tree.set_data(b"")
+        self.layer_tree.set_data(b"", frames=[])
         self._set_status("Cleared")
 
     def _export(self) -> None:

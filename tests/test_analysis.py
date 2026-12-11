@@ -85,6 +85,49 @@ class TestParseBytes:
         record = layer.children[0]
         assert "Handshake" in record.children[0].name
 
+    def test_tls_hello_fields(self):
+        """ClientHello body should expose version, random, cipher, SNI fields."""
+        version = b"\x03\x03"
+        sni_ext = (
+            (0).to_bytes(2, "big")
+            + (5 + 1 + 11).to_bytes(2, "big")
+            + (5 + 1 + 11).to_bytes(2, "big")
+            + b"\x00"
+            + bytes([11])
+            + b"example.com"
+        )
+        ch_body = (
+            b"\x03\x03"
+            + bytes(32)
+            + b"\x00"
+            + b"\x00\x02\x00\x2f"
+            + b"\x01\x00"
+            + len(sni_ext).to_bytes(2, "big")
+            + sni_ext
+        )
+        rec = _tls_record(0x16, version, _tls_handshake_msg(1, ch_body))
+        layer = parse_bytes(rec)
+        hello = layer.children[0].children[0]
+        names = {f.name: f.value for f in hello.fields}
+        assert names["Version"] == "TLS 1.2"
+        assert names["Session ID Length"] == "0"
+        assert names["Cipher Suites Length"] == "2"
+        ext_names = {f.name for f in hello.fields if f.name.startswith("Extension:")}
+        assert "Extension: server_name" in ext_names
+
+    def test_parse_frames(self):
+        """parse_frames summarizes direction/size of each captured segment."""
+        from netprobe.analysis.parser import parse_frames
+
+        frames = [("c2s", 512), ("s2c", 1024), ("c2s", 128)]
+        root = parse_frames(frames)
+        assert root.name == "TCP Frames"
+        names = {f.name: f.value for f in root.fields}
+        assert names["Segment count"] == "3"
+        assert names["Client -> Server"] == "640 B in 2 segment(s)"
+        assert names["Server -> Client"] == "1024 B in 1 segment(s)"
+        assert len(root.children) == 3
+
     def test_generic_data(self):
         data = b"\x01\x02\x03\x04\x05"
         layer = parse_bytes(data)

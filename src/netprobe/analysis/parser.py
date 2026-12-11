@@ -49,6 +49,27 @@ TLS_HANDSHAKE_TYPES = {
     20: "Finished",
 }
 
+TLS_EXTENSION_NAMES = {
+    0: "server_name",
+    1: "max_fragment_length",
+    2: "client_certificate_url",
+    3: "trusted_ca_keys",
+    4: "truncated_hmac",
+    5: "status_request",
+    10: "supported_groups",
+    11: "ec_point_formats",
+    13: "signature_algorithms",
+    16: "ALPN",
+    21: "supported_versions",
+    22: "encrypt_then_mac",
+    23: "extended_master_secret",
+    35: "session_ticket",
+    41: "pre_shared_key",
+    43: "supported_versions",
+    45: "psk_key_exchange_modes",
+    51: "key_share",
+}
+
 
 @dataclass(slots=True)
 class Field:
@@ -90,14 +111,66 @@ def _parse_tls_handshake(payload: bytes, offset: int = 0) -> list[Layer]:
                 Field("Length", str(hs_length), offset + pos + 1, 3),
             ],
         )
-        if hs_type == 2 and len(body) >= 38:
-            layer.fields.append(Field("Version", TLS_VERSIONS.get(body[0:2], body[0:2].hex()), offset + pos + 4, 2))
-            layer.fields.append(Field("Random", body[2:34].hex(), offset + pos + 6, 32))
+        if hs_type in (1, 2) and len(body) >= 2:
+            layer.fields.extend(_parse_hello_fields(body, offset + pos + 4))
+        elif hs_type == 11 and len(body) >= 3:
+            layer.fields.append(Field("Certificate Count", str(int.from_bytes(body[:3], "big"))))
         layers.append(layer)
         if hs_length == 0 and hs_type == 0:
             break
         pos = end
     return layers
+
+
+def _parse_hello_fields(body: bytes, offset: int) -> list[Field]:
+    """Parse the common ClientHello/ServerHello body: version, random, session, SNI, extensions."""
+    fields: list[Field] = []
+    base = offset
+    pos = 0
+    if len(body) >= 2:
+        fields.append(Field("Version", TLS_VERSIONS.get(body[0:2], body[0:2].hex()), base + pos, 2))
+        pos += 2
+    if len(body) >= 34:
+        fields.append(Field("Random", body[2:34].hex(), base + pos, 32))
+        pos += 32
+    if len(body) >= 35:
+        sid_len = body[34]
+        fields.append(Field("Session ID Length", str(sid_len), base + pos, 1))
+        pos += 1 + sid_len
+        if pos + 2 <= len(body):
+            cs_len = int.from_bytes(body[pos : pos + 2], "big")
+            fields.append(Field("Cipher Suites Length", str(cs_len), base + pos, 2))
+            pos += 2 + cs_len
+    if pos + 2 <= len(body):
+        comp_len = body[pos]
+        fields.append(Field("Compression Methods", f"{comp_len} method(s)", base + pos, 1))
+        pos += 1 + comp_len
+    if pos + 2 <= len(body):
+        ext_total = int.from_bytes(body[pos : pos + 2], "big")
+        fields.append(Field("Extensions Length", str(ext_total), base + pos, 2))
+        pos += 2
+        ext_end = min(len(body), pos + ext_total)
+        while pos + 4 <= ext_end:
+            ext_type = int.from_bytes(body[pos : pos + 2], "big")
+            ext_len = int.from_bytes(body[pos + 2 : pos + 4], "big")
+            name = TLS_EXTENSION_NAMES.get(ext_type, f"unknown (0x{ext_type:04x})")
+            ext_fields: list[Field] = []
+            if ext_type == 0 and ext_len >= 5:
+                # server_name extension: SNI hostname
+                sni_pos = pos + 4
+                if sni_pos + 2 <= ext_end:
+                    list_len = int.from_bytes(body[sni_pos : sni_pos + 2], "big")
+                    if sni_pos + 2 + list_len <= ext_end:
+                        entry_pos = sni_pos + 2
+                        if entry_pos < ext_end and body[entry_pos] == 0:
+                            name_len = body[entry_pos + 1]
+                            hostname = body[entry_pos + 2 : entry_pos + 2 + name_len].decode(
+                                "ascii", errors="replace"
+                            )
+                            ext_fields.append(Field("Server Name", hostname))
+            fields.append(Field(f"Extension: {name}", f"{ext_len} bytes"))
+            pos += 4 + ext_len
+    return fields
 
 
 def _parse_tls(data: bytes) -> Layer:
@@ -117,6 +190,9 @@ def _parse_tls(data: bytes) -> Layer:
                 Field("Length", str(length), pos + 3, 2),
             ],
         )
+        if content_type == 0x15 and payload:
+            record.fields.append(Field("Alert Level", f"{payload[0]}"))
+            record.fields.append(Field("Alert Description", f"{payload[1]}"))
         if content_type == 0x16:
             record.children.extend(_parse_tls_handshake(payload, pos + 5))
         root.children.append(record)
@@ -140,14 +216,16 @@ def _parse_http(data: bytes) -> Layer:
             root.fields.append(Field("Status Code", parts[1]))
             root.fields.append(Field("Reason", parts[2] if len(parts) > 2 else ""))
 
+    offset = 0
     for line in lines[1:]:
         if not line:
             break
+        offset += len(line) + 2
         if ":" in line:
             name, _, value = line.partition(":")
-            root.fields.append(Field(name.strip(), value.strip()))
+            root.fields.append(Field(name.strip(), value.strip(), offset, len(line) + 2))
         else:
-            root.fields.append(Field("Header", line))
+            root.fields.append(Field("Header", line, offset, len(line) + 2))
 
     return root
 
@@ -184,6 +262,29 @@ def parse_bytes(data: bytes) -> Layer:
     if _looks_like_tls(data):
         return _parse_tls(data)
     return _parse_generic(data)
+
+
+def parse_frames(frames: list[tuple[str, int]]) -> Layer:
+    """Build a TCP frame summary layer from per-direction segment records."""
+    root = Layer(
+        name="TCP Frames",
+        fields=[Field("Segment count", str(len(frames)))],
+    )
+    c2s = sum(size for dirn, size in frames if dirn == "c2s")
+    s2c = sum(size for dirn, size in frames if dirn == "s2c")
+    root.fields.append(Field("Client -> Server", f"{c2s} B in {sum(1 for d, _ in frames if d == 'c2s')} segment(s)"))
+    root.fields.append(Field("Server -> Client", f"{s2c} B in {sum(1 for d, _ in frames if d == 's2c')} segment(s)"))
+    for i, (dirn, size) in enumerate(frames):
+        root.children.append(
+            Layer(
+                name=f"Frame {i}",
+                fields=[
+                    Field("Direction", "client -> server" if dirn == "c2s" else "server -> client"),
+                    Field("Size", str(size)),
+                ],
+            )
+        )
+    return root
 
 
 def hexdump(data: bytes, width: int = 16) -> str:

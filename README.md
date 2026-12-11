@@ -33,6 +33,8 @@ pip install -e .
 
 ## Usage
 
+Full illustrated guide: [docs/tutorial.md](docs/tutorial.md) · Reference: [docs/example_usage.md](docs/example_usage.md)
+
 ### Command line
 
 ```bash
@@ -68,7 +70,7 @@ Features:
 - **Flow** — animated client/server protocol dataflow window
 - **Analyze** — hexdump + protocol layer tree of the selected finding
 - **Export JSON** — full report including hex-encoded captures
-- Results table has a **Capture** column showing captured byte counts.
+- Results table has a **Capture** column showing captured byte counts and a **Frames** column showing per-finding TCP segment counts.
 
 Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`); `portscan` only checks liveness.
 
@@ -109,14 +111,18 @@ asyncio.run(scan())
 
 `netprobe.analysis.capture.WireCapture` is a local TCP tee proxy: it listens on loopback, forwards every byte to the real target, and records both directions. `tlsprobe` uses it to capture genuine TLS handshake bytes (no raw-socket privileges needed). Captured bytes are hex-encoded in JSON exports and shown in the GUI's hexdump/layer-tree pane.
 
+`WireCapture.frames()` additionally returns per-segment records `(direction, size)` in arrival order, so you can see how traffic was split into TCP segments (client→server vs server→client).
+
 ## Byte-level protocol analysis
 
 `netprobe.analysis.parser.parse_bytes()` turns captured payloads into a `Layer` tree:
 
-- **TLS**: record framing (content type, version, length) + handshake messages (ClientHello, ServerHello, ...)
-- **HTTP**: status line and headers
+- **TLS**: record framing (content type, version, length) + handshake messages (ClientHello, ServerHello, ...) with deep field parsing: version, random, session ID, cipher suites, compression, extensions (SNI server_name, ALPN, supported versions, key_share, ...)
+- **HTTP**: status line, headers with byte offsets/lengths
 - **SSH**: banner parsing
 - Anything else: generic raw-data stats
+
+`netprobe.analysis.parser.parse_frames()` summarizes the segment records into a `TCP Frames` layer (per-direction byte counts and one child layer per segment). The GUI's **Frames** column shows the segment count per finding; double-clicking a row renders the frame summary plus the parsed protocol tree.
 
 ## Adding Custom Modules
 
