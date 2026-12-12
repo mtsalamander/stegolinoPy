@@ -7,12 +7,11 @@ What it is for:
 Flow:
     gui.py double-click -> set_data(capture) on both views:
     HexdumpView renders hexdump(data); LayerTreeView parses the bytes via
-    parse_bytes() and inserts one row per layer, expanding nested layers
-    recursively.
+    parse_bytes()/parse_frames() and inserts one row per layer, expanding
+    nested layers recursively.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -22,14 +21,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from netprobe.analysis.parser import Field, Layer, hexdump, parse_bytes, parse_frames
-
-LAYER_COLORS = {
-    "TLS": "#e65100",
-    "HTTP": "#6a1b9a",
-    "SSH": "#2e7d32",
-    "Raw": "#546e7a",
-}
+from netprobe.analysis.parser import Layer, hexdump, parse_bytes, parse_frames
 
 
 class HexdumpView(tk.Frame):
@@ -53,12 +45,18 @@ class HexdumpView(tk.Frame):
 
 
 class LayerTreeView(tk.Frame):
-    """Tree view of parsed protocol layers with expandable fields."""
+    """Tree view of parsed protocol layers with expandable fields.
 
-    def __init__(self, master, **kwargs):
+    Can be embedded in any parent; the packet-framing tree in
+    gui_analysis.DataExplorer reuses this widget directly.
+    """
+
+    def __init__(self, master, heading: str = "Layer / Field", **kwargs):
         super().__init__(master, **kwargs)
-        self._tree = ttk.Treeview(self, columns=("name", "value", "offset", "length"), show="tree headings")
-        self._tree.heading("#0", text="Layer / Field")
+        self._tree = ttk.Treeview(
+            self, columns=("name", "value", "offset", "length"), show="tree headings"
+        )
+        self._tree.heading("#0", text=heading)
         self._tree.heading("name", text="Name")
         self._tree.heading("value", text="Value")
         self._tree.heading("offset", text="Offset")
@@ -74,33 +72,29 @@ class LayerTreeView(tk.Frame):
         self._tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
 
-        self._tree.bind("<<TreeviewSelect>>", self._on_select)
-        self._layers: list[Layer] = []
-        self._field_map: dict[str, Field] = {}
-
     def set_data(self, data: bytes, frames: list[tuple[str, int]] | None = None) -> None:
         self._tree.delete(*self._tree.get_children())
-        self._layers.clear()
-        self._field_map.clear()
 
         if frames:
             root = parse_frames(frames)
-            self._layers.append(root)
             self._insert_layer("", root)
 
         if not data:
             return
 
         root = parse_bytes(data)
-        self._layers.append(root)
         self._insert_layer("", root)
+
+    def insert_layers(self, layers: list[Layer]) -> None:
+        """Append already-parsed layers (used by the packet-framing view)."""
+        for layer in layers:
+            self._insert_layer("", layer)
 
     def _insert_layer(self, parent: str, layer: Layer) -> str:
         item = self._tree.insert(
             parent, "end", text=f"[{layer.name}]", values=("", "", "", ""), open=True
         )
         for field in layer.fields:
-            self._field_map[f"{item}:{field.name}"] = field
             self._tree.insert(
                 item,
                 "end",
@@ -110,11 +104,3 @@ class LayerTreeView(tk.Frame):
         for child in layer.children:
             self._insert_layer(item, child)
         return item
-
-    def _on_select(self, _event) -> None:
-        pass
-
-
-def analyze(data: bytes) -> Layer:
-    """Parse bytes and return the layer tree (for external use)."""
-    return parse_bytes(data)

@@ -13,14 +13,14 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 TLS_CONTENT_TYPES = {
     0x14: "ChangeCipherSpec",
@@ -60,12 +60,12 @@ TLS_EXTENSION_NAMES = {
     11: "ec_point_formats",
     13: "signature_algorithms",
     16: "ALPN",
-    21: "supported_versions",
+    21: "supported_versions",  # legacy (pre-TLS 1.3 draft numbering)
     22: "encrypt_then_mac",
     23: "extended_master_secret",
     35: "session_ticket",
     41: "pre_shared_key",
-    43: "supported_versions",
+    43: "supported_versions",  # RFC 8446 registered type (0x2b); 21 kept for older captures
     45: "psk_key_exchange_modes",
     51: "key_share",
 }
@@ -87,7 +87,7 @@ class Layer:
 
     name: str
     fields: list[Field] = dc_field(default_factory=list)
-    children: list["Layer"] = dc_field(default_factory=list)
+    children: list[Layer] = dc_field(default_factory=list)
 
 
 def _looks_like_tls(data: bytes) -> bool:
@@ -114,7 +114,9 @@ def _parse_tls_handshake(payload: bytes, offset: int = 0) -> list[Layer]:
         if hs_type in (1, 2) and len(body) >= 2:
             layer.fields.extend(_parse_hello_fields(body, offset + pos + 4))
         elif hs_type == 11 and len(body) >= 3:
-            layer.fields.append(Field("Certificate Count", str(int.from_bytes(body[:3], "big"))))
+            from .certs import parse_certificate_chain
+
+            layer.children.append(parse_certificate_chain(body))
         layers.append(layer)
         if hs_length == 0 and hs_type == 0:
             break
@@ -154,7 +156,6 @@ def _parse_hello_fields(body: bytes, offset: int) -> list[Field]:
             ext_type = int.from_bytes(body[pos : pos + 2], "big")
             ext_len = int.from_bytes(body[pos + 2 : pos + 4], "big")
             name = TLS_EXTENSION_NAMES.get(ext_type, f"unknown (0x{ext_type:04x})")
-            ext_fields: list[Field] = []
             if ext_type == 0 and ext_len >= 5:
                 # server_name extension: SNI hostname
                 sni_pos = pos + 4
@@ -167,7 +168,7 @@ def _parse_hello_fields(body: bytes, offset: int) -> list[Field]:
                             hostname = body[entry_pos + 2 : entry_pos + 2 + name_len].decode(
                                 "ascii", errors="replace"
                             )
-                            ext_fields.append(Field("Server Name", hostname))
+                            fields.append(Field("Server Name", hostname))
             fields.append(Field(f"Extension: {name}", f"{ext_len} bytes"))
             pos += 4 + ext_len
     return fields
@@ -251,6 +252,30 @@ def _parse_generic(data: bytes) -> Layer:
     )
 
 
+def _parse_ntp(data: bytes) -> Layer:
+    from .protocols import parse_ntp
+
+    return Layer(name="NTP", children=parse_ntp(data))
+
+
+def _parse_websocket(data: bytes) -> Layer:
+    from .protocols import parse_websocket_handshake
+
+    return Layer(name="WebSocket", children=parse_websocket_handshake(data))
+
+
+def _parse_quic(data: bytes) -> Layer:
+    from .protocols import parse_quic_initial
+
+    return Layer(name="QUIC", children=parse_quic_initial(data))
+
+
+def _parse_http2(data: bytes) -> Layer:
+    from .protocols import parse_http2_frames
+
+    return Layer(name="HTTP/2", children=parse_http2_frames(data))
+
+
 def parse_bytes(data: bytes) -> Layer:
     """Identify and parse a captured payload into a layer tree."""
     if not data:
@@ -261,6 +286,21 @@ def parse_bytes(data: bytes) -> Layer:
         return _parse_ssh(data)
     if _looks_like_tls(data):
         return _parse_tls(data)
+    if len(data) >= 24 and data[:24] == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n":
+        return _parse_http2(data)
+    first = data[0]
+    if first & 0x80 and first & 0x40 and (first & 0x30) and len(data) >= 8:
+        # Possible QUIC long header: header form, fixed bit, non-Retry type,
+        # version field at bytes 4..8 is non-zero for Initial/0-RTT packets.
+        version = int.from_bytes(data[4:8], "big")
+        if version != 0:
+            return _parse_quic(data)
+    if len(data) >= 2 and data[0] in (0x81, 0x82) and (data[1] & 0x80):
+        # Possible masked WebSocket frame (text/binary, client->server).
+        return _parse_websocket(data)
+    if len(data) == 48 and (first & 0x38) >> 3 in (3, 4) and (first & 0x07) in (0, 3, 4):
+        # Possible NTP v3/v4 packet: version 3/4, mode server/client/symmetric.
+        return _parse_ntp(data)
     return _parse_generic(data)
 
 

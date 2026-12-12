@@ -16,7 +16,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -95,7 +94,7 @@ class IcmpPingModule(ScanModule):
                         capture=data,
                     )
                 )
-        except (socket.timeout, OSError):
+        except (TimeoutError, OSError):
             pass
         finally:
             sock.close()

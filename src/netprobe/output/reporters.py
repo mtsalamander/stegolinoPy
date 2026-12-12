@@ -12,7 +12,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -29,7 +28,9 @@ def format_text(report: ScanReport) -> str:
     lines.append("")
 
     for finding in report.findings:
-        lines.append(f"[{finding.severity}] {finding.module}: {finding.summary} ({finding.target})")
+        layer = finding.osi_layer()
+        osi = f" [L{layer.number} {layer.name}]" if layer else ""
+        lines.append(f"[{finding.severity}] {finding.module}: {finding.summary} ({finding.target}){osi}")
 
     return "\n".join(lines)
 

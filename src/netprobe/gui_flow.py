@@ -9,11 +9,10 @@ Flow:
     build_steps(module) produces the Step list (e.g. TLS: ClientHello ->
     ServerHello -> Certificate -> ...; ICMP: Echo Request -> Echo Reply).
     FlowAnimator animates them across canvas lanes with play/pause/speed
-    controls. Launch with: python -m netprobe.gui_flow
+    controls (gui_common.TransportControls). Launch with: python -m netprobe.gui_flow
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -21,10 +20,11 @@ Flow:
 from __future__ import annotations
 
 import ipaddress
-from typing import NamedTuple
-
 import tkinter as tk
 from tkinter import ttk
+from typing import NamedTuple
+
+from netprobe.gui_common import TransportControls, append_log
 
 LAYERS = {
     "DNS": "#1565c0",
@@ -33,6 +33,8 @@ LAYERS = {
     "HTTP": "#6a1b9a",
     "ICMP": "#546e7a",
     "APP": "#00838f",
+    "UDP": "#00695c",
+    "ARP": "#ad1457",
 }
 
 _CANVAS_W = 940
@@ -75,6 +77,16 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
         return [
             Step("ICMP", "client->server", "Echo Request", "ICMP type 8, code 0; checksum, identifier, sequence"),
             Step("ICMP", "server->client", "Echo Reply", "ICMP type 0, code 0; checksum, identifier, sequence"),
+        ]
+    if module_name == "snmp":
+        return [
+            Step("UDP", "client->server", "GET (v2c)", "SNMP GET request: community 'public', OID sysDescr (UDP/161)"),
+            Step("UDP", "server->client", "GETRESPONSE", "SNMP response: varbind OID -> value (sysDescr, sysName, sysObjectID)"),
+        ]
+    if module_name == "arpscan":
+        return [
+            Step("ARP", "client->broadcast", "Who has <ip>?", "ARP request on the local link: broadcast frame asking for an IP's owner"),
+            Step("ARP", "host->client", "Is at <mac>", "ARP reply: the host answers with its MAC address (OUI reveals the vendor)"),
         ]
 
     steps: list[Step] = []
@@ -119,7 +131,6 @@ class FlowAnimator(tk.Toplevel):
         self.minsize(820, 560)
 
         self._module_names = list(module_names) or ["portscan"]
-        self._speed = 1.0
         self._playing = False
         self._steps: list[Step] = []
         self._index = 0
@@ -153,13 +164,13 @@ class FlowAnimator(tk.Toplevel):
         self._port_var = tk.StringVar(value="443")
         ttk.Entry(controls, textvariable=self._port_var, width=8).pack(side="left", padx=(6, 16))
 
-        self._play_btn = ttk.Button(controls, text="Play", command=self._toggle_play)
-        self._play_btn.pack(side="left")
-        ttk.Button(controls, text="Step", command=self._step_once).pack(side="left", padx=(8, 0))
-        ttk.Button(controls, text="Reset", command=self._reset).pack(side="left", padx=(8, 0))
-
-        ttk.Label(controls, text="Speed:").pack(side="left", padx=(16, 4))
-        ttk.Scale(controls, from_=0.25, to=4.0, command=self._on_speed).pack(side="left", fill="x", expand=True)
+        self._transport = TransportControls(
+            controls,
+            on_toggle=self._toggle_play,
+            on_step=self._step_once,
+            on_reset=self._reset,
+        )
+        self._transport.pack(side="left")
 
         canvas_frame = ttk.Frame(self, padding=(10, 0))
         canvas_frame.pack(fill="both", expand=True)
@@ -167,6 +178,7 @@ class FlowAnimator(tk.Toplevel):
             canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg="#fafafa", highlightthickness=0
         )
         self._canvas.pack(fill="both", expand=True)
+        self._canvas.bind("<Button-1>", self._on_canvas_click)
 
         log_frame = ttk.LabelFrame(self, text="Protocol log", padding=(10, 4))
         log_frame.pack(fill="x", padx=10, pady=(8, 0))
@@ -176,14 +188,9 @@ class FlowAnimator(tk.Toplevel):
         self._log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side="right", fill="y")
 
-        status = ttk.Frame(self, padding=(10, 6))
-        status.pack(fill="x", side="bottom")
-        self._status_var = tk.StringVar(value="Ready")
-        ttk.Label(status, textvariable=self._status_var).pack(side="left")
-
     def _reset(self) -> None:
         self._playing = False
-        self._play_btn.configure(text="Play")
+        self._transport.set_playing(False)
         self._index = 0
         host = self._host_var.get().strip() or "127.0.0.1"
         port_text = self._port_var.get().strip()
@@ -193,7 +200,7 @@ class FlowAnimator(tk.Toplevel):
         self._log.configure(state="normal")
         self._log.delete("1.0", "end")
         self._log.configure(state="disabled")
-        self._status_var.set(f"{len(self._steps)} steps queued for module '{module}'")
+        self._transport.set_status(f"{len(self._steps)} steps queued for module '{module}'")
         self._redraw(host, port, module)
 
     def _redraw(self, host: str, port: int | None, module: str) -> None:
@@ -242,13 +249,13 @@ class FlowAnimator(tk.Toplevel):
     def _toggle_play(self) -> None:
         if self._playing:
             self._playing = False
-            self._play_btn.configure(text="Play")
-            self._status_var.set("Paused")
+            self._transport.set_playing(False)
+            self._transport.set_status("Paused")
             return
         if self._index >= len(self._steps):
             self._reset()
         self._playing = True
-        self._play_btn.configure(text="Pause")
+        self._transport.set_playing(True)
         self._play_next()
 
     def _play_next(self) -> None:
@@ -256,12 +263,12 @@ class FlowAnimator(tk.Toplevel):
             return
         if self._index >= len(self._steps):
             self._playing = False
-            self._play_btn.configure(text="Play")
-            self._status_var.set("Flow complete")
+            self._transport.set_playing(False)
+            self._transport.set_status("Flow complete")
             return
         step = self._steps[self._index]
         self._index += 1
-        self._status_var.set(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
+        self._transport.set_status(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
         self._run_step(step)
 
     def _step_once(self) -> None:
@@ -272,7 +279,7 @@ class FlowAnimator(tk.Toplevel):
             return
         step = self._steps[self._index]
         self._index += 1
-        self._status_var.set(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
+        self._transport.set_status(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
         self._run_step(step)
 
     def _run_step(self, step: Step) -> None:
@@ -290,7 +297,7 @@ class FlowAnimator(tk.Toplevel):
         self._animate(packet, label, step, x0, x1, y, 0)
 
     def _animate(self, packet, label_id, step: Step, x0, x1, y, t) -> None:
-        duration = max(1, int(650 / self._speed))
+        duration = max(1, int(650 / self._transport.speed))
         total = max(1, duration // self._tick_ms)
         t += 1
         frac = min(1.0, t / total)
@@ -307,16 +314,26 @@ class FlowAnimator(tk.Toplevel):
     def _finish_step(self, step: Step) -> None:
         self._log_step(step)
         if self._playing:
-            self.after(max(80, int(350 / self._speed)), self._play_next)
+            self.after(max(80, int(350 / self._transport.speed)), self._play_next)
 
     def _log_step(self, step: Step) -> None:
-        self._log.configure(state="normal")
-        self._log.insert("end", f"[{step.lane}] {step.label}  ({step.direction})\n    {step.detail}\n")
-        self._log.see("end")
-        self._log.configure(state="disabled")
+        append_log(self._log, f"[{step.lane}] {step.label}  ({step.direction})\n    {step.detail}")
 
-    def _on_speed(self, value) -> None:
-        self._speed = float(value)
+    def _on_canvas_click(self, event) -> None:
+        """Explain what the clicked lane/step means on click."""
+        lane = None
+        for name, y in self._lane_y.items():
+            if abs(y - event.y) <= _LANE_GAP // 2:
+                lane = name
+                break
+        if lane is None:
+            return
+        # Find the step that produced this lane.
+        step = next((s for s in self._steps if s.lane == lane), None)
+        if step is not None:
+            self._log_step(step)
+        else:
+            append_log(self._log, f"[{lane}] lane (no step queued)")
 
     def _on_close(self) -> None:
         self._playing = False

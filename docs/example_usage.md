@@ -1,5 +1,7 @@
 # Example Usage
 
+> **Private experimentation.** netprobe is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
+
 ## Command Line
 
 ```bash
@@ -14,6 +16,11 @@ netprobe host1 host2 host3 -p 80,443 --format json
 
 # With custom timeout and concurrency
 netprobe example.com -p 80 --timeout 5 --concurrency 128
+
+# Scan restriction policy (default: private only — public IPs are blocked)
+netprobe 8.8.8.8 -p 53 --scan-range any
+netprobe 10.0.0.0/8 -p 22 --scan-range public
+netprobe 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 ```
 
 ## GUI
@@ -26,13 +33,16 @@ netprobe-gui
 |---|---|
 | Start Scan | Runs selected modules against the targets in a worker thread |
 | Stop | Cooperative cancellation of the running scan |
+| Scan restriction | Radio row: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | Self-Test | Runs all selected modules against a local loopback server |
 | Run Tests | Executes `pytest tests/` and shows the output |
 | Flow | Opens the animated protocol dataflow window |
+| Pipeline | Opens the analysis-pipeline animation + data explorer |
+| OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and netprobe components) |
 | Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
 
-The results table's **Capture** column shows how many bytes each finding captured, and the **Frames** column shows how many TCP segments it saw. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree.
+The results table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). The **Findings per OSI layer** row (one button per layer L1-L7) shows live per-layer counts; click a layer button to filter the table to that layer, click again to clear. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree.
 
 ## Protocol dataflow animation
 
@@ -41,6 +51,14 @@ netprobe-flow
 ```
 
 Client/server lanes animate DNS → TCP → TLS → HTTP → APP steps with Play/Pause/Step/Reset and speed control.
+
+## Analysis pipeline animation + data explorer
+
+```bash
+netprobe-analysis    # or: netprobe-gui -> Pipeline button
+```
+
+Tokens animate through the real pipeline stages (Targets → Engine → Modules → Capture → Parser → Findings → GUI) with a per-stage log; the data explorer pane shows, for the selected finding, its stats, hexdump, application-layer tree, packet framing (IPv4/TCP/UDP/ICMP), TCP Frames summary, and Finding JSON.
 
 ## Python API
 
@@ -64,7 +82,7 @@ asyncio.run(scan())
 ## Analyzing captured bytes
 
 ```python
-from netprobe.analysis import parse_bytes, parse_frames, hexdump
+from netprobe.analysis import parse_bytes, parse_frames, parse_packets, hexdump
 
 data = b"\x16\x03\x03\x00\x01\x00"
 layer = parse_bytes(data)          # Layer tree: TLS records, handshake messages
@@ -72,9 +90,12 @@ print(hexdump(data))              # offset / hex / ASCII dump
 
 frames = [("c2s", 512), ("s2c", 1024)]   # from WireCapture.frames()
 summary = parse_frames(frames)     # TCP Frames layer: per-direction totals
+
+for pkt in parse_packets(data):    # IPv4/TCP/UDP/ICMP framing layers
+    print(pkt.name, [f.name for f in pkt.fields])
 ```
 
-The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats.
+The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats. `parse_packets()` adds wire-level framing on top: it scans the capture for IPv4 datagram boundaries and decodes each header plus its transport layer (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code) with well-known port names.
 
 ## Raw wire capture
 

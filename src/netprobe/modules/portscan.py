@@ -1,20 +1,22 @@
 """TCP connect port scanner.
 
 What it is for:
-    Determines whether a TCP port on a target is open (accepting connections).
+    Determines whether TCP ports on a target are open (accepting connections).
     The cheapest, most reliable liveness probe: it uses a plain TCP connect,
-    so it works without privileges and against any service.
+    so it works without privileges and against any service. Supports a single
+    port, an explicit list/range, or a full 1-65535 sweep (bounded by a
+    concurrency limit so a full scan does not exhaust file descriptors).
 
 Flow:
     1. Target has no port -> nothing to do, return [].
-    2. Open a TCP connection to target.host:target.port with a connect timeout
-       from the shared ScanContext.
-    3. Connection succeeds -> emit one Finding with state "open".
+    2. For each port, open a TCP connection with a connect timeout from the
+       shared ScanContext, bounded by ctx.concurrency (default 256).
+    3. Connection succeeds -> emit one Finding with state "open", labelled
+       with the service catalog name for that port (if known).
        Timeout/refused/unreachable -> emit nothing (port considered closed).
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -22,13 +24,17 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.services import lookup
+
+logger = logging.getLogger(__name__)
 
 
 class PortScanModule(ScanModule):
-    """Check if a TCP port is open on a target."""
+    """Check which TCP ports are open on a target."""
 
     name = "portscan"
 
@@ -36,19 +42,43 @@ class PortScanModule(ScanModule):
         if target.port is None:
             return []
 
-        try:
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(target.host, target.port), timeout=ctx.timeout
-            )
-            writer.close()
-            return [
-                Finding(
+        ctx.check()
+        # Bound in-flight connections so a 65535-port sweep stays sane.
+        concurrency = max(1, getattr(ctx, "concurrency", 256))
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def probe(port: int) -> Finding | None:
+            async with semaphore:
+                ctx.check()
+                try:
+                    _reader, writer = await asyncio.wait_for(
+                        asyncio.open_connection(target.host, port), timeout=ctx.timeout
+                    )
+                except (asyncio.TimeoutError, OSError):
+                    return None
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    logger.debug("portscan writer close failed", exc_info=True)
+                info = lookup(port)
+                return Finding(
                     module=self.name,
-                    target=target,
+                    target=Target(host=target.host, port=port),
                     severity="info",
-                    summary=f"port {target.port} is open",
-                    data={"port": target.port, "state": "open"},
+                    summary=f"port {port} is open ({info.name})",
+                    data={"port": port, "state": "open", "service": info.name, "description": info.description},
                 )
-            ]
-        except (asyncio.TimeoutError, OSError):
-            return []
+
+        results = await asyncio.gather(*(probe(port) for port in _ports(target.port)))
+        return [f for f in results if f is not None]
+
+
+def _ports(port: int) -> list[int]:
+    """Expand a target port spec into the list of ports to probe.
+
+    A port of 0 means "scan everything" (1-65535); otherwise the single port.
+    """
+    if port == 0:
+        return list(range(1, 65536))
+    return [port]

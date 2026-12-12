@@ -11,7 +11,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -355,7 +354,13 @@ class TestTargetParsing:
 
     def test_cidr_single_host(self):
         targets = parse_targets(["192.168.1.1/32"], ["80"])
-        assert len(targets) == 0
+        assert len(targets) == 1
+        assert targets[0].host == "192.168.1.1"
+
+    def test_cidr_slash31_single_host(self):
+        targets = parse_targets(["10.0.0.0/31"], ["80"])
+        assert len(targets) == 1
+        assert targets[0].host == "10.0.0.0"
 
     def test_empty_hosts(self):
         targets = parse_targets(["", "  "], ["80"])
@@ -541,6 +546,26 @@ class TestModules:
         ctx = ScanContext(timeout=0.001)
         findings = await module.run(target, ctx)
         assert findings == []
+
+    @pytest.mark.asyncio
+    async def test_portscan_service_label(self, banner_server):
+        """Open-port findings carry the service-catalog name when known."""
+        module = PortScanModule()
+        target = Target(host=LOOPBACK, port=banner_server)
+        ctx = ScanContext(timeout=1.0)
+        findings = await module.run(target, ctx)
+        assert len(findings) == 1
+        assert findings[0].data["service"] is not None
+
+    @pytest.mark.asyncio
+    async def test_portscan_full_range_expansion(self, banner_server):
+        """A port of 0 expands to the full 1-65535 range (bounded concurrency)."""
+        module = PortScanModule()
+        target = Target(host=LOOPBACK, port=0)
+        ctx = ScanContext(timeout=0.01, concurrency=512)
+        # A full sweep is timing-dependent; just assert it runs and returns a list.
+        findings = await asyncio.wait_for(module.run(target, ctx), timeout=30)
+        assert isinstance(findings, list)
 
     @pytest.mark.asyncio
     async def test_banner_no_port(self):

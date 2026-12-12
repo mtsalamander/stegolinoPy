@@ -13,15 +13,14 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import asyncio
+import contextlib
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -37,10 +36,8 @@ async def banner_server():
         writer.write(b"TESTBANNER 1.0\r\n")
         await writer.drain()
         writer.close()
-        try:
+        with contextlib.suppress(Exception):
             await writer.wait_closed()
-        except Exception:
-            pass
 
     server = await asyncio.start_server(handle, LOOPBACK, 0)
     port = server.sockets[0].getsockname()[1]
@@ -66,10 +63,8 @@ async def http_server():
         )
         await writer.drain()
         writer.close()
-        try:
+        with contextlib.suppress(Exception):
             await writer.wait_closed()
-        except Exception:
-            pass
 
     server = await asyncio.start_server(handle, LOOPBACK, 0)
     port = server.sockets[0].getsockname()[1]
@@ -121,10 +116,8 @@ async def tls_server(tls_cert):
         writer.write(b"TLS-OK\r\n")
         await writer.drain()
         writer.close()
-        try:
+        with contextlib.suppress(Exception):
             await writer.wait_closed()
-        except Exception:
-            pass
 
     server = await asyncio.start_server(handle, LOOPBACK, 0, ssl=ssl_ctx)
     port = server.sockets[0].getsockname()[1]

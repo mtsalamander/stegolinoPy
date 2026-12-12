@@ -15,7 +15,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -23,9 +22,12 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+
+logger = logging.getLogger(__name__)
 
 
 class BannerGrabModule(ScanModule):
@@ -58,6 +60,6 @@ class BannerGrabModule(ScanModule):
             finally:
                 writer.close()
         except Exception:
-            pass
+            logger.debug("banner module failed on %s", target, exc_info=True)
 
         return []

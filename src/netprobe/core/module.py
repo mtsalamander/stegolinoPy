@@ -12,7 +12,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -20,12 +19,8 @@ Flow:
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
 
 from .models import Finding, ScanContext, Target
-
-if TYPE_CHECKING:
-    from .models import ScanReport
 
 
 class ScanModule(abc.ABC):

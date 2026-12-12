@@ -14,7 +14,6 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -22,9 +21,15 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import json
 import ssl
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from netprobe.analysis.osi_model import OsiLayer
+
+Severity = Literal["info", "low", "medium", "high"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +49,7 @@ class Target:
 class Finding:
     """A single observation produced by a module for a target.
 
-    severity: "info" | "low" | "medium" | "high"
+    severity: one of the Severity literal values ("info"|"low"|"medium"|"high")
     data must be JSON-serializable.
     capture: raw bytes transferred (optional), analyzed by the GUI.
     frames: per-direction segment records (direction, size), optional.
@@ -52,7 +57,7 @@ class Finding:
 
     module: str
     target: Target
-    severity: str
+    severity: Severity
     summary: str
     data: dict[str, Any] = field(default_factory=dict)
     capture: bytes | None = None
@@ -66,7 +71,38 @@ class Finding:
         else:
             d["capture"] = None
         d["frames"] = [{"direction": dirn, "size": size} for dirn, size in self.frames]
+        layer = self.osi_layer()
+        d["osi_layer"] = layer.number if layer else None
         return d
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> Finding:
+        """Rebuild a Finding from the dict shape produced by to_json().
+
+        Accepts capture as a hex string (or None) and frames as a list of
+        {direction, size} dicts. Unknown keys in `d` are ignored.
+        """
+        capture_hex = d.get("capture")
+        frames = [
+            (str(f.get("direction", "")), int(f.get("size", 0)))
+            for f in d.get("frames", [])
+        ]
+        return cls(
+            module=str(d.get("module", "")),
+            target=Target(host=str(d.get("target", {}).get("host", "")),
+                          port=d.get("target", {}).get("port")),
+            severity=d.get("severity", "info"),
+            summary=str(d.get("summary", "")),
+            data=dict(d.get("data", {})),
+            capture=bytes.fromhex(capture_hex) if capture_hex else None,
+            frames=frames,
+        )
+
+    def osi_layer(self) -> OsiLayer | None:
+        """The OSI layer this finding was observed at (None for custom modules)."""
+        from netprobe.analysis.osi_model import osi_layer_for
+
+        return osi_layer_for(self.module)
 
 
 @dataclass(slots=True)
@@ -83,15 +119,7 @@ class ScanReport:
         return sum(1 for f in self.findings if f.module == module)
 
     def to_json(self) -> str:
-        import json
-
-        findings = []
-        for f in self.findings:
-            d = asdict(f)
-            d["target"] = asdict(f.target)
-            d["capture"] = f.capture.hex() if f.capture is not None else None
-            d["frames"] = [{"direction": dirn, "size": size} for dirn, size in f.frames]
-            findings.append(d)
+        findings = [f.to_json() for f in self.findings]
         return json.dumps(
             {
                 "targets": [asdict(t) for t in self.targets],
@@ -107,6 +135,7 @@ class ScanContext:
 
     timeout: float = 2.0
     ssl_context: ssl.SSLContext | None = None
+    concurrency: int = 256
     _cancelled: bool = False
 
     def get_ssl_context(self) -> ssl.SSLContext:

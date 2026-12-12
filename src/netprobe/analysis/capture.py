@@ -18,13 +18,13 @@ Used by tlsprobe so its Finding carries the real TLS handshake bytes.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
 
+import contextlib
 import select
 import socket
 import threading
@@ -38,6 +38,14 @@ class WireCapture:
     Records both a flat byte buffer (data()) and per-segment frame records
     (frames()) with direction and size, so consumers can distinguish which
     bytes were client->server vs server->client and how they were segmented.
+
+    Thread lifetime:
+        start() spawns one accept thread (daemon) that, per accepted client,
+        spawns two _pump threads (also daemon) using nonblocking sockets +
+        select(0.1s) so the shared _eof Event can stop them promptly.
+        stop() closes the listener and joins the accept thread only; the
+        pump threads finish on their own within ~0.1s of _eof being set,
+        and daemon-ness guarantees they never block interpreter shutdown.
     """
 
     def __init__(self, host: str, port: int) -> None:
@@ -68,8 +76,11 @@ class WireCapture:
 
     def _accept_loop(self) -> None:
         while self._running:
+            server = self._server
+            if server is None:
+                return
             try:
-                conn, _ = self._server.accept()
+                conn, _ = server.accept()
             except OSError:
                 continue
             threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
@@ -91,14 +102,10 @@ class WireCapture:
             t.start()
         for t in threads:
             t.join()
-        try:
+        with contextlib.suppress(OSError):
             conn.close()
-        except OSError:
-            pass
-        try:
+        with contextlib.suppress(OSError):
             upstream.close()
-        except OSError:
-            pass
 
     def _pump(self, src: socket.socket, dst: socket.socket, direction: str) -> None:
         try:
@@ -122,10 +129,8 @@ class WireCapture:
                     break
         finally:
             self._eof.set()
-            try:
+            with contextlib.suppress(OSError):
                 dst.shutdown(socket.SHUT_WR)
-            except OSError:
-                pass
 
     def data(self) -> bytes:
         with self._lock:
@@ -139,10 +144,8 @@ class WireCapture:
     def stop(self) -> bytes:
         self._running = False
         if self._server:
-            try:
+            with contextlib.suppress(OSError):
                 self._server.close()
-            except OSError:
-                pass
         if self._thread:
             self._thread.join(timeout=1.0)
         return self.data()

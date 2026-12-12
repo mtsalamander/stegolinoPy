@@ -3,17 +3,20 @@
 What it is for:
     Converts raw user input (hostnames, IPs, CIDR networks, port specs like
     "80,443,1-1024") into a deduplicated list of concrete Target objects.
+    Enforces the RestrictionPolicy (which IP ranges may be scanned) on every
+    IP literal and CIDR expansion.
 
 Flow:
     1. Each port spec is expanded by _parse_port_spec into port numbers
        (ranges inclusive, validated 0-65535).
     2. Each host entry: CIDR -> expand to network hosts (x ports);
        hostname/IP -> single host (x ports).
-    3. Deduplicate (host, port) pairs preserving order.
+    3. Every IP literal / CIDR network is checked against the policy
+       (RestrictionPolicy.check); blocked targets raise ScanPolicyError.
+    4. Deduplicate (host, port) pairs preserving order.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
@@ -24,6 +27,7 @@ import ipaddress
 from collections.abc import Iterable
 
 from netprobe.core.models import Target
+from netprobe.engine.restriction import RestrictionPolicy, default_policy
 
 
 def _parse_port_spec(spec: str) -> list[int]:
@@ -47,12 +51,21 @@ def _parse_port_spec(spec: str) -> list[int]:
     return ports
 
 
-def parse_targets(hosts: Iterable[str], ports: Iterable[str] | None = None) -> list[Target]:
+def parse_targets(
+    hosts: Iterable[str],
+    ports: Iterable[str] | None = None,
+    policy: RestrictionPolicy | None = None,
+) -> list[Target]:
     """Turn user input into concrete Targets.
 
     hosts may contain hostnames, IPv4/IPv6 literals, and CIDR networks.
     ports may contain port numbers and ranges; if None, port is left unset.
+    policy restricts which IP ranges may be scanned (default: private only);
+    blocked targets raise ScanPolicyError.
     """
+    if policy is None:
+        policy = default_policy()
+
     port_list: list[int] | None = None
     if ports:
         for spec in ports:
@@ -73,7 +86,11 @@ def parse_targets(hosts: Iterable[str], ports: Iterable[str] | None = None) -> l
             continue
         if "/" in entry:
             network = ipaddress.ip_network(entry, strict=False)
-            for host in network.hosts() if network.num_addresses > 2 else []:
+            policy.check(str(network.network_address))
+            # /31 and /32 have no "hosts" by RFC 2460/strict definition; treat
+            # them as a single address so users can scan one CIDR block.
+            hosts_iter = network.hosts() if network.num_addresses > 2 else iter([network.network_address])
+            for host in hosts_iter:
                 host_str = str(host)
                 if port_list is None:
                     add(host_str, None)
@@ -81,6 +98,7 @@ def parse_targets(hosts: Iterable[str], ports: Iterable[str] | None = None) -> l
                     for port in port_list:
                         add(host_str, port)
         else:
+            policy.check(entry)
             if port_list is None:
                 add(entry, None)
             else:

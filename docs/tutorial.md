@@ -2,6 +2,8 @@
 
 A visual, step-by-step guide to installing, scanning, and analyzing with netprobe.
 
+> **Private experimentation.** This project exists to explore what Python can do with networking — protocol parsing, async I/O, TLS inspection, GUI visualisation — using only the standard library. It is not a production-grade security tool. Only scan hosts you own or have explicit permission to test.
+
 ## Table of Contents
 
 1. [What netprobe is](#1-what-netprobe-is)
@@ -10,16 +12,17 @@ A visual, step-by-step guide to installing, scanning, and analyzing with netprob
 4. [Your first scan (CLI)](#4-your-first-scan-cli)
 5. [The GUI tour](#5-the-gui-tour)
 6. [The protocol dataflow animation](#6-the-protocol-dataflow-animation)
-7. [Analyzing captured bytes](#7-analyzing-captured-bytes)
-8. [Writing your own module](#8-writing-your-own-module)
-9. [Where to go next](#9-where-to-go-next)
+7. [The analysis pipeline animation + data explorer](#7-the-analysis-pipeline-animation--data-explorer)
+8. [Analyzing captured bytes](#8-analyzing-captured-bytes)
+9. [Writing your own module](#9-writing-your-own-module)
+10. [Where to go next](#10-where-to-go-next)
 
 ---
 
 ## 1. What netprobe is
 
 netprobe is a modular network scanner built entirely on the Python standard library —
-zero runtime dependencies. It ships five built-in scan modules:
+zero runtime dependencies. It ships seven built-in scan modules:
 
 | Module | What it does | Captures wire bytes? |
 |---|---|---|
@@ -28,6 +31,8 @@ zero runtime dependencies. It ships five built-in scan modules:
 | `httpprobe` | HTTP/HTTPS HEAD probe, parses the response | yes |
 | `icmp` | ICMP echo (ping) host discovery | no |
 | `tlsprobe` | TLS certificate inspection, captures the real handshake | yes |
+| `snmp` | SNMP v2c hardware discovery (sysDescr/sysName/sysObjectID, device classification) | yes |
+| `arpscan` | ARP cache → MAC discovery with OUI vendor lookup | no |
 
 Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in the GUI.
 
@@ -40,7 +45,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-Three console commands become available: `netprobe`, `netprobe-gui`, `netprobe-flow`.
+Four console commands become available: `netprobe`, `netprobe-gui`, `netprobe-flow`, `netprobe-analysis`.
 
 Sanity check everything works:
 
@@ -60,11 +65,11 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 - `core/` — the contracts: `Target`, `Finding`, `ScanContext`, the `ScanModule` protocol, and the `ModuleRegistry`. Nothing here changes often.
 - `engine/` — orchestration: `parse_targets()` turns hosts/CIDRs/ports into `Target` objects; `ScanRunner` executes modules with bounded concurrency.
 - `modules/` — one file per scan type. The GUI's module checkboxes are generated from this registry.
-- `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), Tkinter views.
+- `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4/TCP/UDP/ICMP framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), Tkinter views.
 - `output/` — text and JSON report formatters.
-- `gui.py` / `gui_flow.py` — the main window and the dataflow animation.
+- `gui.py` / `gui_flow.py` / `gui_analysis.py` — the main window, the dataflow animation, and the pipeline animation + data explorer.
 
-Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 8](#8-writing-your-own-module)).
+Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 9](#9-writing-your-own-module)).
 
 ## 4. Your first scan (CLI)
 
@@ -87,8 +92,35 @@ Useful flags:
 | `--timeout` | Per-connection timeout in seconds (default 2.0) |
 | `--concurrency` | Max concurrent connections (default 64) |
 | `--format` | `text` (default) or `json` |
+| `--scan-range` | Restriction policy: `private` (default), `public`, or `any` |
+| `--allow-range` | Extra CIDR ranges that may be scanned even in `private` mode |
+| `--deny-range` | CIDR ranges that are never scanned (deny wins over allow/mode) |
 | `--self-test` | Loopback smoke test, no network needed |
+| `--osi-model` | Print the ISO/OSI 7-layer mapping of netprobe's protocols, then exit |
 | `--verbose` | DEBUG logging |
+
+### Scan restriction policy
+
+By default netprobe only scans private/reserved ranges (RFC 1918, loopback,
+link-local, CGNAT, `::1`, `fe80::/10`, `fc00::/7`) — a safety guard against
+accidentally probing the public internet. Hostnames are always allowed (you
+can't tell until DNS resolves). Blocked targets abort with exit code 2:
+
+```bash
+$ netprobe 8.8.8.8 -p 53
+Error: target '8.8.8.8' is not allowed: not a private/reserved range (mode='private')
+```
+
+Override per invocation:
+
+```bash
+netprobe 8.8.8.8 -p 53 --scan-range any                 # allow everything
+netprobe 10.0.0.0/8 -p 22 --scan-range public           # only public ranges
+netprobe 192.168.0.0/16 -p 22 --scan-range any --deny-range 192.168.1.50
+```
+
+The GUI exposes the same policy as a radio row (Private only / Public only /
+Any); any scan that touches a public address asks for confirmation first.
 
 JSON output serializes each finding's capture as hex and frames as objects:
 
@@ -108,16 +140,25 @@ netprobe-gui
 | # | Area | What to try |
 |---|---|---|
 | 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
-| 2 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 3 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Analyze`, `Export JSON` |
-| 4 | **Results table** | Severity, module, target, summary, **Capture** (bytes seen), **Frames** (TCP segments) |
-| 5 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
+| 2 | **Scan restriction** | Radio row: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
+| 3 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
+| 4 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
+| 5 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
+| 6 | **Results table** | Severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments); click a column header to learn what it means |
+| 7 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
+| 8 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
+| 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and netprobe components live there |
+| 10 | **Scan animation** | While a scan runs, a dancing ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
 
 Tips:
 
 - The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, and `tlsprobe` carry real wire captures.
 - **Double-click** a row (or select it and press `Analyze`) to open the analysis pane.
+- Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
+- The **dancing stegosaurus** is your scan-in-progress indicator: when it stops dancing, the scan is done.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively.
+- The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
+- The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **Findings per OSI layer** row below the table shows a live count per layer — click a layer button to filter the table to that layer, click again to clear. The **OSI Model** button opens a window that explains each layer.
 - **Run Tests** executes `pytest tests/` in-process and shows the output — the test suite uses real local servers, no mocks.
 
 ## 6. The protocol dataflow animation
@@ -130,7 +171,20 @@ netprobe-flow
 
 The animation window shows what actually happens on the wire, step by step: DNS resolution → TCP handshake → TLS handshake → HTTP exchange → application data, between a client and server lane. Use Play / Pause / Step / Reset and the speed control to walk through the sequence. It's the quickest way to build intuition for the layered protocol model that netprobe parses.
 
-## 7. Analyzing captured bytes
+## 7. The analysis pipeline animation + data explorer
+
+```bash
+netprobe-analysis    # or: netprobe-gui -> Pipeline button
+```
+
+Two linked views in one window:
+
+- **Pipeline animation** — tokens travel through the real analysis pipeline (Targets → Engine → Modules → Capture → Parser → Findings → GUI), with a per-stage log line showing what actually happened at that stage (target lists, capture sizes, severity sets).
+- **Data explorer** — pick a finding from the combobox and everything retrievable for it is rendered: capture stats and finding metadata, hexdump, the application-layer tree (TLS/HTTP/SSH/raw), the **packet framing tree** (IPv4/TCP/UDP/ICMP headers via `parse_packets()`), the TCP Frames summary, and the Finding JSON.
+
+The GUI's **Pipeline** button opens it with the current scan's targets/findings; the standalone command runs it with demo data.
+
+## 8. Analyzing captured bytes
 
 Every finding from `banner`, `httpprobe`, and `tlsprobe` carries the genuine bytes that flowed on the wire. `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
 
@@ -153,7 +207,22 @@ print(hexdump(data))             # offset / hex / ASCII
 summary = parse_frames(frames)   # frames = [(direction, size), ...]
 ```
 
-## 8. Writing your own module
+`parse_packets(data)` goes one level deeper on raw wire bytes: it scans a capture for IPv4 datagram boundaries and decodes each header — version, IHL, TTL, protocol, source/destination, checksum — plus the transport layer by protocol number (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code/id/seq) as a Layer tree with named fields, byte offsets, and well-known port names. UDP on ports 53/5353 additionally decodes a DNS message.
+
+```python
+from netprobe.analysis import parse_packets
+
+for pkt in parse_packets(capture):   # list[Layer]: one per datagram
+    print(pkt.name, [f.name for f in pkt.fields])
+```
+
+Two more specialised entry points round out the toolkit:
+
+- `parse_packets_v6(data)` frames IPv6 datagrams; `parse_ipv6_header()` decodes the 40-byte fixed header (version, traffic class, flow label, payload length, next header, hop limit, source/destination).
+- `parse_dns(data)` decodes a DNS message (RFC 1035): header flags, question sections, and A/AAAA/NS/CNAME/MX/TXT/SRV resource records with compression-pointer handling.
+- `parse_certificate_chain(body)` decodes the TLS Certificate handshake body into one layer per certificate: version, serial, signature algorithm, issuer/subject DN, validity, SPKI algorithm, public-key size, and extension OIDs — pure ASN.1 DER walking, no crypto library. `parse_bytes()` calls it automatically for Certificate handshake messages.
+
+## 9. Writing your own module
 
 The extension model is deliberately tiny. Create `src/netprobe/mymodule.py`:
 
@@ -187,7 +256,7 @@ def default_registry() -> ModuleRegistry:
 
 That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response bytes, attach a capture and frames (`capture.frames()`) to the finding and the analysis pane lights up for free.
 
-## 9. Where to go next
+## 10. Where to go next
 
 - [Example usage reference](example_usage.md) — every CLI flag, the Python API, raw capture, custom modules.
 - Run the test suite: `pytest tests/` — real local TCP/TLS/HTTP fixtures, no mocks.

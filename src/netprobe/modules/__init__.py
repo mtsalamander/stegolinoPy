@@ -13,17 +13,19 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
-from .portscan import PortScanModule
+from netprobe.core.module import ModuleRegistry
+
+from .arpscan import ArpScanModule
 from .banner import BannerGrabModule
 from .httpprobe import HttpProbeModule
 from .icmp import IcmpPingModule
+from .portscan import PortScanModule
+from .snmp import SnmpProbeModule
 from .tlsprobe import TlsProbeModule
-from netprobe.core.module import ModuleRegistry
 
 
 def default_registry() -> ModuleRegistry:
@@ -34,4 +36,6 @@ def default_registry() -> ModuleRegistry:
     registry.register(HttpProbeModule())
     registry.register(IcmpPingModule())
     registry.register(TlsProbeModule())
+    registry.register(SnmpProbeModule())
+    registry.register(ArpScanModule())
     return registry

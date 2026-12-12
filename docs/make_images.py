@@ -78,7 +78,7 @@ def draw_gui():
     widths = [90, 110, 220, 80, 80, 380]
     d.rectangle([14, ty, W - 14, ty + 30], fill=PANEL)
     x = 20
-    for h, w in zip(headers, widths):
+    for h, w in zip(headers, widths, strict=True):
         d.text((x, ty + 7), h, font=font(13, bold=True), fill=FG)
         x += w + 10
     rows = [
@@ -91,7 +91,7 @@ def draw_gui():
         fill = BG if i % 2 == 0 else "#181825"
         d.rectangle([14, ry, W - 14, ry + 26], fill=fill)
         x = 20
-        for j, (cell, w) in enumerate(zip(row, widths)):
+        for j, (cell, w) in enumerate(zip(row, widths, strict=True)):
             color = GREEN if j == 0 else FG
             d.text((x, ry + 5), cell, font=font(12), fill=color)
             x += w + 10

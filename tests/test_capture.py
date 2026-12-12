@@ -12,12 +12,12 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Last updated   : 2026-12-09
 # Project        : netprobe
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import asyncio
+import contextlib
 import socket
 import threading
 
@@ -38,15 +38,11 @@ def echo_server():
         data = await reader.read(4096)
         writer.write(data)
         await writer.drain()
-        try:
+        with contextlib.suppress(Exception):
             await reader.read(1)
-        except Exception:
-            pass
         writer.close()
-        try:
+        with contextlib.suppress(Exception):
             await writer.wait_closed()
-        except Exception:
-            pass
 
     async def start():
         server = await asyncio.start_server(handle, LOOPBACK, 0)
