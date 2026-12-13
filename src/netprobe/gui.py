@@ -314,7 +314,7 @@ class App(tk.Tk):
 
         status_bar = ttk.Frame(self, padding=(10, 6))
         status_bar.pack(fill="x", side="bottom")
-        self.status_var = tk.StringVar(value="Ready")
+        self.status_var = tk.StringVar(value=tr("ready"))
         ttk.Label(status_bar, textvariable=self.status_var).pack(side="left")
         self.progress = ttk.Progressbar(status_bar, mode="indeterminate", length=160)
         self.progress.pack(side="right")
