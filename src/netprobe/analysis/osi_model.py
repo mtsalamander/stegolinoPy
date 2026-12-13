@@ -1,0 +1,141 @@
+"""ISO/OSI model mapping: where each protocol and netprobe component fits.
+
+What it is for:
+    Explains the ISO/OSI 7-layer model and maps every protocol netprobe
+    speaks (and every component that produces it) onto the right layer, so
+    the app doubles as a teaching tool for networking fundamentals.
+
+Flow:
+    OSI_LAYERS defines the 7 layers bottom-up. LAYER_MAP maps protocol /
+    component names -> (layer index, note). The GUI's "OSI Model" window
+    renders the table; the CLI can print it with --osi-model.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class OsiLayer:
+    """One ISO/OSI layer with its number, name, and plain-language role."""
+
+    number: int  # 7 (application) down to 1 (physical)
+    name: str
+    role: str
+
+
+# Layers ordered top-down (7 -> 1), the way people usually draw them.
+OSI_LAYERS: list[OsiLayer] = [
+    OsiLayer(7, "Application", "Network applications and protocols (HTTP, DNS, SSH, SNMP, TLS handshake content)"),
+    OsiLayer(6, "Presentation", "Data representation: encryption, compression, syntax (TLS records, ASN.1/BER)"),
+    OsiLayer(5, "Session", "Session control between applications (TLS session resumption, NetBIOS session service)"),
+    OsiLayer(4, "Transport", "End-to-end delivery: TCP (reliable, ordered) and UDP (best-effort)"),
+    OsiLayer(3, "Network", "Addressing and routing: IP, ICMP, CIDR subnets, NAT"),
+    OsiLayer(2, "Data Link", "Frame delivery on one link: Ethernet, MAC addresses, ARP, VLAN"),
+    OsiLayer(1, "Physical", "Bits on the wire: cables, radio, hubs, signal levels"),
+]
+
+
+@dataclass(frozen=True, slots=True)
+class LayerEntry:
+    """One mapped item: protocol/component name -> OSI layer + note."""
+
+    name: str
+    layer: int  # OSI layer number (1-7)
+    note: str
+
+
+# Protocol/component -> OSI layer. Layer numbers refer to OSI_LAYERS.
+LAYER_MAP: list[LayerEntry] = [
+    # --- Layer 7: Application ---
+    LayerEntry("HTTP / HTTPS", 7, "Web protocols: requests/responses carried over TCP (443/80)"),
+    LayerEntry("DNS", 7, "Name resolution queries/responses; usually UDP/TCP port 53"),
+    LayerEntry("SSH", 7, "Remote terminal protocol; its KEXINIT negotiates algorithms at L7"),
+    LayerEntry("SNMP", 7, "Device management protocol (UDP/161); queries MIB objects like sysDescr"),
+    LayerEntry("NTP", 7, "Time synchronization (UDP/123)"),
+    LayerEntry("TLS", 7, "Cryptographic protocol for HTTP/HTTPS; handshake at L7, records span L6/L4"),
+    LayerEntry("netprobe modules", 7, "portscan/banner/httpprobe/tlsprobe/snmp each speak one application protocol"),
+    # --- Layer 6: Presentation ---
+    LayerEntry("TLS records (encryption)", 6, "Cipher suites encrypt/authenticate application data"),
+    LayerEntry("ASN.1 / BER (SNMP)", 6, "SNMP's wire encoding of OIDs/values is an ASN.1 presentation format"),
+    LayerEntry("X.509 certificates", 6, "DER-encoded public keys/signatures presented by TLS servers"),
+    # --- Layer 5: Session ---
+    LayerEntry("TLS session resumption", 5, "Session IDs/tickets let clients resume without a full handshake"),
+    LayerEntry("NetBIOS session service", 5, "Windows name-based session layer (TCP/139)"),
+    # --- Layer 4: Transport ---
+    LayerEntry("TCP", 4, "Reliable ordered byte stream: sequence numbers, ACKs, window, retransmission"),
+    LayerEntry("UDP", 4, "Connectionless datagrams: DNS, SNMP, NTP, QUIC ride on it"),
+    LayerEntry("portscan module", 4, "Opens TCP connections (SYN/SYN-ACK/ACK/RST) to test port state"),
+    LayerEntry("services catalog", 4, "Port -> service mapping (services.py) describes L4 endpoints"),
+    # --- Layer 3: Network ---
+    LayerEntry("IP (IPv4/IPv6)", 3, "Addressing and routing; packets hop between networks"),
+    LayerEntry("ICMP", 3, "Diagnostics: echo request/reply (ping), TTL exceeded, destination unreachable"),
+    LayerEntry("CIDR / subnets", 3, "Network prefixes like 192.168.0.0/24 define routable groups"),
+    LayerEntry("icmp module", 3, "Raw ICMP echo sockets measure reachability and RTT"),
+    LayerEntry("restriction policy", 3, "Private/public range filtering operates on L3 addresses"),
+    # --- Layer 2: Data Link ---
+    LayerEntry("Ethernet", 2, "Frame delivery on a local link; MAC addressing, MTU, VLAN tags"),
+    LayerEntry("ARP", 2, "Resolves IP addresses to MAC addresses on the local link"),
+    LayerEntry("arpscan module", 2, "Reads the OS ARP cache to map IP -> MAC (and OUI vendor)"),
+    LayerEntry("MAC addresses", 2, "Burned-in hardware addresses; OUI prefix identifies the vendor"),
+    # --- Layer 1: Physical ---
+    LayerEntry("Cables / radio / hubs", 1, "The physical medium: bits, signal levels, link lights"),
+]
+
+
+def layer_of(name: str) -> OsiLayer | None:
+    """Return the OSI layer for a protocol/component name (fuzzy substring match)."""
+    lowered = name.lower()
+    for entry in LAYER_MAP:
+        if entry.name.lower() in lowered or lowered in entry.name.lower():
+            return OSI_LAYERS[7 - entry.layer]
+    return None
+
+
+def osi_table_text() -> str:
+    """Render the full mapping as aligned text for the CLI (--osi-model)."""
+    lines = ["ISO/OSI model -> netprobe mapping", "=" * 60, ""]
+    by_layer: dict[int, list[LayerEntry]] = {layer: [] for layer in range(1, 8)}
+    for entry in LAYER_MAP:
+        by_layer[entry.layer].append(entry)
+    for layer in OSI_LAYERS:
+        lines.append(f"Layer {layer.number}: {layer.name} — {layer.role}")
+        for entry in by_layer[layer.number]:
+            lines.append(f"    {entry.name}: {entry.note}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# Module name -> OSI layer number. Explicit table: fuzzy substring matching
+# over LAYER_MAP is ambiguous (e.g. "snmp" also appears in the L6 note).
+# Each module probes exactly one protocol, so one layer is the right answer.
+_MODULE_LAYER: dict[str, int] = {
+    "portscan": 4,    # TCP connection attempts -> Transport
+    "banner": 7,       # application banner strings -> Application
+    "httpprobe": 7,    # HTTP -> Application
+    "tlsprobe": 7,     # TLS handshake content -> Application (records span L6/L4)
+    "icmp": 3,         # IP diagnostics -> Network
+    "snmp": 7,         # SNMP application protocol -> Application
+    "arpscan": 2,      # ARP/MAC -> Data Link
+}
+
+
+def osi_layer_for(module: str) -> OsiLayer | None:
+    """The OSI layer a scan module's findings live at (None when unmapped).
+
+    Used to tag every Finding with its layer number/name, so results can
+    be grouped/filtered by where in the protocol stack they were observed.
+    """
+    if module not in _MODULE_LAYER:
+        return None
+    number = _MODULE_LAYER[module]
+    for layer in OSI_LAYERS:
+        if layer.number == number:
+            return layer
+    return None

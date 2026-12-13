@@ -12,7 +12,7 @@ Flow:
     render the resulting ScanReport as text or JSON.
 
     This module is also the single source of truth for the package version
-    (read by setup.py and pyproject.toml via dynamic metadata).
+    (read by pyproject.toml via dynamic metadata).
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
