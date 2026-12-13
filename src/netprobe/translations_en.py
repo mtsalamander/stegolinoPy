@@ -355,25 +355,13 @@ TABLE: dict[str, str] = {
     # --- pipeline animator ---
     "pipeline.title": "netprobe - analysis pipeline",
     "pipeline.targets_queued": "{count} targets queued; press Play to animate the pipeline",
-    "pipeline.stage.targets": "parse_targets() -> (host, port) pairs from user input",
-    "pipeline.stage.engine": (
-        "ScanRunner: one asyncio task per (module, target), semaphore-bounded concurrency, "
-        "per-target timeout via wait_for"
-    ),
-    "pipeline.stage.modules": (
-        "module.run(target, ctx): probes the wire — TCP connect, HEAD request, TLS handshake, "
-        "ICMP echo"
-    ),
-    "pipeline.stage.capture": (
-        "WireCapture tee proxy: records both directions into a 1 MiB buffer + per-frame "
-        "(direction, size) records"
-    ),
-    "pipeline.stage.parser": (
-        "parse_bytes()/parse_frames()/parse_packets() -> layer trees (app content + "
-        "transport framing)"
-    ),
-    "pipeline.stage.findings": "Finding(module, target, severity, summary, data, capture, frames)",
-    "pipeline.stage.gui": "Treeview rows + HexdumpView / LayerTreeView / packet framing view",
+    "pipeline.stage.targets": "Targets",
+    "pipeline.stage.engine": "Engine",
+    "pipeline.stage.modules": "Modules",
+    "pipeline.stage.capture": "Capture",
+    "pipeline.stage.parser": "Parser",
+    "pipeline.stage.findings": "Findings",
+    "pipeline.stage.gui": "GUI",
     "pipeline.stage.done": "render rows, hexdump, layer trees, packet framing",
     "pipeline.tokens.targets": "{count} targets: {hosts}",
     "pipeline.tokens.engine": "plan {count} findings under bounded concurrency",

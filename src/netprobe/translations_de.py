@@ -343,25 +343,13 @@ TABLE: dict[str, str] = {
     # --- pipeline animator ---
     "pipeline.title": "netprobe - Analyse-Pipeline",
     "pipeline.targets_queued": "{count} Ziel(e) in der Warteschlange; drücke Abspielen, um die Pipeline zu animieren",
-    "pipeline.stage.targets": "parse_targets() -> (host, port)-Paare aus Benutzereingabe",
-    "pipeline.stage.engine": (
-        "ScanRunner: eine asyncio-Aufgabe pro (Modul, Ziel), Semaphore-gesteuerte "
-        "Nebenläufigkeit, Timeout pro Ziel über wait_for"
-    ),
-    "pipeline.stage.modules": (
-        "module.run(target, ctx): prüfe das Drahtlossignal — TCP-Verbindung, "
-        "HEAD-Anfrage, TLS-Handshake, ICMP-Echo"
-    ),
-    "pipeline.stage.capture": (
-        "WireCapture-Tee-Proxy: zeichnet beide Richtungen in einen 1-MiB-Puffer "
-        "+ Pro-Rahmen-(Richtung, Größe)-Datensätze"
-    ),
-    "pipeline.stage.parser": (
-        "parse_bytes()/parse_frames()/parse_packets() -> Schicht-Bäume "
-        "(App-Inhalt + Übertragungs-Framing)"
-    ),
-    "pipeline.stage.findings": "Finding(module, target, severity, summary, data, capture, frames)",
-    "pipeline.stage.gui": "Treeview-Zeilen + HexdumpView / LayerTreeView / Paket-Framing-Ansicht",
+    "pipeline.stage.targets": "Ziele",
+    "pipeline.stage.engine": "Engine",
+    "pipeline.stage.modules": "Module",
+    "pipeline.stage.capture": "Aufzeichnung",
+    "pipeline.stage.parser": "Parser",
+    "pipeline.stage.findings": "Findings",
+    "pipeline.stage.gui": "GUI",
     "pipeline.stage.done": "rendere Zeilen, Hexdump, Schicht-Bäume, Paket-Framing",
     "pipeline.tokens.targets": "{count} Ziele: {hosts}",
     "pipeline.tokens.engine": "plane {count} Finding(s) mit begrenzter Nebenläufigkeit",

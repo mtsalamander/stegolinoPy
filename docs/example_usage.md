@@ -21,6 +21,9 @@ netprobe example.com -p 80 --timeout 5 --concurrency 128
 netprobe 8.8.8.8 -p 53 --scan-range any
 netprobe 10.0.0.0/8 -p 22 --scan-range public
 netprobe 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
+
+# Interface language (default: system locale; NETPROBE_LANG env works too)
+netprobe example.com -p 80 --lang de
 ```
 
 ## GUI
@@ -38,11 +41,15 @@ netprobe-gui
 | Run Tests | Executes `pytest tests/` and shows the output |
 | Flow | Opens the animated protocol dataflow window |
 | Pipeline | Opens the analysis-pipeline animation + data explorer |
-| OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and netprobe components) |
+| OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and netprobe components, plus the findings from the last scan run at the selected layer) |
 | Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
 
 The results table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). The **Findings per OSI layer** row (one button per layer L1-L7) shows live per-layer counts; click a layer button to filter the table to that layer, click again to clear. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree.
+
+## Interface language (i18n)
+
+English and German ship out of the box. `--lang {en,de}` / `NETPROBE_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `netprobe.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
 
 ## Protocol dataflow animation
 

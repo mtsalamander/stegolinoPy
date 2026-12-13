@@ -97,6 +97,7 @@ Useful flags:
 | `--deny-range` | CIDR ranges that are never scanned (deny wins over allow/mode) |
 | `--self-test` | Loopback smoke test, no network needed |
 | `--osi-model` | Print the ISO/OSI 7-layer mapping of netprobe's protocols, then exit |
+| `--lang` | UI language: `en`, `de` (default: system locale, or `NETPROBE_LANG` env) |
 | `--verbose` | DEBUG logging |
 
 ### Scan restriction policy
@@ -121,6 +122,17 @@ netprobe 192.168.0.0/16 -p 22 --scan-range any --deny-range 192.168.1.50
 
 The GUI exposes the same policy as a radio row (Private only / Public only /
 Any); any scan that touches a public address asks for confirmation first.
+
+### Interface language
+
+All CLI and GUI text is translated at runtime; English and German ship by default:
+
+```bash
+netprobe example.com -p 80 --lang de     # German output
+NETPROBE_LANG=de netprobe example.com    # env override
+```
+
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/netprobe/translations_en.py` and `translations_de.py` — both tables must stay key-for-key identical; See [section 10](#10-internationalization).
 
 JSON output serializes each finding's capture as hex and frames as objects:
 
@@ -256,7 +268,26 @@ def default_registry() -> ModuleRegistry:
 
 That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response bytes, attach a capture and frames (`capture.frames()`) to the finding and the analysis pane lights up for free.
 
-## 10. Where to go next
+## 10. Internationalization
+
+Every user-facing string goes through `netprobe.i18n.tr(key, **kwargs)`. Lookup order at runtime: the active language table → the English fallback → the key itself (so a missing key is visible, never a crash).
+
+```python
+from netprobe.i18n import tr, set_language
+
+set_language("de")
+print(tr("stego_intro"))     # German text from translations_de.py
+```
+
+Adding a language:
+
+1. Create `src/netprobe/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~350).
+2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/netprobe/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `netprobe/__init__.py`.
+3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically.
+
+Keys are grouped by area (`cli_*`, `gui_*`, `osi_*`, `stego_*`, `module.*`, `column.*`, `preset.*`, `flow.*`, `pipeline.*`) — keep new keys in the matching group in **both** tables; a parity check (`set(en) == set(de)`) is the cheapest test you can write.
+
+## 11. Where to go next
 
 - [Example usage reference](example_usage.md) — every CLI flag, the Python API, raw capture, custom modules.
 - Run the test suite: `pytest tests/` — real local TCP/TLS/HTTP fixtures, no mocks.

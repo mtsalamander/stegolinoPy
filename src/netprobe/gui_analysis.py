@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import tkinter as tk
+import tkinter.font
 from tkinter import ttk
 
 from netprobe.analysis.packets import parse_packets
@@ -142,7 +143,13 @@ class PipelineAnimator(tk.Toplevel):
         w = max(canvas.winfo_width(), 600)
         h = max(canvas.winfo_height(), 140)
         n = len(STAGES)
-        box_w = 96
+        labels = [tr(label_key) for _key, label_key, _color in STAGES]
+        try:
+            font = tkinter.font.nametofont("TkDefaultFont")
+            widths = [font.measure(text) for text in labels]
+        except tkinter.TclError:
+            widths = [60] * n
+        box_w = max(96, max(widths) + 24)
         box_h = 40
         gap = max(18, (w - 40 - n * box_w) / max(1, n - 1))
         y = h // 2
