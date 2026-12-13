@@ -28,6 +28,7 @@ import subprocess
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -232,7 +233,9 @@ class ArpScanModule(ScanModule):
         for ip, mac in cache:
             if ip == target.host:
                 vendor = lookup_vendor(mac)
-                summary = f"MAC {mac}" + (f" ({vendor})" if vendor else "")
+                summary = tr("summary.mac", mac=mac)
+                if vendor:
+                    summary = tr("summary.mac_vendor", mac=mac, vendor=vendor)
                 findings.append(
                     Finding(
                         module=self.name,

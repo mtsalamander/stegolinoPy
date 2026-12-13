@@ -33,6 +33,7 @@ from netprobe.analysis.snmp import (
 )
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -112,13 +113,13 @@ class SnmpProbeModule(ScanModule):
                     sys_services = int(value) if isinstance(value, int) else None
 
             device = classify_device(sys_descr, sys_objectid)
-            summary_parts = [f"device: {device}"]
+            summary_parts = [tr("summary.snmp_device", device=device)]
             if sys_name:
-                summary_parts.append(f"name: {sys_name}")
+                summary_parts.append(tr("summary.snmp_name", name=sys_name))
             if sys_uptime is not None:
-                summary_parts.append(f"uptime: {sys_uptime / 100:.1f}s")
+                summary_parts.append(tr("summary.snmp_uptime", uptime=sys_uptime / 100))
             if sys_services is not None:
-                summary_parts.append(f"services: {sys_services}")
+                summary_parts.append(tr("summary.snmp_services", services=sys_services))
 
             local.append(
                 Finding(

@@ -24,10 +24,17 @@ from typing import Protocol
 
 
 class _HasOsiLayer(Protocol):
-    """The Finding-like shape summarize_layer_findings() consumes."""
+    """The Finding-like shape summarize_layer_findings() consumes.
 
-    module: str
-    summary: str
+    Attributes are declared read-only (property-style) so frozen/slots
+    dataclasses such as Finding satisfy the protocol structurally.
+    """
+
+    @property
+    def module(self) -> str: ...
+
+    @property
+    def summary(self) -> str: ...
 
     def osi_layer(self) -> OsiLayer | None: ...
 

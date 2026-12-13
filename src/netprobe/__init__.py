@@ -20,6 +20,9 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
+# Importing the translation modules registers the language tables.
+from netprobe import translations_de as _translations_de  # noqa: F401
+from netprobe import translations_en as _translations_en  # noqa: F401
 from netprobe.engine.runner import ScanRunner
 from netprobe.engine.targets import parse_targets
 from netprobe.modules import default_registry

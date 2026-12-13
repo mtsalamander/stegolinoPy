@@ -28,6 +28,7 @@ import time
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 
 _ECHO_REPLY = 0
 _ECHO_REQUEST = 8
@@ -89,7 +90,7 @@ class IcmpPingModule(ScanModule):
                         module=self.name,
                         target=target,
                         severity="info",
-                        summary=f"host is alive (RTT: {rtt_ms:.2f}ms)",
+                        summary=tr("summary.host_alive", rtt=rtt_ms),
                         data={"rtt_ms": rtt_ms, "addr": addr[0]},
                         capture=data,
                     )

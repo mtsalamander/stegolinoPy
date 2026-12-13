@@ -25,6 +25,7 @@ from tkinter import ttk
 from typing import NamedTuple
 
 from netprobe.gui_common import TransportControls, append_log
+from netprobe.i18n import tr
 
 LAYERS = {
     "DNS": "#1565c0",
@@ -126,7 +127,7 @@ class FlowAnimator(tk.Toplevel):
 
     def __init__(self, master, module_names, host="127.0.0.1", port=443, default_module=None):
         super().__init__(master)
-        self.title("netprobe - protocol dataflow")
+        self.title(tr("flow.title"))
         self.geometry("980x680")
         self.minsize(820, 560)
 
@@ -148,7 +149,7 @@ class FlowAnimator(tk.Toplevel):
         controls = ttk.Frame(self, padding=(10, 8))
         controls.pack(fill="x")
 
-        ttk.Label(controls, text="Module:").pack(side="left")
+        ttk.Label(controls, text=tr("module")).pack(side="left")
         self._module_var = tk.StringVar(value=self._module_names[0])
         combo = ttk.Combobox(
             controls, textvariable=self._module_var, values=self._module_names, state="readonly", width=12
@@ -156,11 +157,11 @@ class FlowAnimator(tk.Toplevel):
         combo.pack(side="left", padx=(6, 16))
         combo.bind("<<ComboboxSelected>>", lambda _e: self._reset())
 
-        ttk.Label(controls, text="Host:").pack(side="left")
+        ttk.Label(controls, text=tr("host")).pack(side="left")
         self._host_var = tk.StringVar(value="127.0.0.1")
         ttk.Entry(controls, textvariable=self._host_var, width=18).pack(side="left", padx=(6, 16))
 
-        ttk.Label(controls, text="Port:").pack(side="left")
+        ttk.Label(controls, text=tr("port")).pack(side="left")
         self._port_var = tk.StringVar(value="443")
         ttk.Entry(controls, textvariable=self._port_var, width=8).pack(side="left", padx=(6, 16))
 
@@ -180,7 +181,7 @@ class FlowAnimator(tk.Toplevel):
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Button-1>", self._on_canvas_click)
 
-        log_frame = ttk.LabelFrame(self, text="Protocol log", padding=(10, 4))
+        log_frame = ttk.LabelFrame(self, text=tr("protocol_log"), padding=(10, 4))
         log_frame.pack(fill="x", padx=10, pady=(8, 0))
         self._log = tk.Text(log_frame, height=8, wrap="none", state="disabled")
         self._log.pack(side="left", fill="both", expand=True)
@@ -200,7 +201,7 @@ class FlowAnimator(tk.Toplevel):
         self._log.configure(state="normal")
         self._log.delete("1.0", "end")
         self._log.configure(state="disabled")
-        self._transport.set_status(f"{len(self._steps)} steps queued for module '{module}'")
+        self._transport.set_status(tr("steps_queued_module", count=len(self._steps), module=module))
         self._redraw(host, port, module)
 
     def _redraw(self, host: str, port: int | None, module: str) -> None:
@@ -229,7 +230,7 @@ class FlowAnimator(tk.Toplevel):
         bottom = y0 + (len(lanes) - 1) * _LANE_GAP + 34
         canvas.create_rectangle(20, top, 20 + _NODE_W, bottom, fill="#eceff1", outline="#90a4ae")
         canvas.create_text(
-            20 + _NODE_W // 2, (top + bottom) // 2, text="Client", font=("TkDefaultFont", 11, "bold")
+            20 + _NODE_W // 2, (top + bottom) // 2, text=tr("client"), font=("TkDefaultFont", 11, "bold")
         )
         canvas.create_rectangle(
             _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, fill="#eceff1", outline="#90a4ae"
@@ -237,13 +238,13 @@ class FlowAnimator(tk.Toplevel):
         canvas.create_text(
             _CANVAS_W - 20 - _NODE_W // 2,
             (top + bottom) // 2,
-            text="Server",
+            text=tr("server"),
             font=("TkDefaultFont", 11, "bold"),
         )
 
-        target = f"{host}:{port}" if port is not None else host
+        target = tr("flow_target", host=host, port=port) if port is not None else host
         canvas.create_text(
-            _CANVAS_W // 2, 18, text=f"module: {module}   target: {target}", font=("TkDefaultFont", 10)
+            _CANVAS_W // 2, 18, text=tr("module_target", module=module, target=target), font=("TkDefaultFont", 10)
         )
 
     def _toggle_play(self) -> None:

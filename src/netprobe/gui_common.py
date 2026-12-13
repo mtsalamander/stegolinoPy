@@ -27,6 +27,8 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from netprobe.i18n import tr
+
 
 def set_text(widget: tk.Text, content: str) -> None:
     """Replace a tk.Text widget's content (re-enabling it first)."""
@@ -56,16 +58,16 @@ class TransportControls(ttk.Frame):
         super().__init__(master, **kwargs)
         self._speed = 1.0
 
-        self._play_btn = ttk.Button(self, text="Play", command=self._handle_toggle)
+        self._play_btn = ttk.Button(self, text=tr("play"), command=self._handle_toggle)
         self._play_btn.pack(side="left")
-        ttk.Button(self, text="Step", command=self._handle_step).pack(side="left", padx=(8, 0))
-        ttk.Button(self, text="Reset", command=self._handle_reset).pack(side="left", padx=(8, 0))
+        ttk.Button(self, text=tr("step"), command=self._handle_step).pack(side="left", padx=(8, 0))
+        ttk.Button(self, text=tr("reset"), command=self._handle_reset).pack(side="left", padx=(8, 0))
 
-        ttk.Label(self, text="Speed:").pack(side="left", padx=(16, 4))
+        ttk.Label(self, text=tr("speed")).pack(side="left", padx=(16, 4))
         self._scale = ttk.Scale(self, from_=speed_from, to=speed_to, command=self._handle_speed)
         self._scale.pack(side="left", fill="x", expand=True)
 
-        self._status_var = tk.StringVar(value="Ready")
+        self._status_var = tk.StringVar(value=tr("ready"))
         ttk.Label(self, textvariable=self._status_var).pack(side="left", padx=(12, 0))
 
         self._on_toggle = on_toggle
@@ -100,7 +102,7 @@ class TransportControls(ttk.Frame):
         self._status_var.set(message)
 
     def set_playing(self, playing: bool) -> None:
-        self._play_btn.configure(text="Pause" if playing else "Play")
+        self._play_btn.configure(text=tr("pause") if playing else tr("play"))
 
     def _handle_toggle(self) -> None:
         if self._on_toggle is not None:
@@ -252,6 +254,7 @@ class ScanActivityCanvas(tk.Canvas):
             )
         self.create_text(
             (bar_x0 + bar_x1) // 2, bar_y + 7,
-            text=f"{self._findings} findings" + ("  (scanning...)" if self._active else ""),
+            text=tr("stego_findings", count=self._findings)
+            + (tr("stego_scanning") if self._active else ""),
             fill="#eceff1", font=("TkDefaultFont", 9, "bold"),
         )

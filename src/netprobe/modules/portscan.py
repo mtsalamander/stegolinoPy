@@ -28,6 +28,7 @@ import logging
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 from netprobe.services import lookup
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ class PortScanModule(ScanModule):
                     module=self.name,
                     target=Target(host=target.host, port=port),
                     severity="info",
-                    summary=f"port {port} is open ({info.name})",
+                    summary=tr("summary.port_open", port=port, service=info.name),
                     data={"port": port, "state": "open", "service": info.name, "description": info.description},
                 )
 

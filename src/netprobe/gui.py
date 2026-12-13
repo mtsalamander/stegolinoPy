@@ -47,6 +47,14 @@ from netprobe.gui_analysis import PipelineAnimator
 from netprobe.gui_common import ScanActivityCanvas, set_text
 from netprobe.gui_flow import FlowAnimator
 from netprobe.gui_osi import OsIModelWindow
+from netprobe.i18n import (
+    add_language_observer,
+    available_languages,
+    detect_language,
+    language_name,
+    set_language,
+    tr,
+)
 from netprobe.modules import default_registry
 from netprobe.services import TOP_PORTS as _TOP_PORTS
 from netprobe.services import describe_port
@@ -61,60 +69,66 @@ SEVERITY_COLORS = {
 }
 
 COLUMNS = ("severity", "module", "osi", "target", "capture", "frames", "summary")
-HEADINGS = {
-    "severity": "Severity",
-    "module": "Module",
-    "osi": "OSI Layer",
-    "target": "Target",
-    "capture": "Capture",
-    "frames": "Frames",
-    "summary": "Summary",
-}
 
 # One-line "what is this good for" explanations, keyed by module name.
-_MODULE_HELP = {
-    "portscan": "Which TCP ports are open? Maps the attack surface of a host; "
-                "closed ports are as informative as open ones (host is up).",
-    "banner": "What service/version answered on an open port? Identifies the "
-              "software behind a port (e.g. 'SSH-2.0-OpenSSH') for fingerprinting.",
-    "httpprobe": "What does the web server say? HTTP status, server header, and "
-                 "redirects reveal the stack and misconfigurations.",
-    "tlsprobe": "Is TLS configured correctly? Certificate chain, issuer, and "
-                "cipher suites show encryption strength and trust problems.",
-    "icmp": "Is the host reachable at all? Echo round-trip time measures latency "
-            "and packet loss independently of any TCP service.",
-    "snmp": "What hardware is behind this IP? Queries SNMP MIB-2 (sysDescr, "
-            "sysName, sysObjectID) on routers/switches/APs/printers to identify the device.",
-    "arpscan": "Which MAC address owns this IP? Reads the OS ARP cache to map "
-            "local-link IPs to hardware addresses (with OUI vendor lookup).",
+_MODULE_HELP_KEYS = {
+    "portscan": "help.portscan",
+    "banner": "help.banner",
+    "httpprobe": "help.httpprobe",
+    "tlsprobe": "help.tlsprobe",
+    "icmp": "help.icmp",
+    "snmp": "help.snmp",
+    "arpscan": "help.arpscan",
 }
 
-_PRESET_HELP = {
-    "top": "The 54 most-scanned ports (SSH, HTTPS, databases, message brokers): "
-           "a fast first pass that finds the services that matter.",
-    "wellknown": "Ports 1-1024 are reserved by IANA for system services; scanning "
-                 "them finds standard infrastructure (DNS, SMTP, RPC, etc.).",
-    "all": "Ports 1-65535: the complete TCP surface. Slow — raise concurrency "
-           "and timeout; useful for auditing unknown hosts or finding custom services.",
-    "custom": "Type your own comma-separated list or ranges (e.g. '22,80,8000-8100') "
-              "to probe exactly what you care about.",
+_PRESET_HELP_KEYS = {
+    "top": "preset_top",
+    "wellknown": "preset_wellknown",
+    "all": "preset_all",
+    "custom": "preset_custom",
 }
 
-_COLUMN_HELP = {
-    "severity": "How concerning the finding is: info (observation), low/medium/high "
-                "(increasing risk). Currently all findings are informational.",
-    "module": "Which scan module produced this row — click a module checkbox to "
-              "learn what that probe does.",
-    "osi": "Where in the ISO/OSI 7-layer model this observation was made: "
-           "L7 application (banner/HTTP/SNMP), L4 transport (open TCP ports), "
-           "L3 network (ICMP), L2 data link (ARP/MAC).",
-    "target": "The (host, port) this observation is about.",
-    "capture": "Bytes captured from the wire for this finding, if the module recorded "
-               "any; double-click to inspect them in the hexdump/layer views.",
-    "frames": "Per-direction segment records (client->server / server->client) — a "
-              "rough view of how much data each side sent.",
-    "summary": "One-line human-readable result, e.g. the HTTP status line or banner.",
+_COLUMN_HELP_KEYS = {
+    "severity": "explain.severity",
+    "module": "explain.module",
+    "osi": "explain.osi",
+    "target": "explain.target",
+    "capture": "explain.capture",
+    "frames": "explain.frames",
+    "summary": "explain.summary",
 }
+
+_COLUMN_TITLE_KEYS = {
+    "severity": "severity",
+    "module": "module",
+    "osi": "osi_layer_col",
+    "target": "target",
+    "capture": "capture",
+    "frames": "frames",
+    "summary": "summary",
+}
+
+
+def _module_help(name: str) -> str:
+    key = _MODULE_HELP_KEYS.get(name)
+    return tr(key) if key else tr("help.custom")
+
+
+def _column_help(name: str) -> str:
+    key = _COLUMN_HELP_KEYS.get(name)
+    return tr(key) if key else name
+
+
+def _column_key(name: str) -> str:
+    return _COLUMN_TITLE_KEYS.get(name, name)
+
+
+def _preset_help(name: str) -> str:
+    return tr(_PRESET_HELP_KEYS[name])
+
+
+def _layer_name(number: int) -> str:
+    return tr(f"osi.layer.{number}.name")
 
 
 class App(tk.Tk):
@@ -122,7 +136,7 @@ class App(tk.Tk):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("netprobe - network scanner")
+        self.title(tr("window_title"))
         self.geometry("1000x640")
         self.minsize(760, 520)
 
@@ -134,11 +148,10 @@ class App(tk.Tk):
         self._queue: queue.Queue = queue.Queue()
 
         self._build_ui()
-        self._show_help("Welcome to netprobe. Click anything — module checkboxes, "
-                        "port presets, table headers, or a findings row — and this "
-                        "pane explains what it is and why it matters.")
+        self._show_help(tr("click_anything_help"))
         self.after(100, self._poll_queue)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        add_language_observer(self._on_language_changed)
 
     def _build_ui(self) -> None:
         style = ttk.Style(self)
@@ -150,25 +163,25 @@ class App(tk.Tk):
         inputs.columnconfigure(1, weight=3)
         inputs.columnconfigure(3, weight=2)
 
-        ttk.Label(inputs, text="Targets:").grid(row=0, column=0, sticky="w")
+        ttk.Label(inputs, text=tr("targets_label")).grid(row=0, column=0, sticky="w")
         self.host_var = tk.StringVar(value="127.0.0.1")
         host_entry = ttk.Entry(inputs, textvariable=self.host_var)
         host_entry.grid(row=0, column=1, sticky="ew", padx=(6, 16))
         host_entry.bind("<Return>", lambda _e: self._start_scan())
 
-        ttk.Label(inputs, text="Ports:").grid(row=0, column=2, sticky="w")
+        ttk.Label(inputs, text=tr("ports_label")).grid(row=0, column=2, sticky="w")
         self.port_var = tk.StringVar(value="22,80,443,11434")
         port_entry = ttk.Entry(inputs, textvariable=self.port_var)
         port_entry.grid(row=0, column=3, sticky="ew", padx=(6, 16))
         port_entry.bind("<Return>", lambda _e: self._start_scan())
 
-        ttk.Label(inputs, text="Timeout (s):").grid(row=0, column=4, sticky="w")
+        ttk.Label(inputs, text=tr("timeout_label")).grid(row=0, column=4, sticky="w")
         self.timeout_var = tk.DoubleVar(value=2.0)
         ttk.Spinbox(inputs, from_=0.1, to=60.0, increment=0.5, textvariable=self.timeout_var, width=6).grid(
             row=0, column=5, padx=(6, 16)
         )
 
-        ttk.Label(inputs, text="Concurrency:").grid(row=0, column=6, sticky="w")
+        ttk.Label(inputs, text=tr("concurrency_label")).grid(row=0, column=6, sticky="w")
         self.concurrency_var = tk.IntVar(value=64)
         ttk.Spinbox(inputs, from_=1, to=4096, textvariable=self.concurrency_var, width=6).grid(
             row=0, column=7, padx=(6, 0)
@@ -176,55 +189,69 @@ class App(tk.Tk):
 
         presets = ttk.Frame(inputs)
         presets.grid(row=1, column=0, columnspan=8, sticky="w", pady=(4, 0))
-        ttk.Label(presets, text="Port presets:").pack(side="left")
-        ttk.Button(presets, text="Top ports", command=self._set_top_ports).pack(side="left", padx=(6, 0))
-        ttk.Button(presets, text="Well-known (1-1024)", command=self._set_well_known_ports).pack(side="left", padx=(6, 0))
-        ttk.Button(presets, text="All ports", command=self._set_all_ports).pack(side="left", padx=(6, 0))
-        ttk.Button(presets, text="Custom", command=self._set_custom_ports).pack(side="left", padx=(6, 0))
+        ttk.Label(presets, text=tr("port_presets")).pack(side="left")
+        ttk.Button(presets, text=tr("preset_top"), command=self._set_top_ports).pack(side="left", padx=(6, 0))
+        ttk.Button(presets, text=tr("preset_wellknown"), command=self._set_well_known_ports).pack(side="left", padx=(6, 0))
+        ttk.Button(presets, text=tr("preset_all"), command=self._set_all_ports).pack(side="left", padx=(6, 0))
+        ttk.Button(presets, text=tr("preset_custom"), command=self._set_custom_ports).pack(side="left", padx=(6, 0))
         ttk.Button(presets, text="?", width=3, command=self._show_preset_help).pack(side="left", padx=(10, 0))
 
         policy_frame = ttk.Frame(inputs)
         policy_frame.grid(row=2, column=0, columnspan=8, sticky="w", pady=(4, 0))
-        ttk.Label(policy_frame, text="Scan restriction:").pack(side="left")
+        ttk.Label(policy_frame, text=tr("policy_label")).pack(side="left")
         self.policy_var = tk.StringVar(value="private")
-        for label, value in (("Private only", "private"), ("Public only", "public"), ("Any", "any")):
+        for label, value in ((tr("policy_private"), "private"), (tr("policy_public"), "public"), (tr("policy_any"), "any")):
             ttk.Radiobutton(
                 policy_frame, text=label, value=value, variable=self.policy_var,
                 command=self._on_policy_changed,
             ).pack(side="left", padx=(8, 0))
-        self.policy_info_var = tk.StringVar(value="policy: private (default)")
+        self.policy_info_var = tk.StringVar(value=tr("policy_status", mode="private"))
         ttk.Label(policy_frame, textvariable=self.policy_info_var, foreground="#b26a00").pack(side="left", padx=(12, 0))
 
-        modules = ttk.LabelFrame(self, text="Modules (click a name to learn what it probes)", padding=(10, 6))
+        lang_frame = ttk.Frame(inputs)
+        lang_frame.grid(row=2, column=0, columnspan=8, sticky="e", pady=(4, 0))
+        ttk.Label(lang_frame, text=tr("language_label")).pack(side="left")
+        self._lang_var = tk.StringVar(value=detect_language())
+        lang_box = ttk.Combobox(
+            lang_frame,
+            textvariable=self._lang_var,
+            values=[language_name(code) for code in available_languages()],
+            state="readonly",
+            width=10,
+        )
+        lang_box.pack(side="left", padx=(6, 0))
+        lang_box.bind("<<ComboboxSelected>>", self._on_language_selected)
+
+        modules = ttk.LabelFrame(self, text=tr("modules_frame"), padding=(10, 6))
         modules.pack(fill="x", padx=10, pady=(8, 0))
         for i, name in enumerate(self._registry.names()):
             var = tk.BooleanVar(value=True)
             self._module_vars[name] = var
             ttk.Checkbutton(
                 modules, text=name, variable=var,
-                command=lambda n=name: self._show_help(_MODULE_HELP.get(n, f"module '{n}'")),  # type: ignore[misc]
+                command=lambda n=name: self._show_help(_module_help(n)),  # type: ignore[misc]
             ).grid(row=0, column=i, sticky="w", padx=(0, 14))
 
         buttons = ttk.Frame(self, padding=(10, 8))
         buttons.pack(fill="x")
-        self.start_btn = ttk.Button(buttons, text="Start Scan", command=self._start_scan)
+        self.start_btn = ttk.Button(buttons, text=tr("start_scan"), command=self._start_scan)
         self.start_btn.pack(side="left")
-        ttk.Button(buttons, text="Stop", command=self._stop).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Self-Test", command=self._start_self_test).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Run Tests", command=self._start_test_runner).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Flow", command=self._open_flow).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Pipeline", command=self._open_pipeline).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="OSI Model", command=self._open_osi).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Analyze", command=self._analyze_selected).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Clear", command=self._clear).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Export JSON", command=self._export).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("stop"), command=self._stop).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("self_test"), command=self._start_self_test).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("run_tests"), command=self._start_test_runner).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("flow"), command=self._open_flow).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("pipeline"), command=self._open_pipeline).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("osi_model"), command=self._open_osi).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("analyze"), command=self._analyze_selected).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("clear"), command=self._clear).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text=tr("export_json"), command=self._export).pack(side="left", padx=(8, 0))
 
         results = ttk.Frame(self, padding=(10, 0))
         results.pack(fill="both", expand=True)
 
         self.tree = ttk.Treeview(results, columns=COLUMNS, show="headings", selectmode="browse")
         for col in COLUMNS:
-            self.tree.heading(col, text=HEADINGS[col], command=lambda c=col: self._explain_column(c))  # type: ignore[misc]
+            self.tree.heading(col, text=tr(_column_key(col)), command=lambda c=col: self._explain_column(c))  # type: ignore[misc]
         self.tree.column("severity", width=90, stretch=False, anchor="center")
         self.tree.column("module", width=110, stretch=False)
         self.tree.column("osi", width=130, stretch=False, anchor="center")
@@ -244,12 +271,12 @@ class App(tk.Tk):
         self.tree.bind("<Double-1>", self._on_row_double_click)
         self.tree.bind("<<TreeviewSelect>>", self._on_row_select)
 
-        detail_frame = ttk.LabelFrame(self, text="Details (double-click a row)", padding=(10, 4))
+        detail_frame = ttk.LabelFrame(self, text=tr("details_frame"), padding=(10, 4))
         detail_frame.pack(fill="x", padx=10, pady=(8, 0))
         self.detail = tk.Text(detail_frame, height=6, wrap="word", state="disabled")
         self.detail.pack(fill="x")
 
-        analysis_frame = ttk.LabelFrame(self, text="Protocol analysis (double-click a row with capture)", padding=(10, 4))
+        analysis_frame = ttk.LabelFrame(self, text=tr("protocol_analysis"), padding=(10, 4))
         analysis_frame.pack(fill="both", expand=True, padx=10, pady=(8, 0))
         analysis_frame.rowconfigure(0, weight=1)
         analysis_frame.columnconfigure(0, weight=1)
@@ -262,19 +289,19 @@ class App(tk.Tk):
         paned.add(self.hexdump_view, weight=1)
         paned.add(self.layer_tree, weight=1)
 
-        help_frame = ttk.LabelFrame(self, text="What is this good for?", padding=(10, 4))
+        help_frame = ttk.LabelFrame(self, text=tr("what_is_this_good_for"), padding=(10, 4))
         help_frame.pack(fill="x", padx=10, pady=(8, 0))
         self.help_text = tk.Text(help_frame, height=3, wrap="word", state="disabled", bg="#fffde7")
         self.help_text.pack(fill="x")
 
-        osi_frame = ttk.LabelFrame(self, text="Findings per OSI layer (click a layer to filter the table)", padding=(10, 4))
+        osi_frame = ttk.LabelFrame(self, text=tr("findings_per_osi_layer"), padding=(10, 4))
         osi_frame.pack(fill="x", padx=10, pady=(8, 0))
         self._osi_counts = {layer.number: 0 for layer in OSI_LAYERS}
         self._osi_buttons: dict[int, ttk.Button] = {}
         for layer in OSI_LAYERS:
             btn = ttk.Button(
                 osi_frame,
-                text=f"L{layer.number} {layer.name}: 0",
+                text=self._osi_button_text(layer.number, 0),
                 width=24,
                 command=lambda n=layer.number: self._toggle_osi_filter(n),  # type: ignore[misc]
             )
@@ -298,11 +325,11 @@ class App(tk.Tk):
 
     def _explain_column(self, column: str) -> None:
         """Column-header click: explain what that column means."""
-        self._show_help(_COLUMN_HELP.get(column, f"column '{column}'"))
+        self._show_help(_column_help(column))
 
     def _show_preset_help(self) -> None:
         """'?' button: explain all four port presets at once."""
-        lines = [f"{label}: {text}" for label, text in _PRESET_HELP.items()]
+        lines = [f"{name}: {_preset_help(name)}" for name in ("top", "wellknown", "all", "custom")]
         self._show_help("\n".join(lines))
 
     def _on_row_select(self, _event) -> None:
@@ -317,19 +344,20 @@ class App(tk.Tk):
         if index < 0 or index >= len(self._findings):
             return
         finding = self._findings[index]
-        module_help = _MODULE_HELP.get(finding.module, "custom module (no built-in explanation)")
-        if finding.target.port is not None:
-            port_help = describe_port(finding.target.port)
-        else:
-            port_help = "no port (ICMP/hostname-only target)"
+        module_help = _module_help(finding.module)
+        port_help = describe_port(finding.target.port) if finding.target.port is not None else tr("no_port_target")
         layer = finding.osi_layer()
-        osi_help = f"L{layer.number} {layer.name} — {layer.role}" if layer else "unmapped (custom module)"
+        osi_help = (
+            tr("osi_help_layer", number=layer.number, name=_layer_name(layer.number), role=layer.role)
+            if layer
+            else tr("unmapped_module")
+        )
         self._show_help(
             f"[{finding.severity}] {finding.module} -> {finding.target}\n"
-            f"Module: {module_help}\n"
-            f"Port {finding.target.port}: {port_help}\n"
+            f"{tr('module')} {module_help}\n"
+            f"{tr('port')} {finding.target.port}: {port_help}\n"
             f"OSI model: {osi_help}\n"
-            f"Summary: {finding.summary}"
+            f"{tr('summary')} {finding.summary}"
         )
 
     def _poll_queue(self) -> None:
@@ -352,14 +380,17 @@ class App(tk.Tk):
 
     def _osi_cell(self, finding: Finding) -> str:
         layer = finding.osi_layer()
-        return f"L{layer.number} {layer.name}" if layer else "-"
+        return f"L{layer.number} {_layer_name(layer.number)}" if layer else "-"
+
+    def _osi_button_text(self, number: int, count: int) -> str:
+        return tr("osi_layer_button", number=number, name=_layer_name(number), count=count)
 
     def _on_finding(self, finding: Finding) -> None:
         self._findings.append(finding)
         layer = finding.osi_layer()
         if layer is not None:
             self._osi_counts[layer.number] += 1
-            self._osi_buttons[layer.number].configure(text=f"L{layer.number} {layer.name}: {self._osi_counts[layer.number]}")
+            self._osi_buttons[layer.number].configure(text=self._osi_button_text(layer.number, self._osi_counts[layer.number]))
         if self._osi_filter is not None and layer is not None and layer.number != self._osi_filter:
             return
         iid = str(len(self._findings) - 1)
@@ -373,37 +404,46 @@ class App(tk.Tk):
             tags=(finding.severity,),
         )
         self.tree.yview_moveto(1.0)
-        self._set_status(f"{len(self._findings)} findings")
+        self._set_status(tr("findings_count", count=len(self._findings)))
         self.activity.update_counts(len(self._findings))
-        if finding.module in _MODULE_HELP:
-            self._show_help(_MODULE_HELP[finding.module])
+        key = _MODULE_HELP_KEYS.get(finding.module)
+        if key is not None:
+            self._show_help(tr(key))
 
     def _toggle_osi_filter(self, number: int) -> None:
         """Filter the results table by OSI layer (click again to clear)."""
         if self._osi_filter == number:
             self._osi_filter = None
             self._apply_osi_filter()
-            self._set_status("OSI filter cleared")
+            self._set_status(tr("osi_filter_cleared"))
             return
         self._osi_filter = number
         self._apply_osi_filter()
         summary = summarize_layer_findings(self._findings, number)
         if summary is None:
-            self._set_status(f"No findings at L{number} yet")
-            self._show_help(f"Layer {number} — no findings recorded at this layer yet.")
+            self._set_status(tr("no_findings_at_layer", number=number))
+            self._show_help(tr("osi_help_layer_empty", number=number))
             return
-        self._set_status(f"Showing findings at L{summary.layer.number} {summary.layer.name}")
+        self._set_status(
+            tr("showing_layer", number=summary.layer.number, name=_layer_name(summary.layer.number))
+        )
         self._show_help(self._layer_help_text(summary))
 
     def _layer_help_text(self, summary) -> str:
         """One-shot explanation of what was found at a given OSI layer."""
         lines = [
-            f"Layer {summary.layer.number}: {summary.layer.name} — {summary.layer.role}",
-            f"{summary.total} finding(s) observed at this layer so far.",
+            tr(
+                "osi_help_layer",
+                number=summary.layer.number,
+                name=_layer_name(summary.layer.number),
+                role=summary.layer.role,
+            ),
+            tr("osi_help_layer_summary", number=summary.layer.number, name=_layer_name(summary.layer.number),
+               role=summary.layer.role, count=summary.total),
             "",
         ]
         for module, count, example in summary.by_module:
-            lines.append(f"  • {module}: {count} finding(s), e.g. \"{example}\"")
+            lines.append(tr("osi_help_module_line", module=module, count=count, example=example))
         return "\n".join(lines)
 
     def _apply_osi_filter(self) -> None:
@@ -422,11 +462,8 @@ class App(tk.Tk):
         self.start_btn.state(["!disabled"])
         self.progress.stop()
         self.activity.stop()
-        self._set_status(f"Done: {count} findings")
-        self._show_help(
-            f"Scan finished: {count} finding(s). Click a row to learn what its module "
-            "probes and what its port usually carries; double-click to inspect the capture."
-        )
+        self._set_status(tr("findings_count", count=count))
+        self._show_help(tr("scan_finished_help", count=count))
 
     def _on_test_output(self, output: str) -> None:
         self.detail.configure(state="normal")
@@ -439,7 +476,7 @@ class App(tk.Tk):
         self.start_btn.state(["!disabled"])
         self.progress.stop()
         self.activity.stop()
-        self._set_status(f"Error: {message}")
+        self._set_status(tr("error_prefix", message=message))
         messagebox.showerror("netprobe", message)
 
     def _set_status(self, text: str) -> None:
@@ -450,39 +487,34 @@ class App(tk.Tk):
 
     def _set_top_ports(self) -> None:
         self.port_var.set(",".join(str(p) for p in _TOP_PORTS))
-        self._set_status(f"Top ports preset: {len(_TOP_PORTS)} ports")
-        self._show_help(_PRESET_HELP["top"])
+        self._set_status(tr("top_ports_preset", count=len(_TOP_PORTS)))
+        self._show_help(_preset_help("top"))
 
     def _set_well_known_ports(self) -> None:
         self.port_var.set("1-1024")
-        self._set_status("Well-known ports preset: 1-1024")
-        self._show_help(_PRESET_HELP["wellknown"])
+        self._set_status(tr("wellknown_preset"))
+        self._show_help(_preset_help("wellknown"))
 
     def _set_all_ports(self) -> None:
         self.port_var.set("1-65535")
-        self._set_status("All ports preset: 1-65535 (slow; use high concurrency)")
-        self._show_help(_PRESET_HELP["all"])
+        self._set_status(tr("all_ports_preset"))
+        self._show_help(_preset_help("all"))
 
     def _set_custom_ports(self) -> None:
         self.port_var.set("")
-        self._set_status("Custom ports: enter comma-separated list or range")
-        self._show_help(_PRESET_HELP["custom"])
+        self._set_status(tr("custom_ports"))
+        self._show_help(_preset_help("custom"))
 
     def _on_policy_changed(self) -> None:
         """Radio button changed: refresh the policy info label + help pane."""
         mode = self.policy_var.get()
         if mode == "private":
-            text = ("Private-only mode (default): only private/reserved ranges "
-                    "(RFC 1918, loopback, link-local, CGNAT, ::1, fe80::/10, fc00::/7) "
-                    "may be scanned. Public IPs are blocked.")
+            text = tr("policy_private_info")
         elif mode == "public":
-            text = ("Public-only mode: only globally routable (public) IPs may be "
-                    "scanned; private ranges are blocked. You will be asked to "
-                    "confirm before each scan.")
+            text = tr("policy_public_info")
         else:
-            text = ("Any mode: all ranges allowed — including public IPs. You will "
-                    "be asked to confirm before each scan that touches a public IP.")
-        self.policy_info_var.set(f"policy: {mode}")
+            text = tr("policy_any_info")
+        self.policy_info_var.set(tr("policy_status", mode=mode))
         self._show_help(text)
 
     def _current_policy(self) -> RestrictionPolicy:
@@ -514,53 +546,45 @@ class App(tk.Tk):
         if len(public_hosts) > 6:
             shown += f", ... ({len(public_hosts)} total)"
         return messagebox.askyesno(
-            "netprobe - confirm scan",
-            "You are about to scan addresses that are NOT private/reserved:\n\n"
-            f"  {shown}\n\n"
-            "Scanning public addresses may be illegal or unwanted on networks you "
-            "do not own. Only continue if you have explicit authorization.\n\n"
-            "Proceed?",
+            tr("confirm_scan"),
+            tr("confirm_public_scan", shown=shown),
             icon="warning",
             default=messagebox.NO,
         )
 
     def _start_scan(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", "A scan is already running")
+            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
             return
 
         hosts = [h.strip() for h in self.host_var.get().replace(";", ",").split(",") if h.strip()]
         ports = [p.strip() for p in self.port_var.get().replace(";", ",").split(",") if p.strip()]
         if not hosts:
-            messagebox.showwarning("netprobe", "Enter at least one target")
+            messagebox.showwarning("netprobe", tr("enter_target"))
             return
 
         policy = self._current_policy()
         try:
             targets = parse_targets(hosts, ports or None, policy=policy)
         except ScanPolicyError as exc:
-            messagebox.showerror("netprobe - restricted target", str(exc))
-            self._show_help(
-                f"Blocked by scan restriction policy ({policy.describe()}):\n{exc}\n"
-                "Switch the restriction mode (Private only / Public only / Any) "
-                "or remove the disallowed target."
-            )
+            messagebox.showerror("netprobe", tr("restricted_target"))
+            self._show_help(tr("blocked_by_policy", policy=policy.describe(), reason=exc) + "\n" + tr("blocked_hint"))
             return
         except ValueError as exc:
             messagebox.showerror("netprobe", str(exc))
             return
         if not targets:
-            messagebox.showwarning("netprobe", "No targets parsed from input")
+            messagebox.showwarning("netprobe", tr("no_targets_parsed"))
             return
 
         modules = self._selected_modules()
         if not modules:
-            messagebox.showwarning("netprobe", "Select at least one module")
+            messagebox.showwarning("netprobe", tr("select_module"))
             return
 
         if not self._confirm_public_scan(targets):
-            self._set_status("Scan cancelled by user (public-IP confirmation declined)")
-            self._show_help("Scan cancelled: you declined to scan public addresses.")
+            self._set_status(tr("scan_cancelled_declined"))
+            self._show_help(tr("scan_cancelled_declined"))
             return
 
         self._ctx = ScanContext(timeout=float(self.timeout_var.get()))
@@ -568,7 +592,7 @@ class App(tk.Tk):
         self.start_btn.state(["disabled"])
         self.progress.start(15)
         self.activity.start()
-        self._set_status(f"Scanning {len(targets)} targets with {len(modules)} modules...")
+        self._set_status(tr("scanning_status", targets=len(targets), modules=len(modules)))
 
         threading.Thread(
             target=self._scan_worker,
@@ -580,7 +604,7 @@ class App(tk.Tk):
         """Open the animated protocol dataflow window for the currently selected module."""
         modules = self._selected_modules()
         if not modules:
-            messagebox.showwarning("netprobe", "Select at least one module")
+            messagebox.showwarning("netprobe", tr("select_module"))
             return
         names = [m.name for m in modules]
         host = self.host_var.get().strip() or "127.0.0.1"
@@ -619,28 +643,28 @@ class App(tk.Tk):
     def _stop(self) -> None:
         if self._ctx:
             self._ctx.cancel()
-            self._set_status("Cancelling...")
+            self._set_status(tr("cancelling"))
 
     def _start_self_test(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", "A scan is already running")
+            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
             return
         self._scanning = True
         self.start_btn.state(["disabled"])
         self.progress.start(15)
         self.activity.start()
-        self._set_status("Self-test running...")
+        self._set_status(tr("self_test_running"))
         threading.Thread(target=self._self_test_worker, daemon=True).start()
 
     def _start_test_runner(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", "A scan is already running")
+            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
             return
         self._scanning = True
         self.start_btn.state(["disabled"])
         self.progress.start(15)
         self.activity.start()
-        self._set_status("Running pytest...")
+        self._set_status(tr("running_pytest"))
         threading.Thread(target=self._test_runner_worker, daemon=True).start()
 
     def _test_runner_worker(self) -> None:
@@ -654,7 +678,7 @@ class App(tk.Tk):
             candidates.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
             project_root = next((c for c in candidates if os.path.isdir(os.path.join(c, "tests"))), None)
             if project_root is None:
-                self._queue.put(("error", "Could not locate the tests/ directory for the pytest runner"))
+                self._queue.put(("error", tr("pytest_not_found")))
                 return
             result = subprocess.run(
                 [sys.executable, "-m", "pytest", "tests/", "-v", "--tb=short"],
@@ -666,7 +690,7 @@ class App(tk.Tk):
             self._queue.put(("test_output", output))
             self._queue.put(("done", result.returncode))
         except Exception as exc:
-            self._queue.put(("error", f"Test runner failed: {exc}"))
+            self._queue.put(("error", tr("test_runner_failed", error=exc)))
 
     def _self_test_worker(self) -> None:
         async def scenario() -> list[Finding]:
@@ -696,15 +720,15 @@ class App(tk.Tk):
             for finding in findings:
                 self._queue.put(("finding", finding))
             self._queue.put(("done", len(findings)))
-            self._set_status(f"Self-test OK: {len(findings)} findings against local server")
+            self._set_status(tr("self_test_ok", count=len(findings)))
         except Exception as exc:
-            self._queue.put(("error", f"Self-test failed: {exc}"))
+            self._queue.put(("error", tr("self_test_failed", error=exc)))
 
     def _analyze_selected(self) -> None:
         """Analyze the currently selected finding in the results table."""
         selection = self.tree.selection()
         if not selection:
-            messagebox.showinfo("netprobe", "Select a finding first")
+            messagebox.showinfo("netprobe", tr("select_finding_first"))
             return
         self._on_row_double_click(None)
 
@@ -738,25 +762,24 @@ class App(tk.Tk):
         self._osi_filter = None
         for number in self._osi_counts:
             self._osi_counts[number] = 0
-            layer = next(layer for layer in OSI_LAYERS if layer.number == number)
-            self._osi_buttons[number].configure(text=f"L{layer.number} {layer.name}: 0")
+            self._osi_buttons[number].configure(text=self._osi_button_text(number, 0))
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
         self.detail.configure(state="disabled")
         self.hexdump_view.set_data(b"")
         self.layer_tree.set_data(b"", frames=[])
         self.activity.update_counts(0, progress=0.0)
-        self._set_status("Cleared")
-        self._show_help("Cleared all findings. Run a scan or click a module checkbox to learn more.")
+        self._set_status(tr("cleared"))
+        self._show_help(tr("cleared_help"))
 
     def _export(self) -> None:
         if not self._findings:
-            messagebox.showinfo("netprobe", "Nothing to export")
+            messagebox.showinfo("netprobe", tr("nothing_to_export"))
             return
         path = filedialog.asksaveasfilename(
-            title="Export findings",
+            title=tr("export_findings"),
             defaultextension=".json",
-            filetypes=[("JSON", "*.json"), ("All files", "*.*")],
+            filetypes=[(tr("json"), "*.json"), (tr("all_files"), "*.*")],
         )
         if not path:
             return
@@ -767,12 +790,26 @@ class App(tk.Tk):
         )
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(report.to_json())
-        self._set_status(f"Exported {len(self._findings)} findings to {path}")
+        self._set_status(tr("exported", count=len(self._findings), path=path))
 
     def _on_close(self) -> None:
         if self._ctx:
             self._ctx.cancel()
         self.destroy()
+
+    def _on_language_selected(self, _event) -> None:
+        """Language dropdown changed: switch and re-render."""
+        codes = available_languages()
+        names = [language_name(c) for c in codes]
+        index = self._lang_var.get()
+        if index in names:
+            set_language(codes[names.index(index)])
+        elif index:
+            set_language(index)
+
+    def _on_language_changed(self) -> None:
+        """Observer fired by set_language(): refresh the window title."""
+        self.title(tr("window_title"))
 
 
 def main() -> int:

@@ -30,6 +30,7 @@ import logging
 from netprobe.analysis.capture import WireCapture
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +80,10 @@ class TlsProbeModule(ScanModule):
                         module=self.name,
                         target=target,
                         severity="info",
-                        summary=(
-                            f"TLS cert for {subject.get('commonName', 'unknown')} "
-                            f"issued by {issuer.get('commonName', 'unknown')}"
+                        summary=tr(
+                            "summary.tls_cert",
+                            subject=subject.get("commonName", "unknown"),
+                            issuer=issuer.get("commonName", "unknown"),
                         ),
                         data={
                             "subject": subject,

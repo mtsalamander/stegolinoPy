@@ -19,17 +19,18 @@ Flow:
 from __future__ import annotations
 
 from netprobe.core.models import ScanReport
+from netprobe.i18n import tr
 
 
 def format_text(report: ScanReport) -> str:
     """Human-readable text output."""
     lines: list[str] = []
-    lines.append(f"Scanned {len(report.targets)} targets, {len(report.findings)} findings")
+    lines.append(tr("scanned_summary", targets=len(report.targets), findings=len(report.findings)))
     lines.append("")
 
     for finding in report.findings:
         layer = finding.osi_layer()
-        osi = f" [L{layer.number} {layer.name}]" if layer else ""
+        osi = f" [L{layer.number} {tr('osi.layer.' + str(layer.number) + '.name')}]" if layer else ""
         lines.append(f"[{finding.severity}] {finding.module}: {finding.summary} ({finding.target}){osi}")
 
     return "\n".join(lines)

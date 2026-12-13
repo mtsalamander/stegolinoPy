@@ -35,50 +35,53 @@ from netprobe.analysis.packets import parse_packets
 from netprobe.analysis.views import HexdumpView, LayerTreeView
 from netprobe.core.models import Finding, Target
 from netprobe.gui_common import TransportControls, append_log, set_text
+from netprobe.i18n import tr
 
 STAGES = [
-    ("targets", "Targets", "#1565c0"),
-    ("engine", "Engine", "#2e7d32"),
-    ("modules", "Modules", "#e65100"),
-    ("capture", "Capture", "#6a1b9a"),
-    ("parser", "Parser", "#00838f"),
-    ("findings", "Findings", "#b26a00"),
-    ("gui", "GUI", "#546e7a"),
+    ("targets", "pipeline.stage.targets", "#1565c0"),
+    ("engine", "pipeline.stage.engine", "#2e7d32"),
+    ("modules", "pipeline.stage.modules", "#e65100"),
+    ("capture", "pipeline.stage.capture", "#6a1b9a"),
+    ("parser", "pipeline.stage.parser", "#00838f"),
+    ("findings", "pipeline.stage.findings", "#b26a00"),
+    ("gui", "pipeline.stage.gui", "#546e7a"),
 ]
 
-_STAGE_DESC = {
-    "targets": "parse_targets() -> (host, port) pairs from user input",
-    "engine": "ScanRunner: one asyncio task per (module, target), semaphore-bounded concurrency, per-target timeout via wait_for",
-    "modules": "module.run(target, ctx): probe the wire — TCP connect, HEAD request, TLS handshake, ICMP echo",
-    "capture": "WireCapture tee proxy: records both directions into a 1 MiB buffer + per-frame (direction, size) records",
-    "parser": "parse_bytes()/parse_frames()/parse_packets() -> Layer trees (app content + wire framing)",
-    "findings": "Finding(module, target, severity, summary, data, capture, frames)",
-    "gui": "Treeview rows + HexdumpView / LayerTreeView / packet framing view",
+_STAGE_TOKEN_KEYS = {
+    "targets": "pipeline.tokens.targets",
+    "engine": "pipeline.tokens.engine",
+    "modules": "pipeline.tokens.modules",
+    "capture": "pipeline.tokens.capture",
+    "parser": "pipeline.tokens.parser",
+    "findings": "pipeline.tokens.findings",
+    "gui": "pipeline.tokens.gui",
 }
 
 
 def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) -> str:
     """Human-readable per-stage token description for the log."""
+    key = _STAGE_TOKEN_KEYS.get(stage)
+    if not key:
+        return ""
     if stage == "targets":
-        return f"{len(targets)} targets: {', '.join(str(t) for t in targets[:4]) or '(none)'}"
+        hosts = ", ".join(str(t) for t in targets[:4]) or tr("none")
+        return tr(key, count=len(targets), hosts=hosts)
     if stage == "engine":
-        return f"scheduling {len(findings)} finding(s) with bounded concurrency"
+        return tr(key, count=len(findings))
     if stage == "modules":
-        mods = sorted({f.module for f in findings}) or ["(none)"]
-        return f"modules: {', '.join(mods)}"
+        mods = ", ".join(sorted({f.module for f in findings})) or tr("none")
+        return tr(key, mods=mods)
     if stage == "capture":
         total = sum(len(f.capture or b"") for f in findings)
         frames = sum(len(f.frames) for f in findings)
-        return f"{total} B captured, {frames} segment frame record(s)"
+        return tr(key, bytes=total, frames=frames)
     if stage == "parser":
-        kinds = sorted({f.module for f in findings}) or ["(none)"]
-        return f"parsing: {', '.join(kinds)} -> Layer trees"
+        kinds = ", ".join(sorted({f.module for f in findings})) or tr("none")
+        return tr(key, kinds=kinds)
     if stage == "findings":
-        sev = sorted({f.severity for f in findings}) or []
-        return f"{len(findings)} finding(s): severities {', '.join(sev) or '(none)'}"
-    if stage == "gui":
-        return "rendering rows, hexdump, layer trees, packet framing"
-    return ""
+        sev = ", ".join(sorted({f.severity for f in findings})) or tr("none")
+        return tr(key, count=len(findings), sev=sev)
+    return tr(key)
 
 class PipelineAnimator(tk.Toplevel):
     """Toplevel window animating the analysis pipeline as a token flow."""
@@ -86,7 +89,7 @@ class PipelineAnimator(tk.Toplevel):
     def __init__(self, master, targets: list[Target] | None = None,
                  findings: list[Finding] | None = None):
         super().__init__(master)
-        self.title("netprobe - analysis pipeline")
+        self.title(tr("pipeline.title"))
         self.geometry("1020x760")
         self.minsize(860, 600)
 
@@ -130,9 +133,7 @@ class PipelineAnimator(tk.Toplevel):
         self._stage_i = 0
         self._canvas.delete("all")
         self._draw_stages(active=-1)
-        self._transport.set_status(
-            f"{len(self._targets)} targets queued; press Play to animate the pipeline"
-        )
+        self._transport.set_status(tr("pipeline.targets_queued", count=len(self._targets)))
         self._explorer.set_finding(self._findings[0] if self._findings else None)
 
     def _draw_stages(self, active: int) -> None:
@@ -146,7 +147,7 @@ class PipelineAnimator(tk.Toplevel):
         gap = max(18, (w - 40 - n * box_w) / max(1, n - 1))
         y = h // 2
 
-        for i, (_key, label, color) in enumerate(STAGES):
+        for i, (_key, _label_key, color) in enumerate(STAGES):
             x0 = 20 + i * (box_w + gap)
             x1 = x0 + box_w
             is_active = i == active
@@ -157,7 +158,7 @@ class PipelineAnimator(tk.Toplevel):
                 width=2 if is_active else 1,
             )
             canvas.create_text(
-                (x0 + x1) // 2, y, text=label,
+                (x0 + x1) // 2, y, text=tr(_label_key),
                 fill="white" if is_active else "#37474f",
                 font=("TkDefaultFont", 10, "bold"),
             )
@@ -171,7 +172,7 @@ class PipelineAnimator(tk.Toplevel):
         if self._playing:
             self._playing = False
             self._transport.set_playing(False)
-            self._transport.set_status("Paused")
+            self._transport.set_status(tr("paused"))
             return
         if self._stage_i >= len(STAGES):
             self._reset_pipeline()
@@ -197,21 +198,21 @@ class PipelineAnimator(tk.Toplevel):
         if self._stage_i >= len(STAGES):
             self._playing = False
             self._transport.set_playing(False)
-            self._transport.set_status("Pipeline complete")
+            self._transport.set_status(tr("pipeline_complete"))
             return
-        key, label, _color = STAGES[self._stage_i]
+        key, label_key, _color = STAGES[self._stage_i]
         self._stage_i += 1
         self._draw_stages(active=self._stage_i - 1)
-        self._log_stage(key, label)
-        self._transport.set_status(f"{self._stage_i}/{len(STAGES)}: {label}")
+        self._log_stage(key, label_key)
+        self._transport.set_status(tr("pipeline.status", done=self._stage_i, total=len(STAGES), label=tr(label_key)))
         if self._stage_i >= len(STAGES):
             self._playing = False
         else:
             self.after(max(120, int(700 / self._transport.speed)), self._advance)
 
-    def _log_stage(self, key: str, label: str) -> None:
+    def _log_stage(self, key: str, label_key: str) -> None:
         detail = _stage_tokens(key, self._findings, self._targets)
-        self._explorer.log(f"[{label}] {_STAGE_DESC[key]}")
+        self._explorer.log(f"[{tr(label_key)}] {tr(_STAGE_TOKEN_KEYS[key])}")
         if detail:
             self._explorer.log(f"    -> {detail}")
 

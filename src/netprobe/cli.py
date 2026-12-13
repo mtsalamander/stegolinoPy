@@ -31,6 +31,7 @@ from netprobe.core.models import Finding, ScanContext
 from netprobe.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from netprobe.engine.restriction import parse_cidr_list
 from netprobe.engine.runner import ScanRunner
+from netprobe.i18n import SUPPORTED_LANGUAGES, detect_language, set_language, tr
 from netprobe.modules import default_registry
 from netprobe.output import format_json, format_text
 
@@ -62,47 +63,52 @@ def _self_test() -> int:
             await server.wait_closed()
 
     findings = asyncio.run(scenario())
-    print(f"Self-test OK: {len(findings)} findings against local server")
+    print(tr("self_test_ok", count=len(findings)))
     for f in findings:
         print(f"  [{f.severity}] {f.module}: {f.summary}")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Network scanner with modular architecture")
-    parser.add_argument("hosts", nargs="*", help="Hosts, IPs, or CIDR networks")
-    parser.add_argument("--ports", "-p", nargs="*", help="Ports to scan (e.g. 80 443 1-1024)")
-    parser.add_argument("--timeout", type=float, default=2.0, help="Timeout in seconds")
-    parser.add_argument("--concurrency", type=int, default=64, help="Max concurrent connections")
-    parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format")
-    parser.add_argument("--self-test", action="store_true", help="Scan a local loopback server")
+    parser = argparse.ArgumentParser(description=tr("cli_description"))
+    parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
+    parser.add_argument("--ports", "-p", nargs="*", help=tr("cli_ports_help"))
+    parser.add_argument("--timeout", type=float, default=2.0, help=tr("cli_timeout_help"))
+    parser.add_argument("--concurrency", type=int, default=64, help=tr("cli_concurrency_help"))
+    parser.add_argument("--format", choices=["text", "json"], default="text", help=tr("cli_format_help"))
+    parser.add_argument("--self-test", action="store_true", help=tr("cli_self_test_help"))
     parser.add_argument(
         "--osi-model",
         action="store_true",
-        help="Print the ISO/OSI 7-layer mapping of netprobe's protocols and exit",
+        help=tr("cli_osi_model_help"),
     )
-    parser.add_argument("--verbose", "-v", action="store_true", help="Verbose logging")
+    parser.add_argument("--verbose", "-v", action="store_true", help=tr("cli_verbose_help"))
     parser.add_argument(
         "--scan-range",
         choices=["private", "public", "any"],
         default="private",
-        help="Which IP ranges may be scanned: private (default, RFC 1918 + "
-        "reserved only), public (only globally routable), any (no restriction)",
+        help=tr("cli_scan_range_help"),
     )
     parser.add_argument(
         "--allow-range",
         default="",
-        help="Comma-separated CIDR list explicitly allowed to be scanned "
-        "(overrides the --scan-range mode for those ranges)",
+        help=tr("cli_allow_range_help"),
     )
     parser.add_argument(
         "--deny-range",
         default="",
-        help="Comma-separated CIDR list explicitly blocked from scanning "
-        "(deny wins over allow and over --scan-range)",
+        help=tr("cli_deny_range_help"),
+    )
+    parser.add_argument(
+        "--lang",
+        choices=SUPPORTED_LANGUAGES,
+        default=None,
+        help=tr("cli_lang_help"),
     )
 
     args = parser.parse_args()
+
+    set_language(args.lang or detect_language())
 
     if args.verbose:
         logging.basicConfig(level=logging.DEBUG)
@@ -123,13 +129,13 @@ def main() -> int:
             deny=parse_cidr_list(args.deny_range),
         )
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(tr("error_prefix", message=exc), file=sys.stderr)
         return 2
 
     try:
         targets = parse_targets(args.hosts, args.ports, policy=policy)
         if not targets:
-            print("No targets parsed", file=sys.stderr)
+            print(tr("no_targets_parsed_err"), file=sys.stderr)
             return 1
 
         registry = default_registry()
@@ -145,13 +151,13 @@ def main() -> int:
         return 0
 
     except KeyboardInterrupt:
-        print("\nInterrupted", file=sys.stderr)
+        print("\n" + tr("interrupted"), file=sys.stderr)
         return 130
     except ScanPolicyError as exc:
-        print(f"Blocked by scan restriction policy ({policy.describe()}):\n{exc}", file=sys.stderr)
+        print(tr("blocked_by_policy", policy=policy.describe(), reason=exc), file=sys.stderr)
         return 2
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(tr("error_prefix", message=e), file=sys.stderr)
         return 1
 
 

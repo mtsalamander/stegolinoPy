@@ -26,6 +26,7 @@ import logging
 
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
+from netprobe.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class BannerGrabModule(ScanModule):
                             module=self.name,
                             target=target,
                             severity="info",
-                            summary=f"banner: {text}",
+                            summary=tr("summary.banner", text=text),
                             data={"banner": text},
                             capture=banner,
                         )
