@@ -22,7 +22,16 @@ Flow:
 
 from .certs import parse_certificate_chain
 from .dns import parse_dns
-from .osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer, layer_of, osi_layer_for, osi_table_text
+from .osi_model import (
+    LAYER_MAP,
+    OSI_LAYERS,
+    LayerFindingSummary,
+    OsiLayer,
+    layer_of,
+    osi_layer_for,
+    osi_table_text,
+    summarize_layer_findings,
+)
 from .packets import (
     parse_ipv4_header,
     parse_ipv6_header,
@@ -77,9 +86,11 @@ __all__ = [
     "OSI_LAYERS",
     "LAYER_MAP",
     "OsiLayer",
+    "LayerFindingSummary",
     "layer_of",
     "osi_layer_for",
     "osi_table_text",
+    "summarize_layer_findings",
     "HexdumpView",
     "LayerTreeView",
 ]

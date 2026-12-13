@@ -38,7 +38,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from netprobe.analysis import OSI_LAYERS
+from netprobe.analysis import OSI_LAYERS, summarize_layer_findings
 from netprobe.analysis.views import HexdumpView, LayerTreeView
 from netprobe.core.models import Finding, ScanContext, ScanReport, Target
 from netprobe.engine import RestrictionPolicy, ScanPolicyError, is_private, parse_targets
@@ -387,12 +387,24 @@ class App(tk.Tk):
             return
         self._osi_filter = number
         self._apply_osi_filter()
-        layer = next(layer for layer in OSI_LAYERS if layer.number == number)
-        self._set_status(f"Showing findings at L{layer.number} {layer.name}")
-        self._show_help(
-            f"Layer {layer.number}: {layer.name} — {layer.role}\n\n"
-            f"{self._osi_counts[number]} finding(s) observed at this layer so far."
-        )
+        summary = summarize_layer_findings(self._findings, number)
+        if summary is None:
+            self._set_status(f"No findings at L{number} yet")
+            self._show_help(f"Layer {number} — no findings recorded at this layer yet.")
+            return
+        self._set_status(f"Showing findings at L{summary.layer.number} {summary.layer.name}")
+        self._show_help(self._layer_help_text(summary))
+
+    def _layer_help_text(self, summary) -> str:
+        """One-shot explanation of what was found at a given OSI layer."""
+        lines = [
+            f"Layer {summary.layer.number}: {summary.layer.name} — {summary.layer.role}",
+            f"{summary.total} finding(s) observed at this layer so far.",
+            "",
+        ]
+        for module, count, example in summary.by_module:
+            lines.append(f"  • {module}: {count} finding(s), e.g. \"{example}\"")
+        return "\n".join(lines)
 
     def _apply_osi_filter(self) -> None:
         """Show/hide tree rows according to the active OSI layer filter."""
