@@ -124,41 +124,39 @@ class TransportControls(ttk.Frame):
 
 # ASCII art frames for the dancing stegosaurus.
 # Each frame is a fixed-width grid; the leg rows shift per frame so the
-# stegosaurus appears to dance while a scan runs. Features: 4 back plates,
-# head with eye + jaw (left), rounded body, thagomizer tail spikes (right).
+# stegosaurus appears to dance while a scan runs. Features: 4 back plates on
+# an arched back, small head with eye (left), short front legs and long hind
+# legs, thagomizer tail spikes (right).
 _STEGOSAURUS_FRAMES = [
     (
-        "           /\\      /\\      /\\      /\\     \n"
-        "          /  \\    /  \\    /  \\    /  \\    \n"
-        "    /____________________________________________\\  \n"
-        "/__o                                              \\ \n"
-        "|                                                  |\n"
-        "\\_____________________________________________^ ^ / \n"
-        "        |  |                |  |                    \n"
-        "        _  _                _  _                    \n"
-        "        () ()               () ()                   \n"
+        "               /\\           /\\           /\\           /\\            \n"
+        "              /  \\         /  \\         /  \\         /  \\           \n"
+        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
+        "        /  o                                                  \\_/\\\n"
+        "        \\______________________                                   \\_/\\\n"
+        "             |     |                        |     |                 \\_/\\\n"
+        "            _|     |_                      _|     |_                 \n"
+        "           (_)     (_)(_)                   (_)     (_)(_)            \n"
     ),
     (
-        "           /\\      /\\      /\\      /\\     \n"
-        "          /  \\    /  \\    /  \\    /  \\    \n"
-        "    /____________________________________________\\  \n"
-        "/__o                                              \\ \n"
-        "|                                                  |\n"
-        "\\_____________________________________________^ ^ / \n"
-        "          |  |            |  |                      \n"
-        "          _  _            _  _                      \n"
-        "          () ()           () ()                     \n"
+        "               /\\           /\\           /\\           /\\            \n"
+        "              /  \\         /  \\         /  \\         /  \\           \n"
+        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
+        "        /  o                                                  \\_/\\\n"
+        "        \\______________________                                   \\_/\\\n"
+        "             |     |                        |     |                 \\_/\\\n"
+        "            _|     |_                      _|     |_                /\\ \n"
+        "           (_)     (_)                      (_)     (_)            /   \n"
     ),
     (
-        "           /\\      /\\      /\\      /\\     \n"
-        "          /  \\    /  \\    /  \\    /  \\    \n"
-        "    /____________________________________________\\  \n"
-        "/__o                                              \\ \n"
-        "|                                                  |\n"
-        "\\_____________________________________________^ ^ / \n"
-        "            |  |        |  |                        \n"
-        "            _  _        _  _                        \n"
-        "            () ()       () ()                       \n"
+        "               /\\           /\\           /\\           /\\            \n"
+        "              /  \\         /  \\         /  \\         /  \\           \n"
+        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
+        "        /  o                                                  \\_/\\\n"
+        "        \\______________________                                   \\_/\\\n"
+        "             |     |                        |     |                 \\_/\\\n"
+        "            _|     |_                      _|     |_                /  \n"
+        "           (_)     (_)                      (_)     (_)              /  \n"
     ),
 ]
 
@@ -224,6 +222,11 @@ class ScanActivityCanvas(tk.Canvas):
             self.create_text(
                 16, h // 2 + bob, text=frame, anchor="w",
                 fill="#a5d6a7", font=("Menlo", 9), justify="left",
+            )
+            # the stegosaurus introduces itself while it dances
+            self.create_text(
+                460, h // 2 + bob, text=tr("stego_intro"), anchor="w",
+                fill="#ffe082", font=("TkDefaultFont", 9, "italic"), justify="left",
             )
             # little "notes" flying off while it dances
             notes = ["~", "*", "~"]

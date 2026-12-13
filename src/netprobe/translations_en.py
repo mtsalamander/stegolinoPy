@@ -476,6 +476,9 @@ TABLE: dict[str, str] = {
         "{count} finding(s) observed at this layer so far."
     ),
     "osi_help_module_line": "  • {module}: {count} finding(s), e.g. \"{example}\"",
+    "osi_window_findings_section": "Last scan run — findings at this layer:",
+    "osi_window_finding_line": "  • [{severity}] {module} -> {target}: {summary}",
+    "osi_window_findings_empty": "  (no findings recorded at this layer yet)",
     "no_findings_at_layer": "No findings at L{number} yet",
     "showing_layer": "Showing findings at L{number} {name}",
     "osi_filter_cleared": "OSI filter cleared",
@@ -488,6 +491,7 @@ TABLE: dict[str, str] = {
     "flow_target": "{host}:{port}",
     "stego_findings": "{count} findings",
     "stego_scanning": "  (scanning...)",
+    "stego_intro": "I'm a mighty stegosaurus,\nin case you did not recognize\nme at first glance.",
     "capture_bytes": "{size} B",
     "window_title": "netprobe - network scanner",
     "language_label": "Language:",

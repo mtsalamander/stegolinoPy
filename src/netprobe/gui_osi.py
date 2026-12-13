@@ -4,7 +4,9 @@ What it is for:
     A standalone teaching window: the ISO/OSI model rendered as seven
     layers, each listing the protocols/components netprobe maps onto it
     (from analysis/osi_model.py). Click a layer to highlight it and see
-    its role; click an entry to see the note.
+    its role; click an entry to see the note. When findings are supplied
+    (the GUI passes its live findings list), the detail pane also shows
+    what the last scan run found at each layer.
 
 Flow:
     LayerList renders OSI_LAYERS top-down (7 -> 1); selecting a layer
@@ -20,30 +22,56 @@ Flow:
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Sequence
 from tkinter import ttk
 
 from netprobe.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
+from netprobe.core.models import Finding
+from netprobe.i18n import tr
+
+
+def _layer_name(number: int) -> str:
+    key = f"osi.layer.{number}.name"
+    return tr(key)
+
+
+def _layer_role(number: int) -> str:
+    key = f"osi.layer.{number}.role"
+    return tr(key)
 
 
 class OsIModelWindow(tk.Toplevel):
     """Interactive ISO/OSI model explorer."""
 
-    def __init__(self, master) -> None:
+    def __init__(self, master, findings: Sequence[Finding] | None = None) -> None:
         super().__init__(master)
-        self.title("netprobe - OSI model")
+        self.title(tr("osi_title"))
         self.geometry("760x560")
         self.minsize(620, 420)
+        self._findings: Sequence[Finding] = findings if findings is not None else []
+        self._selected: OsiLayer = OSI_LAYERS[0]
 
         self._build()
         self._select_layer(OSI_LAYERS[0])
+        self._schedule_refresh()
+
+    def _schedule_refresh(self) -> None:
+        """Re-render the detail pane while findings arrive (guarded poll)."""
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if self._findings:
+            self._render_detail(self._selected)
+        self.after(500, self._schedule_refresh)
 
     def _build(self) -> None:
         header = ttk.Frame(self, padding=(12, 10, 12, 0))
         header.pack(fill="x")
         ttk.Label(
             header,
-            text="ISO/OSI 7-layer model — click a layer to see which protocols "
-                 "and netprobe components live there.",
+            text=tr("osi_header"),
             wraplength=700,
         ).pack(fill="x")
 
@@ -57,7 +85,7 @@ class OsIModelWindow(tk.Toplevel):
         for layer in OSI_LAYERS:
             btn = ttk.Button(
                 layer_frame,
-                text=f"L{layer.number}  {layer.name}",
+                text=f"L{layer.number}  {_layer_name(layer.number)}",
                 width=22,
                 command=lambda n=layer.number: self._select_layer_by_number(n),  # type: ignore[misc]
             )
@@ -65,7 +93,7 @@ class OsIModelWindow(tk.Toplevel):
             self._layer_buttons[layer.number] = btn
 
         # Right: entries for the selected layer
-        detail = ttk.LabelFrame(body, text="What lives here", padding=(10, 6))
+        detail = ttk.LabelFrame(body, text=tr("osi_what_lives_here"), padding=(10, 6))
         detail.pack(side="left", fill="both", expand=True)
         self._detail = tk.Text(detail, wrap="word", state="disabled", height=20)
         self._detail.pack(side="left", fill="both", expand=True)
@@ -77,8 +105,7 @@ class OsIModelWindow(tk.Toplevel):
         footer.pack(fill="x")
         ttk.Label(
             footer,
-            text="Tip: TCP sits at layer 4 (Transport), IP/ICMP at layer 3 (Network), "
-                 "Ethernet/ARP/MAC at layer 2 (Data Link), cables/radio at layer 1.",
+            text=tr("osi_tip"),
             foreground="#666",
         ).pack(fill="x")
 
@@ -89,19 +116,47 @@ class OsIModelWindow(tk.Toplevel):
                 return
 
     def _select_layer(self, layer: OsiLayer) -> None:
+        self._selected = layer
         for number, btn in self._layer_buttons.items():
             btn.state(["pressed" if number == layer.number else "!pressed"])
+        self._render_detail(layer)
+
+    def _render_detail(self, layer: OsiLayer) -> None:
         entries = [e for e in LAYER_MAP if e.layer == layer.number]
         self._detail.configure(state="normal")
         self._detail.delete("1.0", "end")
-        self._detail.insert("1.0", f"Layer {layer.number}: {layer.name}\n{layer.role}\n\n")
+        self._detail.insert(
+            "1.0",
+            tr("osi_help_layer", number=layer.number, name=_layer_name(layer.number),
+              role=_layer_role(layer.number)) + "\n\n",
+        )
         if entries:
             for entry in entries:
                 self._detail.insert("end", f"  • {entry.name}\n      {entry.note}\n")
         else:
-            self._detail.insert("end", "  (no netprobe components mapped to this layer)")
+            self._detail.insert("end", tr("osi_no_components"))
+        self._insert_findings(layer.number)
         self._detail.configure(state="disabled")
         self._detail.yview_moveto(0.0)
+
+    def _insert_findings(self, layer_number: int) -> None:
+        """Append the last-run findings observed at one layer, if any."""
+        at_layer = [f for f in self._findings if (lay := f.osi_layer()) and lay.number == layer_number]
+        if not at_layer:
+            return
+        self._detail.insert("end", "\n" + tr("osi_window_findings_section") + "\n")
+        for finding in at_layer:
+            self._detail.insert(
+                "end",
+                tr(
+                    "osi_window_finding_line",
+                    severity=finding.severity,
+                    module=finding.module,
+                    target=finding.target,
+                    summary=finding.summary,
+                )
+                + "\n",
+            )
 
 
 def main() -> int:

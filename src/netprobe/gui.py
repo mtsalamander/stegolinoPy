@@ -628,7 +628,7 @@ class App(tk.Tk):
 
     def _open_osi(self) -> None:
         """Open the ISO/OSI model teaching window."""
-        OsIModelWindow(self)
+        OsIModelWindow(self, findings=self._findings)
 
     def _scan_worker(self, targets, modules, ctx: ScanContext, concurrency: int) -> None:
         try:

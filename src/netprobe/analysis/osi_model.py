@@ -62,48 +62,60 @@ OSI_LAYERS: list[OsiLayer] = [
 
 @dataclass(frozen=True, slots=True)
 class LayerEntry:
-    """One mapped item: protocol/component name -> OSI layer + note."""
+    """One mapped item: protocol/component name -> OSI layer + note.
+
+    ``key`` selects the translation-table slug (osi.map.<slug>.name/note);
+    empty means "use the literal name/note fields as-is".
+    """
 
     name: str
     layer: int  # OSI layer number (1-7)
     note: str
+    key: str = ""
 
 
 # Protocol/component -> OSI layer. Layer numbers refer to OSI_LAYERS.
+# ``key`` selects the translation slug (osi.map.<slug>.name/note).
 LAYER_MAP: list[LayerEntry] = [
     # --- Layer 7: Application ---
-    LayerEntry("HTTP / HTTPS", 7, "Web protocols: requests/responses carried over TCP (443/80)"),
-    LayerEntry("DNS", 7, "Name resolution queries/responses; usually UDP/TCP port 53"),
-    LayerEntry("SSH", 7, "Remote terminal protocol; its KEXINIT negotiates algorithms at L7"),
-    LayerEntry("SNMP", 7, "Device management protocol (UDP/161); queries MIB objects like sysDescr"),
-    LayerEntry("NTP", 7, "Time synchronization (UDP/123)"),
-    LayerEntry("TLS", 7, "Cryptographic protocol for HTTP/HTTPS; handshake at L7, records span L6/L4"),
-    LayerEntry("netprobe modules", 7, "portscan/banner/httpprobe/tlsprobe/snmp each speak one application protocol"),
+    LayerEntry("HTTP / HTTPS", 7, "Web protocols: requests/responses carried over TCP (443/80)", "http"),
+    LayerEntry("DNS", 7, "Name resolution queries/responses; usually UDP/TCP port 53", "dns"),
+    LayerEntry("SSH", 7, "Remote terminal protocol; its KEXINIT negotiates algorithms at L7", "ssh"),
+    LayerEntry("SNMP", 7, "Device management protocol (UDP/161); queries MIB objects like sysDescr", "snmp"),
+    LayerEntry("NTP", 7, "Time synchronization (UDP/123)", "ntp"),
+    LayerEntry("TLS", 7, "Cryptographic protocol for HTTP/HTTPS; handshake at L7, records span L6/L4", "tls"),
+    LayerEntry(
+        "netprobe modules", 7,
+        "portscan/banner/httpprobe/tlsprobe/snmp each speak one application protocol", "modules",
+    ),
     # --- Layer 6: Presentation ---
-    LayerEntry("TLS records (encryption)", 6, "Cipher suites encrypt/authenticate application data"),
-    LayerEntry("ASN.1 / BER (SNMP)", 6, "SNMP's wire encoding of OIDs/values is an ASN.1 presentation format"),
-    LayerEntry("X.509 certificates", 6, "DER-encoded public keys/signatures presented by TLS servers"),
+    LayerEntry("TLS records (encryption)", 6, "Cipher suites encrypt/authenticate application data", "tls_records"),
+    LayerEntry("ASN.1 / BER (SNMP)", 6, "SNMP's wire encoding of OIDs/values is an ASN.1 presentation format", "asn1"),
+    LayerEntry("X.509 certificates", 6, "DER-encoded public keys/signatures presented by TLS servers", "cert"),
     # --- Layer 5: Session ---
-    LayerEntry("TLS session resumption", 5, "Session IDs/tickets let clients resume without a full handshake"),
-    LayerEntry("NetBIOS session service", 5, "Windows name-based session layer (TCP/139)"),
+    LayerEntry(
+        "TLS session resumption", 5,
+        "Session IDs/tickets let clients resume without a full handshake", "tls_session",
+    ),
+    LayerEntry("NetBIOS session service", 5, "Windows name-based session layer (TCP/139)", "netbios"),
     # --- Layer 4: Transport ---
-    LayerEntry("TCP", 4, "Reliable ordered byte stream: sequence numbers, ACKs, window, retransmission"),
-    LayerEntry("UDP", 4, "Connectionless datagrams: DNS, SNMP, NTP, QUIC ride on it"),
-    LayerEntry("portscan module", 4, "Opens TCP connections (SYN/SYN-ACK/ACK/RST) to test port state"),
-    LayerEntry("services catalog", 4, "Port -> service mapping (services.py) describes L4 endpoints"),
+    LayerEntry("TCP", 4, "Reliable ordered byte stream: sequence numbers, ACKs, window, retransmission", "tcp"),
+    LayerEntry("UDP", 4, "Connectionless datagrams: DNS, SNMP, NTP, QUIC ride on it", "udp"),
+    LayerEntry("portscan module", 4, "Opens TCP connections (SYN/SYN-ACK/ACK/RST) to test port state", "portscan"),
+    LayerEntry("services catalog", 4, "Port -> service mapping (services.py) describes L4 endpoints", "services"),
     # --- Layer 3: Network ---
-    LayerEntry("IP (IPv4/IPv6)", 3, "Addressing and routing; packets hop between networks"),
-    LayerEntry("ICMP", 3, "Diagnostics: echo request/reply (ping), TTL exceeded, destination unreachable"),
-    LayerEntry("CIDR / subnets", 3, "Network prefixes like 192.168.0.0/24 define routable groups"),
-    LayerEntry("icmp module", 3, "Raw ICMP echo sockets measure reachability and RTT"),
-    LayerEntry("restriction policy", 3, "Private/public range filtering operates on L3 addresses"),
+    LayerEntry("IP (IPv4/IPv6)", 3, "Addressing and routing; packets hop between networks", "ip"),
+    LayerEntry("ICMP", 3, "Diagnostics: echo request/reply (ping), TTL exceeded, destination unreachable", "icmp"),
+    LayerEntry("CIDR / subnets", 3, "Network prefixes like 192.168.0.0/24 define routable groups", "cidr"),
+    LayerEntry("icmp module", 3, "Raw ICMP echo sockets measure reachability and RTT", "icmpmod"),
+    LayerEntry("restriction policy", 3, "Private/public range filtering operates on L3 addresses", "policy"),
     # --- Layer 2: Data Link ---
-    LayerEntry("Ethernet", 2, "Frame delivery on a local link; MAC addressing, MTU, VLAN tags"),
-    LayerEntry("ARP", 2, "Resolves IP addresses to MAC addresses on the local link"),
-    LayerEntry("arpscan module", 2, "Reads the OS ARP cache to map IP -> MAC (and OUI vendor)"),
-    LayerEntry("MAC addresses", 2, "Burned-in hardware addresses; OUI prefix identifies the vendor"),
+    LayerEntry("Ethernet", 2, "Frame delivery on a local link; MAC addressing, MTU, VLAN tags", "ethernet"),
+    LayerEntry("ARP", 2, "Resolves IP addresses to MAC addresses on the local link", "arp"),
+    LayerEntry("arpscan module", 2, "Reads the OS ARP cache to map IP -> MAC (and OUI vendor)", "arpscan"),
+    LayerEntry("MAC addresses", 2, "Burned-in hardware addresses; OUI prefix identifies the vendor", "mac"),
     # --- Layer 1: Physical ---
-    LayerEntry("Cables / radio / hubs", 1, "The physical medium: bits, signal levels, link lights"),
+    LayerEntry("Cables / radio / hubs", 1, "The physical medium: bits, signal levels, link lights", "phy"),
 ]
 
 
