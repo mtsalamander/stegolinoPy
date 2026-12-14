@@ -27,7 +27,7 @@ from tkinter import ttk
 
 from netprobe.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
 from netprobe.core.models import Finding
-from netprobe.i18n import tr
+from netprobe.i18n import add_language_observer, remove_language_observer, tr
 
 
 def _layer_name(number: int) -> str:
@@ -54,6 +54,13 @@ class OsIModelWindow(tk.Toplevel):
         self._build()
         self._select_layer(OSI_LAYERS[0])
         self._schedule_refresh()
+        self._observer = self._on_language_changed
+        add_language_observer(self._observer)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _on_close(self) -> None:
+        remove_language_observer(self._observer)
+        self.destroy()
 
     def _schedule_refresh(self) -> None:
         """Re-render the detail pane while findings arrive (guarded poll)."""
@@ -66,14 +73,30 @@ class OsIModelWindow(tk.Toplevel):
             self._render_detail(self._selected)
         self.after(500, self._schedule_refresh)
 
+    def _on_language_changed(self) -> None:
+        """Language switched: retitle, relabel layer buttons, re-render detail."""
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self.title(tr("osi_title"))
+        self._header_label.configure(text=tr("osi_header"))
+        self._detail_frame.configure(text=tr("osi_what_lives_here"))
+        self._tip_label.configure(text=tr("osi_tip"))
+        for number, btn in self._layer_buttons.items():
+            btn.configure(text=tr("osi_layer_line", number=number, name=_layer_name(number)))
+        self._render_detail(self._selected)
+
     def _build(self) -> None:
         header = ttk.Frame(self, padding=(12, 10, 12, 0))
         header.pack(fill="x")
-        ttk.Label(
+        self._header_label = ttk.Label(
             header,
             text=tr("osi_header"),
             wraplength=700,
-        ).pack(fill="x")
+        )
+        self._header_label.pack(fill="x")
 
         body = ttk.Frame(self, padding=(12, 8))
         body.pack(fill="both", expand=True)
@@ -85,7 +108,7 @@ class OsIModelWindow(tk.Toplevel):
         for layer in OSI_LAYERS:
             btn = ttk.Button(
                 layer_frame,
-                text=f"L{layer.number}  {_layer_name(layer.number)}",
+                text=tr("osi_layer_line", number=layer.number, name=_layer_name(layer.number)),
                 width=22,
                 command=lambda n=layer.number: self._select_layer_by_number(n),  # type: ignore[misc]
             )
@@ -93,21 +116,22 @@ class OsIModelWindow(tk.Toplevel):
             self._layer_buttons[layer.number] = btn
 
         # Right: entries for the selected layer
-        detail = ttk.LabelFrame(body, text=tr("osi_what_lives_here"), padding=(10, 6))
-        detail.pack(side="left", fill="both", expand=True)
-        self._detail = tk.Text(detail, wrap="word", state="disabled", height=20)
+        self._detail_frame = ttk.LabelFrame(body, text=tr("osi_what_lives_here"), padding=(10, 6))
+        self._detail_frame.pack(side="left", fill="both", expand=True)
+        self._detail = tk.Text(self._detail_frame, wrap="word", state="disabled", height=20)
         self._detail.pack(side="left", fill="both", expand=True)
-        scroll = ttk.Scrollbar(detail, orient="vertical", command=self._detail.yview)
+        scroll = ttk.Scrollbar(self._detail_frame, orient="vertical", command=self._detail.yview)
         self._detail.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
 
         footer = ttk.Frame(self, padding=(12, 0, 12, 10))
         footer.pack(fill="x")
-        ttk.Label(
+        self._tip_label = ttk.Label(
             footer,
             text=tr("osi_tip"),
             foreground="#666",
-        ).pack(fill="x")
+        )
+        self._tip_label.pack(fill="x")
 
     def _select_layer_by_number(self, number: int) -> None:
         for layer in OSI_LAYERS:

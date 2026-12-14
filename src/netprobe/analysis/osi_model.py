@@ -22,6 +22,26 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
+from netprobe.i18n import tr
+
+
+def _layer_name(number: int) -> str:
+    return tr(f"osi.layer.{number}.name")
+
+
+def _layer_role(number: int) -> str:
+    return tr(f"osi.layer.{number}.role")
+
+
+def _entry_name_by_key(entry: LayerEntry) -> str:
+    key = f"osi.map.{entry.key}.name"
+    return tr(key) if entry.key else entry.name
+
+
+def _entry_note(entry: LayerEntry) -> str:
+    key = f"osi.map.{entry.key}.note"
+    return tr(key) if entry.key else entry.note
+
 
 class _HasOsiLayer(Protocol):
     """The Finding-like shape summarize_layer_findings() consumes.
@@ -130,14 +150,21 @@ def layer_of(name: str) -> OsiLayer | None:
 
 def osi_table_text() -> str:
     """Render the full mapping as aligned text for the CLI (--osi-model)."""
-    lines = ["ISO/OSI model -> netprobe mapping", "=" * 60, ""]
+    lines = [tr("osi_table_title"), "=" * 60, ""]
     by_layer: dict[int, list[LayerEntry]] = {layer: [] for layer in range(1, 8)}
     for entry in LAYER_MAP:
         by_layer[entry.layer].append(entry)
     for layer in OSI_LAYERS:
-        lines.append(f"Layer {layer.number}: {layer.name} — {layer.role}")
+        lines.append(
+            tr(
+                "osi_help_layer",
+                number=layer.number,
+                name=_layer_name(layer.number),
+                role=_layer_role(layer.number),
+            )
+        )
         for entry in by_layer[layer.number]:
-            lines.append(f"    {entry.name}: {entry.note}")
+            lines.append(f"    {_entry_name_by_key(entry)}: {_entry_note(entry)}")
         lines.append("")
     return "\n".join(lines)
 

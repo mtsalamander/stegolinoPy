@@ -22,6 +22,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from netprobe.analysis.parser import Layer, hexdump, parse_bytes, parse_frames
+from netprobe.i18n import tr
 
 
 class HexdumpView(tk.Frame):
@@ -29,6 +30,7 @@ class HexdumpView(tk.Frame):
 
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
+        self._last_data = b""
         self._text = tk.Text(
             self, font=("Menlo", 11), height=8, wrap="none", state="disabled", bg="#f5f5f5"
         )
@@ -38,10 +40,15 @@ class HexdumpView(tk.Frame):
         scroll.pack(side="right", fill="y")
 
     def set_data(self, data: bytes) -> None:
+        self._last_data = data
         self._text.configure(state="normal")
         self._text.delete("1.0", "end")
-        self._text.insert("1.0", hexdump(data) if data else "(no data captured)")
+        self._text.insert("1.0", hexdump(data) if data else tr("no_data_captured"))
         self._text.configure(state="disabled")
+
+    def retranslate(self) -> None:
+        """Re-render with the active language (called on language switch)."""
+        self.set_data(self._last_data)
 
 
 class LayerTreeView(tk.Frame):
@@ -51,16 +58,20 @@ class LayerTreeView(tk.Frame):
     gui_analysis.DataExplorer reuses this widget directly.
     """
 
-    def __init__(self, master, heading: str = "Layer / Field", **kwargs):
+    def __init__(self, master, heading: str | None = None, **kwargs):
         super().__init__(master, **kwargs)
+        self._heading_key = "layer_field" if heading is None else heading
+        self._last_data = b""
+        self._last_frames: list[tuple[str, int]] | None = None
+        self._last_layers: list[Layer] | None = None
         self._tree = ttk.Treeview(
             self, columns=("name", "value", "offset", "length"), show="tree headings"
         )
-        self._tree.heading("#0", text=heading)
-        self._tree.heading("name", text="Name")
-        self._tree.heading("value", text="Value")
-        self._tree.heading("offset", text="Offset")
-        self._tree.heading("length", text="Length")
+        self._tree.heading("#0", text=tr(self._heading_key))
+        self._tree.heading("name", text=tr("name"))
+        self._tree.heading("value", text=tr("value"))
+        self._tree.heading("offset", text=tr("offset"))
+        self._tree.heading("length", text=tr("length"))
         self._tree.column("#0", width=200)
         self._tree.column("name", width=140)
         self._tree.column("value", width=300)
@@ -73,22 +84,36 @@ class LayerTreeView(tk.Frame):
         scroll.pack(side="right", fill="y")
 
     def set_data(self, data: bytes, frames: list[tuple[str, int]] | None = None) -> None:
-        self._tree.delete(*self._tree.get_children())
-
-        if frames:
-            root = parse_frames(frames)
-            self._insert_layer("", root)
-
-        if not data:
-            return
-
-        root = parse_bytes(data)
-        self._insert_layer("", root)
+        self._last_data = data
+        self._last_frames = frames
+        self._last_layers = None
+        self._render_tree()
 
     def insert_layers(self, layers: list[Layer]) -> None:
         """Append already-parsed layers (used by the packet-framing view)."""
-        for layer in layers:
-            self._insert_layer("", layer)
+        self._last_layers = list(layers)
+        self._render_tree()
+
+    def _render_tree(self) -> None:
+        self._tree.delete(*self._tree.get_children())
+        if self._last_frames:
+            root = parse_frames(self._last_frames)
+            self._insert_layer("", root)
+        if self._last_layers:
+            for layer in self._last_layers:
+                self._insert_layer("", layer)
+        if self._last_data:
+            root = parse_bytes(self._last_data)
+            self._insert_layer("", root)
+
+    def retranslate(self) -> None:
+        """Re-render with the active language (called on language switch)."""
+        self._tree.heading("#0", text=tr(self._heading_key))
+        self._tree.heading("name", text=tr("name"))
+        self._tree.heading("value", text=tr("value"))
+        self._tree.heading("offset", text=tr("offset"))
+        self._tree.heading("length", text=tr("length"))
+        self._render_tree()
 
     def _insert_layer(self, parent: str, layer: Layer) -> str:
         item = self._tree.insert(

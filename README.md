@@ -87,7 +87,7 @@ Features:
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
 - **Dancing stegosaurus** — while a scan runs, an animated ASCII stegosaurus dances next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes
-- **Language dropdown** — switch between English and German at runtime; all freshly built widgets retranslate
+- **Language dropdown** — switch between English and German at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
 - **Self-Test** — runs all selected modules against a local server
 - **Run Tests** — executes `pytest tests/` in-process and shows output
@@ -149,7 +149,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `ne
 
 Language selection order: CLI `--lang` → `NETPROBE_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
-Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `LANGUAGE_NAMES` — tables self-register via `netprobe/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
+Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `LANGUAGE_NAMES` — tables self-register via `netprobe/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch). `tests/test_i18n.py` enforces that the EN and DE tables stay key-symmetric.
 
 ## Built-in Modules
 

@@ -18,14 +18,10 @@ Extending:
     Add a new language by calling register_language("fr", {...}) from a
     translations module and appending the code to SUPPORTED_LANGUAGES.
 """
-# ------------------------------------------------------------------------------
-# Author         : mtsalamander
-# Project        : netprobe
-# Repository     : https://github.com/mtsalamander/stegolinoPy
-# ------------------------------------------------------------------------------
 
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Callable
 
@@ -73,6 +69,12 @@ def set_language(lang: str) -> None:
 def add_language_observer(callback: Callable[[], None]) -> None:
     """Register a zero-arg callback run whenever the language changes."""
     _observers.append(callback)
+
+
+def remove_language_observer(callback: Callable[[], None]) -> None:
+    """Unregister a callback added by add_language_observer()."""
+    with contextlib.suppress(ValueError):
+        _observers.remove(callback)
 
 
 def get_language() -> str:

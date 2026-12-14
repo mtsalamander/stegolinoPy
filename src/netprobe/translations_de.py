@@ -201,7 +201,7 @@ TABLE: dict[str, str] = {
     # --- OSI layers (name + role) ---
     "osi.layer.7.name": "Anwendung",
     "osi.layer.7.role": (
-        "Netzwerk-Anwendungen und -Protokolle (HTTP, DNS, SSH, SNMP, TLS-Handshininhalt)"
+        "Netzwerk-Anwendungen und -Protokolle (HTTP, DNS, SSH, SNMP, TLS-Handshake-Inhalt)"
     ),
     "osi.layer.6.name": "Darstellung",
     "osi.layer.6.role": (
@@ -223,7 +223,7 @@ TABLE: dict[str, str] = {
     "osi.map.http.name": "HTTP / HTTPS",
     "osi.map.http.note": "Web-Protokolle: Anfragen/Antworten über TCP (443/80)",
     "osi.map.dns.name": "DNS",
-    "osi.map.dns.note": "Namensauflösungsanfragen/-antworten; usual UDP/TCP Port 53",
+    "osi.map.dns.note": "Namensauflösungsanfragen/-antworten; üblicherweise UDP/TCP Port 53",
     "osi.map.ssh.name": "SSH",
     "osi.map.ssh.note": "Remote-Terminal-Protokoll; sein KEXINIT verhandelt Algorithmen auf L7",
     "osi.map.snmp.name": "SNMP",
@@ -468,6 +468,60 @@ TABLE: dict[str, str] = {
     "ports_label": "Ports:",
     "port_presets": "Port-Presets:",
     "language_label": "Sprache:",
+    # --- data explorer stats pane ---
+    "stats.module": "Modul:",
+    "stats.target": "Ziel:",
+    "stats.severity": "Schweregrad:",
+    "stats.summary": "Zusammenfassung:",
+    "stats.capture": "Aufzeichnung:",
+    "stats.frames": "Rahmen:",
+    "stats.bytes": "{size} Bytes",
+    "stats.bytes_none": "(keine)",
+    "stats.frame_records": "{count} Segment-Datensatz/Datensätze",
+    "stats.c2s": "Client -> Server: {size} B",
+    "stats.s2c": "Server -> Client: {size} B",
+    "stats.data_fields": "Datenfelder:",
+    "finding_combo_none": "(keine Findings)",
+    # --- findings-row help block ---
+    "finding_row_header": "[{severity}] {module} -> {target}",
+    "osi_model_prefix": "OSI-Modell:",
+    "app_name": "Anwendung",
+    "app_title": "netprobe",
+    # --- flow animator step labels ---
+    "flow.label.dns_query": "A-Abfrage",
+    "flow.label.dns_answer": "Antwort",
+    "flow.label.arp_who_has": "Wer hat {ip}?",
+    "flow.label.arp_is_at": "Ist bei {mac}",
+    "flow.label.snmp_get": "GET (v2c)",
+    "flow.label.snmp_getresponse": "GETRESPONSE",
+    "flow.label.icmp_echo_request": "Echo-Anfrage",
+    "flow.label.icmp_echo_reply": "Echo-Antwort",
+    "flow.label.http_head": "HEAD /",
+    "flow.label.http_200": "200 OK",
+    "flow.label.tls_clienthello": "ClientHello",
+    "flow.label.tls_serverhello": "ServerHello",
+    "flow.label.tls_certificate": "Zertifikat",
+    "flow.label.tls_serverkeyexchange": "ServerKeyExchange",
+    "flow.label.tls_clientkeyexchange": "ClientKeyExchange",
+    "flow.label.tls_finished": "Fertig",
+    "flow.label.app_data": "Anwendungsdaten",
+    "flow.label.tcp_syn": "SYN",
+    "flow.label.tcp_synack": "SYN-ACK",
+    "flow.label.tcp_ack": "ACK",
+    "flow.label.tcp_fin": "FIN",
+    "flow.label.tcp_fin_rst": "FIN/RST",
+    "flow.label.banner": "Banner",
+    # --- flow directions (display labels; internals keep the raw form) ---
+    "flow.dir.client_to_server": "client -> server",
+    "flow.dir.server_to_client": "server -> client",
+    "flow.dir.client_to_broadcast": "client -> broadcast",
+    "flow.dir.host_to_client": "host -> client",
+    # --- OSI window / help pane ---
+    "osi_model_col": "OSI-Schicht",
+    "osi_help_model": "OSI-Modell: {layers}",
+    "osi_layer_line": "L{number} {name}",
+    "preset_help_line": "{name}: {text}",
+    "more_targets": "... ({count} gesamt)",
 }
 
 register_language("de", TABLE)

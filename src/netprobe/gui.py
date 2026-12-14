@@ -52,6 +52,7 @@ from netprobe.i18n import (
     available_languages,
     detect_language,
     language_name,
+    remove_language_observer,
     set_language,
     tr,
 )
@@ -245,6 +246,9 @@ class App(tk.Tk):
         ttk.Button(buttons, text=tr("analyze"), command=self._analyze_selected).pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text=tr("clear"), command=self._clear).pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text=tr("export_json"), command=self._export).pack(side="left", padx=(8, 0))
+        self._static_text_map: list[tuple[ttk.Button, str]] = [
+            (self.start_btn, "start_scan"),
+        ]
 
         results = ttk.Frame(self, padding=(10, 0))
         results.pack(fill="both", expand=True)
@@ -329,7 +333,10 @@ class App(tk.Tk):
 
     def _show_preset_help(self) -> None:
         """'?' button: explain all four port presets at once."""
-        lines = [f"{name}: {_preset_help(name)}" for name in ("top", "wellknown", "all", "custom")]
+        lines = [
+            tr("preset_help_line", name=name, text=_preset_help(name))
+            for name in ("top", "wellknown", "all", "custom")
+        ]
         self._show_help("\n".join(lines))
 
     def _on_row_select(self, _event) -> None:
@@ -353,11 +360,12 @@ class App(tk.Tk):
             else tr("unmapped_module")
         )
         self._show_help(
-            f"[{finding.severity}] {finding.module} -> {finding.target}\n"
-            f"{tr('module')} {module_help}\n"
-            f"{tr('port')} {finding.target.port}: {port_help}\n"
-            f"OSI model: {osi_help}\n"
-            f"{tr('summary')} {finding.summary}"
+            tr("finding_row_header", severity=finding.severity, module=finding.module, target=finding.target)
+            + "\n"
+            + f"{tr('module')} {module_help}\n"
+            + f"{tr('port')} {finding.target.port}: {port_help}\n"
+            + f"{tr('osi_model_prefix')} {osi_help}\n"
+            + f"{tr('summary')} {finding.summary}"
         )
 
     def _poll_queue(self) -> None:
@@ -394,7 +402,7 @@ class App(tk.Tk):
         if self._osi_filter is not None and layer is not None and layer.number != self._osi_filter:
             return
         iid = str(len(self._findings) - 1)
-        capture_info = f"{len(finding.capture)} B" if finding.capture else "-"
+        capture_info = tr("capture_bytes", size=len(finding.capture)) if finding.capture else "-"
         frames_info = str(len(finding.frames)) if finding.frames else "-"
         self.tree.insert(
             "",
@@ -477,7 +485,7 @@ class App(tk.Tk):
         self.progress.stop()
         self.activity.stop()
         self._set_status(tr("error_prefix", message=message))
-        messagebox.showerror("netprobe", message)
+        messagebox.showerror(tr("app_title"), message)
 
     def _set_status(self, text: str) -> None:
         self.status_var.set(text)
@@ -544,7 +552,7 @@ class App(tk.Tk):
 
         shown = ", ".join(public_hosts[:6])
         if len(public_hosts) > 6:
-            shown += f", ... ({len(public_hosts)} total)"
+            shown += tr("more_targets", count=len(public_hosts))
         return messagebox.askyesno(
             tr("confirm_scan"),
             tr("confirm_public_scan", shown=shown),
@@ -554,32 +562,32 @@ class App(tk.Tk):
 
     def _start_scan(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
+            messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
 
         hosts = [h.strip() for h in self.host_var.get().replace(";", ",").split(",") if h.strip()]
         ports = [p.strip() for p in self.port_var.get().replace(";", ",").split(",") if p.strip()]
         if not hosts:
-            messagebox.showwarning("netprobe", tr("enter_target"))
+            messagebox.showwarning(tr("app_title"), tr("enter_target"))
             return
 
         policy = self._current_policy()
         try:
             targets = parse_targets(hosts, ports or None, policy=policy)
         except ScanPolicyError as exc:
-            messagebox.showerror("netprobe", tr("restricted_target"))
+            messagebox.showerror(tr("app_title"), tr("restricted_target"))
             self._show_help(tr("blocked_by_policy", policy=policy.describe(), reason=exc) + "\n" + tr("blocked_hint"))
             return
         except ValueError as exc:
-            messagebox.showerror("netprobe", str(exc))
+            messagebox.showerror(tr("app_title"), str(exc))
             return
         if not targets:
-            messagebox.showwarning("netprobe", tr("no_targets_parsed"))
+            messagebox.showwarning(tr("app_title"), tr("no_targets_parsed"))
             return
 
         modules = self._selected_modules()
         if not modules:
-            messagebox.showwarning("netprobe", tr("select_module"))
+            messagebox.showwarning(tr("app_title"), tr("select_module"))
             return
 
         if not self._confirm_public_scan(targets):
@@ -604,7 +612,7 @@ class App(tk.Tk):
         """Open the animated protocol dataflow window for the currently selected module."""
         modules = self._selected_modules()
         if not modules:
-            messagebox.showwarning("netprobe", tr("select_module"))
+            messagebox.showwarning(tr("app_title"), tr("select_module"))
             return
         names = [m.name for m in modules]
         host = self.host_var.get().strip() or "127.0.0.1"
@@ -647,7 +655,7 @@ class App(tk.Tk):
 
     def _start_self_test(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
+            messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
         self._scanning = True
         self.start_btn.state(["disabled"])
@@ -658,7 +666,7 @@ class App(tk.Tk):
 
     def _start_test_runner(self) -> None:
         if self._scanning:
-            messagebox.showinfo("netprobe", tr("a_scan_is_running"))
+            messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
         self._scanning = True
         self.start_btn.state(["disabled"])
@@ -728,7 +736,7 @@ class App(tk.Tk):
         """Analyze the currently selected finding in the results table."""
         selection = self.tree.selection()
         if not selection:
-            messagebox.showinfo("netprobe", tr("select_finding_first"))
+            messagebox.showinfo(tr("app_title"), tr("select_finding_first"))
             return
         self._on_row_double_click(None)
 
@@ -774,7 +782,7 @@ class App(tk.Tk):
 
     def _export(self) -> None:
         if not self._findings:
-            messagebox.showinfo("netprobe", tr("nothing_to_export"))
+            messagebox.showinfo(tr("app_title"), tr("nothing_to_export"))
             return
         path = filedialog.asksaveasfilename(
             title=tr("export_findings"),
@@ -795,6 +803,7 @@ class App(tk.Tk):
     def _on_close(self) -> None:
         if self._ctx:
             self._ctx.cancel()
+        remove_language_observer(self._on_language_changed)
         self.destroy()
 
     def _on_language_selected(self, _event) -> None:
@@ -808,8 +817,39 @@ class App(tk.Tk):
             set_language(index)
 
     def _on_language_changed(self) -> None:
-        """Observer fired by set_language(): refresh the window title."""
+        """Observer fired by set_language(): re-render every translated widget."""
         self.title(tr("window_title"))
+        self.start_btn.configure(text=tr("start_scan"))
+        self._retranslate_static_text()
+        self._retranslate_osi_buttons()
+        self._retranslate_tree_columns()
+        self._retranslate_capture_info()
+        if self._osi_filter is not None:
+            self._toggle_osi_filter(self._osi_filter)
+
+    def _retranslate_static_text(self) -> None:
+        """Re-apply translated button/label text that is not variable-driven."""
+        for widget, key in self._static_text_map:
+            widget.configure(text=tr(key))
+
+    def _retranslate_osi_buttons(self) -> None:
+        for number, btn in self._osi_buttons.items():
+            btn.configure(text=self._osi_button_text(number, self._osi_counts.get(number, 0)))
+
+    def _retranslate_tree_columns(self) -> None:
+        for col in COLUMNS:
+            self.tree.heading(col, text=tr(_column_key(col)))
+
+    def _retranslate_capture_info(self) -> None:
+        for index, finding in enumerate(self._findings):
+            capture_info = tr("capture_bytes", size=len(finding.capture)) if finding.capture else "-"
+            frames_info = str(len(finding.frames)) if finding.frames else "-"
+            values = list(self.tree.item(str(index), "values"))
+            if len(values) >= len(COLUMNS):
+                values[COLUMNS.index("capture")] = capture_info
+                values[COLUMNS.index("frames")] = frames_info
+                values[COLUMNS.index("summary")] = finding.summary
+                self.tree.item(str(index), values=values)
 
 
 def main() -> int:

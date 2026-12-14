@@ -36,7 +36,7 @@ from netprobe.analysis.packets import parse_packets
 from netprobe.analysis.views import HexdumpView, LayerTreeView
 from netprobe.core.models import Finding, Target
 from netprobe.gui_common import TransportControls, append_log, set_text
-from netprobe.i18n import tr
+from netprobe.i18n import add_language_observer, remove_language_observer, tr
 
 STAGES = [
     ("targets", "pipeline.stage.targets", "#1565c0"),
@@ -103,6 +103,8 @@ class PipelineAnimator(tk.Toplevel):
         self._build()
         self._reset_pipeline()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._observer = self._on_language_changed
+        add_language_observer(self._observer)
 
     # ------------------------------------------------------------------ UI --
     def _build(self) -> None:
@@ -225,7 +227,18 @@ class PipelineAnimator(tk.Toplevel):
 
     def _on_close(self) -> None:
         self._playing = False
+        remove_language_observer(self._observer)
         self.destroy()
+
+    def _on_language_changed(self) -> None:
+        """Language switched: redraw the stage boxes and explorer."""
+        self._playing = False
+        self._transport.set_playing(False)
+        self._stage_i = 0
+        self._canvas.delete("all")
+        self._draw_stages(active=-1)
+        self._transport.set_status(tr("pipeline.targets_queued", count=len(self._targets)))
+        self._explorer.set_finding(self._findings[0] if self._findings else None)
 
 
 class DataExplorer(tk.Frame):
@@ -241,13 +254,13 @@ class DataExplorer(tk.Frame):
         top = ttk.Frame(self)
         top.pack(fill="x", pady=(0, 4))
 
-        ttk.Label(top, text="Finding:").pack(side="left")
+        ttk.Label(top, text=tr("finding")).pack(side="left")
         self._finding_var = tk.StringVar()
         self._finding_combo = ttk.Combobox(
             top, textvariable=self._finding_var, state="readonly", width=60
         )
         labels = [self._finding_label(f) for f in self._findings]
-        self._finding_combo["values"] = labels or ["(no findings)"]
+        self._finding_combo["values"] = labels or [tr("finding_combo_none")]
         if labels:
             self._finding_combo.current(0)
         self._finding_combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
@@ -269,10 +282,10 @@ class DataExplorer(tk.Frame):
         self._hexdump_view = HexdumpView(paned)
         paned.add(self._hexdump_view, weight=1)
 
-        self._tree_view = LayerTreeView(paned, heading="Layer / Field")
+        self._tree_view = LayerTreeView(paned, heading="layer_field")
         paned.add(self._tree_view, weight=1)
 
-        self._packet_view = LayerTreeView(paned, heading="Packet / Field")
+        self._packet_view = LayerTreeView(paned, heading="packet_field")
         paned.add(self._packet_view, weight=1)
 
         json_frame = ttk.Frame(paned)
@@ -306,9 +319,9 @@ class DataExplorer(tk.Frame):
         """Render everything retrievable for one finding."""
         self._finding = finding
         if finding is None:
-            set_text(self._stats, "(no findings yet — run a scan first)")
+            set_text(self._stats, tr("no_findings_yet"))
             self._hexdump_view.set_data(b"")
-            set_text(self._json, "(no finding)")
+            set_text(self._json, tr("no_finding"))
             self._tree_view.set_data(b"")
             self._packet_view.set_data(b"")
             return
@@ -323,20 +336,21 @@ class DataExplorer(tk.Frame):
     def _render_stats(self, finding: Finding) -> None:
         data = finding.capture or b""
         lines = [
-            f"module:    {finding.module}",
-            f"target:    {finding.target}",
-            f"severity:  {finding.severity}",
-            f"summary:   {finding.summary}",
-            f"capture:   {len(data)} bytes" + (" (none)" if not data else ""),
-            f"frames:    {len(finding.frames)} segment record(s)",
+            f"{tr('stats.module')} {finding.module}",
+            f"{tr('stats.target')} {finding.target}",
+            f"{tr('stats.severity')} {finding.severity}",
+            f"{tr('stats.summary')} {finding.summary}",
+            f"{tr('stats.capture')} {tr('stats.bytes', size=len(data))}"
+            + (" " + tr("stats.bytes_none") if not data else ""),
+            f"{tr('stats.frames')} {tr('stats.frame_records', count=len(finding.frames))}",
         ]
         if data:
             c2s = sum(size for d, size in finding.frames if d == "c2s")
             s2c = sum(size for d, size in finding.frames if d == "s2c")
-            lines.append(f"c2s:       {c2s} B")
-            lines.append(f"s2c:       {s2c} B")
+            lines.append(tr("stats.c2s", size=c2s))
+            lines.append(tr("stats.s2c", size=s2c))
         if finding.data:
-            lines.append("data fields:")
+            lines.append(tr("stats.data_fields"))
             for key, value in finding.data.items():
                 lines.append(f"  {key}: {value}")
         set_text(self._stats, "\n".join(lines))

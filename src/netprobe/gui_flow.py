@@ -25,7 +25,24 @@ from tkinter import ttk
 from typing import NamedTuple
 
 from netprobe.gui_common import TransportControls, append_log
-from netprobe.i18n import tr
+from netprobe.i18n import add_language_observer, remove_language_observer, tr
+
+# Raw direction strings used for animation logic -> display translation key.
+_DIRECTION_KEYS = {
+    "client->server": "flow.dir.client_to_server",
+    "server->client": "flow.dir.server_to_client",
+    "client->broadcast": "flow.dir.client_to_broadcast",
+    "host->client": "flow.dir.host_to_client",
+}
+
+
+def _dir_key(direction: str) -> str:
+    return _DIRECTION_KEYS.get(direction, "")
+
+
+def _dir_label(direction: str) -> str:
+    key = _dir_key(direction)
+    return tr(key) if key else direction
 
 LAYERS = {
     "DNS": "#1565c0",
@@ -66,9 +83,9 @@ def _is_ip(host: str) -> bool:
 
 def _tcp_handshake() -> list[Step]:
     return [
-        Step("TCP", "client->server", "SYN", "TCP segment: SYN flag, seq=0"),
-        Step("TCP", "server->client", "SYN-ACK", "TCP segment: SYN+ACK, seq=0, ack=1"),
-        Step("TCP", "client->server", "ACK", "TCP segment: ACK, seq=1, ack=1; connection established"),
+        Step("TCP", "client->server", tr("flow.label.tcp_syn"), tr("flow.tcp_syn")),
+        Step("TCP", "server->client", tr("flow.label.tcp_synack"), tr("flow.tcp_synack")),
+        Step("TCP", "client->server", tr("flow.label.tcp_ack"), tr("flow.tcp_ack")),
     ]
 
 
@@ -76,47 +93,47 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
     """Build the protocol steps for a module, derived from real protocol structure."""
     if module_name == "icmp":
         return [
-            Step("ICMP", "client->server", "Echo Request", "ICMP type 8, code 0; checksum, identifier, sequence"),
-            Step("ICMP", "server->client", "Echo Reply", "ICMP type 0, code 0; checksum, identifier, sequence"),
+            Step("ICMP", "client->server", tr("flow.label.icmp_echo_request"), tr("flow.icmp_req")),
+            Step("ICMP", "server->client", tr("flow.label.icmp_echo_reply"), tr("flow.icmp_reply")),
         ]
     if module_name == "snmp":
         return [
-            Step("UDP", "client->server", "GET (v2c)", "SNMP GET request: community 'public', OID sysDescr (UDP/161)"),
-            Step("UDP", "server->client", "GETRESPONSE", "SNMP response: varbind OID -> value (sysDescr, sysName, sysObjectID)"),
+            Step("UDP", "client->server", tr("flow.label.snmp_get"), tr("flow.snmp_get")),
+            Step("UDP", "server->client", tr("flow.label.snmp_getresponse"), tr("flow.snmp_resp")),
         ]
     if module_name == "arpscan":
         return [
-            Step("ARP", "client->broadcast", "Who has <ip>?", "ARP request on the local link: broadcast frame asking for an IP's owner"),
-            Step("ARP", "host->client", "Is at <mac>", "ARP reply: the host answers with its MAC address (OUI reveals the vendor)"),
+            Step("ARP", "client->broadcast", tr("flow.label.arp_who_has", ip="<ip>"), tr("flow.arp_req")),
+            Step("ARP", "host->client", tr("flow.label.arp_is_at", mac="<mac>"), tr("flow.arp_reply")),
         ]
 
     steps: list[Step] = []
     if not _is_ip(host):
-        steps.append(Step("DNS", "client->server", "Query A", f"DNS query: A record for {host}"))
-        steps.append(Step("DNS", "server->client", "Answer", f"DNS response: {host} resolves to an IP address"))
+        steps.append(Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dns_query", host=host)))
+        steps.append(Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_answer", host=host)))
     steps.extend(_tcp_handshake())
 
     if module_name == "portscan":
-        steps.append(Step("TCP", "client->server", "FIN/RST", "connection closed; port state determined"))
+        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin_rst"), tr("flow.tcp_fin")))
     elif module_name == "banner":
-        steps.append(Step("APP", "server->client", "Banner", "service banner bytes read from the open port"))
-        steps.append(Step("TCP", "client->server", "FIN", "connection closed"))
+        steps.append(Step("APP", "server->client", tr("flow.label.banner"), tr("flow.banner_read")))
+        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")))
     elif module_name == "httpprobe":
-        steps.append(Step("HTTP", "client->server", "HEAD /", "HTTP/1.1 request: HEAD / with Host header"))
-        steps.append(Step("HTTP", "server->client", "200 OK", "HTTP response: status line and headers"))
-        steps.append(Step("TCP", "client->server", "FIN", "connection closed"))
+        steps.append(Step("HTTP", "client->server", tr("flow.label.http_head"), tr("flow.http_head")))
+        steps.append(Step("HTTP", "server->client", tr("flow.label.http_200"), tr("flow.http_200")))
+        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")))
     elif module_name == "tlsprobe":
         steps.extend(
             [
-                Step("TLS", "client->server", "ClientHello", "TLS: client version, cipher suites, SNI"),
-                Step("TLS", "server->client", "ServerHello", "TLS: selected version and cipher suite"),
-                Step("TLS", "server->client", "Certificate", "TLS: server certificate chain"),
-                Step("TLS", "server->client", "ServerKeyExchange", "TLS: key share parameters"),
-                Step("TLS", "client->server", "ClientKeyExchange", "TLS: client key share"),
-                Step("TLS", "client->server", "Finished", "TLS: client finished; handshake encrypted"),
-                Step("TLS", "server->client", "Finished", "TLS: server finished; secure channel established"),
-                Step("APP", "client->server", "App Data", "encrypted application data (e.g. HTTP request)"),
-                Step("TCP", "client->server", "FIN", "connection closed"),
+                Step("TLS", "client->server", tr("flow.label.tls_clienthello"), tr("flow.tls_clienthello")),
+                Step("TLS", "server->client", tr("flow.label.tls_serverhello"), tr("flow.tls_serverhello")),
+                Step("TLS", "server->client", tr("flow.label.tls_certificate"), tr("flow.tls_cert")),
+                Step("TLS", "server->client", tr("flow.label.tls_serverkeyexchange"), tr("flow.tls_keyex_server")),
+                Step("TLS", "client->server", tr("flow.label.tls_clientkeyexchange"), tr("flow.tls_keyex_client")),
+                Step("TLS", "client->server", tr("flow.label.tls_finished"), tr("flow.tls_finished_client")),
+                Step("TLS", "server->client", tr("flow.label.tls_finished"), tr("flow.tls_finished_server")),
+                Step("APP", "client->server", tr("flow.label.app_data"), tr("flow.app_data")),
+                Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
             ]
         )
     return steps
@@ -144,6 +161,8 @@ class FlowAnimator(tk.Toplevel):
         )
         self._reset()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._observer = self._on_language_changed
+        add_language_observer(self._observer)
 
     def _build(self) -> None:
         controls = ttk.Frame(self, padding=(10, 8))
@@ -251,7 +270,7 @@ class FlowAnimator(tk.Toplevel):
         if self._playing:
             self._playing = False
             self._transport.set_playing(False)
-            self._transport.set_status("Paused")
+            self._transport.set_status(tr("paused"))
             return
         if self._index >= len(self._steps):
             self._reset()
@@ -265,12 +284,21 @@ class FlowAnimator(tk.Toplevel):
         if self._index >= len(self._steps):
             self._playing = False
             self._transport.set_playing(False)
-            self._transport.set_status("Flow complete")
+            self._transport.set_status(tr("flow_complete"))
             return
         step = self._steps[self._index]
         self._index += 1
-        self._transport.set_status(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
+        self._transport.set_status(self._step_status(step))
         self._run_step(step)
+
+    def _step_status(self, step: Step) -> str:
+        return tr(
+            "step_n_of_total",
+            index=self._index,
+            total=len(self._steps),
+            lane=step.lane,
+            label=step.label,
+        )
 
     def _step_once(self) -> None:
         if self._playing:
@@ -280,7 +308,7 @@ class FlowAnimator(tk.Toplevel):
             return
         step = self._steps[self._index]
         self._index += 1
-        self._transport.set_status(f"Step {self._index}/{len(self._steps)}: {step.lane} {step.label}")
+        self._transport.set_status(self._step_status(step))
         self._run_step(step)
 
     def _run_step(self, step: Step) -> None:
@@ -318,7 +346,10 @@ class FlowAnimator(tk.Toplevel):
             self.after(max(80, int(350 / self._transport.speed)), self._play_next)
 
     def _log_step(self, step: Step) -> None:
-        append_log(self._log, f"[{step.lane}] {step.label}  ({step.direction})\n    {step.detail}")
+        append_log(
+            self._log,
+            f"[{step.lane}] {step.label}  ({_dir_label(step.direction)})\n    {step.detail}",
+        )
 
     def _on_canvas_click(self, event) -> None:
         """Explain what the clicked lane/step means on click."""
@@ -334,10 +365,27 @@ class FlowAnimator(tk.Toplevel):
         if step is not None:
             self._log_step(step)
         else:
-            append_log(self._log, f"[{lane}] lane (no step queued)")
+            append_log(self._log, tr("flow.lane_no_step", lane=lane))
+
+    def _on_language_changed(self) -> None:
+        """Language switched: rebuild the steps and redraw in the new language."""
+        self._playing = False
+        self._transport.set_playing(False)
+        host = self._host_var.get().strip() or "127.0.0.1"
+        port_text = self._port_var.get().strip()
+        port = int(port_text) if port_text.isdigit() else None
+        module = self._module_var.get()
+        self._index = 0
+        self._steps = build_steps(module, host, port)
+        self._log.configure(state="normal")
+        self._log.delete("1.0", "end")
+        self._log.configure(state="disabled")
+        self._transport.set_status(tr("steps_queued_module", count=len(self._steps), module=module))
+        self._redraw(host, port, module)
 
     def _on_close(self) -> None:
         self._playing = False
+        remove_language_observer(self._observer)
         self.destroy()
 
 
