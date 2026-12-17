@@ -1,0 +1,465 @@
+"""Tests for the NVD analysis layer (analysis/nvd.py) and the cve scan module.
+
+What it is for:
+    Verifies service->CPE product mapping, banner version extraction,
+    severity mapping, NVD API JSON parsing, and the end-to-end cve module
+    against a real local banner server (same style as the other module tests).
+
+Flow:
+    Pure-python unit tests for the helpers, then real loopback fixtures from
+    conftest.py (banner_server) to drive CveScanModule.run() with a stubbed
+    NvdClient (network-free).
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : netprobe
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import pytest
+
+from netprobe.analysis.nvd import (
+    CveHit,
+    CveLookupError,
+    NvdClient,
+    cpe_match_string,
+    product_from_service,
+    product_from_text,
+    severity_to_finding_severity,
+    version_from_banner,
+)
+from netprobe.core.models import Finding, ScanContext, Target
+from netprobe.engine.runner import ScanRunner
+from netprobe.modules import default_registry
+from netprobe.modules.cve import CveScanModule, _format_score, _shorten
+
+# ---------------------------------------------------------------------------
+# Service name -> CPE product mapping
+# ---------------------------------------------------------------------------
+
+
+def test_product_from_service_exact_match() -> None:
+    assert product_from_service("nginx") == ("nginx", "nginx")
+    assert product_from_service("httpd") == ("apache", "http_server")
+    assert product_from_service("SSH") == ("openbsd", "openssh")
+
+
+def test_product_from_service_substring_match() -> None:
+    # Unknown names resolve via the longest catalog hint that is a substring.
+    assert product_from_service("nginx-custom") == ("nginx", "nginx")
+    assert product_from_service("my-openssh-server") == ("openbsd", "openssh")
+
+
+def test_product_from_service_unknown_returns_none() -> None:
+    assert product_from_service("") is None
+    assert product_from_service("totally-unknown-service") is None
+
+
+# ---------------------------------------------------------------------------
+# Banner version extraction
+# ---------------------------------------------------------------------------
+
+
+def test_version_from_banner_dotted() -> None:
+    assert version_from_banner("SSH-2.0-OpenSSH_8.9p1 Debian-3") == "8.9"
+    assert version_from_banner("nginx/1.18.0 (Ubuntu)") == "1.18.0"
+    assert version_from_banner("220 (vsFTPd 3.0.3)") == "3.0.3"
+
+
+def test_version_from_banner_number_fallback() -> None:
+    assert version_from_banner("smtpd 3") == "3"
+
+
+def test_version_from_banner_empty_or_numeric_free() -> None:
+    assert version_from_banner("") is None
+    assert version_from_banner("no numbers here") is None
+
+
+def test_product_from_text() -> None:
+    assert product_from_text("SSH-2.0-OpenSSH_8.9p1 Debian-3") == ("openbsd", "openssh")
+    assert product_from_text("nginx/1.18.0") == ("nginx", "nginx")
+    assert product_from_text("") is None
+
+
+def test_cpe_match_string() -> None:
+    assert cpe_match_string("openbsd", "openssh", "8.9") == "cpe:2.3:a:openbsd:openssh:8.9:*:*:*:*:*:*:*"
+    assert cpe_match_string("openbsd", "openssh", None) == "cpe:2.3:a:openbsd:openssh:*:*:*:*:*:*:*:*"
+
+
+# ---------------------------------------------------------------------------
+# Severity mapping
+# ---------------------------------------------------------------------------
+
+
+def test_severity_to_finding_severity_labels() -> None:
+    assert severity_to_finding_severity("CRITICAL", 9.8) == "high"
+    assert severity_to_finding_severity("HIGH", 7.5) == "high"
+    assert severity_to_finding_severity("MEDIUM", 5.0) == "medium"
+    assert severity_to_finding_severity("LOW", 2.0) == "low"
+
+
+def test_severity_to_finding_severity_score_fallback() -> None:
+    assert severity_to_finding_severity("", 9.0) == "high"
+    assert severity_to_finding_severity("", 4.0) == "medium"
+    assert severity_to_finding_severity("", 0.1) == "low"
+    assert severity_to_finding_severity("", None) == "info"
+
+
+# ---------------------------------------------------------------------------
+# NVD API response parsing
+# ---------------------------------------------------------------------------
+
+
+def _nvd_payload() -> str:
+    return """
+    {
+      "resultsPerPage": 1,
+      "vulnerabilities": [
+        {
+          "cve": {
+            "id": "CVE-2021-44228",
+            "published": "2021-12-10",
+            "lastModified": "2023-11-07",
+            "vulnStatus": "Analyzed",
+            "sourceIdentifier": "nvd@nist.gov",
+            "descriptions": [
+              {"lang": "en", "value": "Log4Shell vulnerability"},
+              {"lang": "de", "value": "deutsche Beschreibung"}
+            ],
+            "metrics": {
+              "cvssMetricV31": [
+                {"cvssData": {"baseScore": 7.5, "baseSeverity": "HIGH"}}
+              ],
+              "cvssMetricV2": [
+                {"cvssData": {"baseScore": 9.3}}
+              ]
+            }
+          }
+        }
+      ]
+    }
+    """
+
+
+def test_nvd_client_parse_picks_best_score_and_english_description() -> None:
+    client = NvdClient(sleep_between=0)
+    hits = client._parse(_nvd_payload())
+    assert len(hits) == 1
+    hit = hits[0]
+    assert hit.id == "CVE-2021-44228"
+    assert hit.description == "Log4Shell vulnerability"
+    # Best of the two metric sets wins (V31 7.5 beats nothing; V2 9.3 wins).
+    assert hit.base_score == 9.3
+    assert hit.severity == "HIGH"
+    d = hit.to_dict()
+    assert d["id"] == "CVE-2021-44228"
+    assert d["base_score"] == 9.3
+
+
+def test_nvd_client_parse_empty_vulnerabilities() -> None:
+    client = NvdClient(sleep_between=0)
+    assert client._parse('{"vulnerabilities": []}') == []
+
+
+def test_nvd_client_parse_invalid_json_raises() -> None:
+    client = NvdClient(sleep_between=0)
+    with pytest.raises(CveLookupError):
+        client._parse("not json at all")
+
+
+def test_nvd_client_search_url_contains_cpe() -> None:
+    client = NvdClient(base_url="http://example.invalid/api", sleep_between=0)
+    url = client._url(cpe_match_string("openbsd", "openssh", "8.9"))
+    assert url.startswith("http://example.invalid/api?")
+    assert "virtualMatchString=cpe" in url
+
+
+# ---------------------------------------------------------------------------
+# Small helpers used by the module's finding summaries
+# ---------------------------------------------------------------------------
+
+
+def test_shorten_truncates() -> None:
+    assert _shorten("x" * 200) == "x" * 159 + "…"
+    assert _shorten("short") == "short"
+
+
+def test_format_score() -> None:
+    assert _format_score(9.33) == "9.3"
+    assert _format_score(None) == "-"
+
+
+# ---------------------------------------------------------------------------
+# End-to-end: CveScanModule against a real loopback banner server
+# ---------------------------------------------------------------------------
+
+
+class StubNvdClient:
+    """Network-free stand-in for NvdClient.search()."""
+
+    def __init__(self, hits: list[CveHit] | None = None, error: Exception | None = None) -> None:
+        self._hits = hits or []
+        self._error = error
+        self.calls: list[tuple[str, str, str | None]] = []
+
+    def search(self, vendor: str, product: str, version: str | None) -> list[CveHit]:
+        self.calls.append((vendor, product, version))
+        if self._error is not None:
+            raise self._error
+        return self._hits
+
+
+def _hit(cve_id: str = "CVE-2021-44228", severity: str = "HIGH", score: float | None = 7.5) -> CveHit:
+    return CveHit(
+        id=cve_id,
+        published="2021-12-10",
+        last_modified="2023-11-07",
+        status="Analyzed",
+        description="A test vulnerability",
+        base_score=score,
+        severity=severity,
+        source="nvd@nist.gov",
+    )
+
+
+async def test_cve_module_skips_targets_without_port() -> None:
+    module = CveScanModule(client=StubNvdClient())
+    assert await module.run(Target(host="127.0.0.1"), ScanContext(timeout=1.0)) == []
+    assert await module.run(Target(host="127.0.0.1", port=0), ScanContext(timeout=1.0)) == []
+
+
+async def test_cve_module_reports_hits_with_severity() -> None:
+    # Real loopback server speaking an OpenSSH-style banner so the module
+    # derives a known product (openssh) and queries the (stubbed) API.
+    import asyncio as aio
+    import contextlib
+
+    async def handle(reader, writer):
+        writer.write(b"SSH-2.0-OpenSSH_8.9p1 Debian-3\r\n")
+        await writer.drain()
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+    server = await aio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        stub = StubNvdClient(hits=[_hit()])
+        module = CveScanModule(client=stub)
+        target = Target(host="127.0.0.1", port=port)
+        findings = await module.run(target, ScanContext(timeout=2.0))
+
+        # One info query-summary finding + one finding per CVE hit.
+        summaries = [f for f in findings if f.severity == "info" and "NVD" in f.summary]
+        assert len(summaries) == 1
+        assert "openssh" in summaries[0].summary
+        cve_findings = [f for f in findings if f.severity != "info"]
+        assert len(cve_findings) == 1
+        assert cve_findings[0].severity == "high"
+        assert cve_findings[0].data["cve"]["id"] == "CVE-2021-44228"
+        assert stub.calls == [("openbsd", "openssh", "8.9")]
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+async def test_cve_module_unknown_service_without_product(banner_server: int) -> None:
+    # banner_server sends "TESTBANNER 1.0" — no known product hint, and the
+    # test port is not in the service catalog, so the module must emit a single
+    # info finding (lookup hint) and query the API zero times.
+    stub = StubNvdClient(hits=[_hit()])
+    module = CveScanModule(client=stub)
+    findings = await module.run(Target(host="127.0.0.1", port=banner_server), ScanContext(timeout=2.0))
+    assert len(findings) == 1
+    assert findings[0].severity == "info"
+    assert findings[0].summary.find("unknown") != -1 or "service" in findings[0].summary.lower()
+    assert stub.calls == []
+
+
+async def test_cve_module_error_path_with_known_banner() -> None:
+    import asyncio as aio
+    import contextlib
+
+    async def handle(reader, writer):
+        writer.write(b"SSH-2.0-OpenSSH_8.9p1\r\n")
+        await writer.drain()
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+    server = await aio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        stub = StubNvdClient(error=CveLookupError("rate limited"))
+        module = CveScanModule(client=stub)
+        findings = await module.run(Target(host="127.0.0.1", port=port), ScanContext(timeout=2.0))
+        assert len(findings) == 1
+        assert findings[0].severity == "info"
+        assert "rate limited" in findings[0].summary
+        assert len(stub.calls) == 1
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+async def test_cve_module_registered_in_default_registry() -> None:
+    registry = default_registry()
+    assert "cve" in registry.names()
+    module = registry.get("cve")
+    assert isinstance(module, CveScanModule)
+
+
+async def test_cve_module_in_full_run() -> None:
+    # The runner fan-out picks the cve module up automatically; with a stubbed
+    # client the run must complete and produce findings for the reachable target.
+    import asyncio as aio
+    import contextlib
+
+    async def handle(reader, writer):
+        writer.write(b"SSH-2.0-OpenSSH_8.9p1\r\n")
+        await writer.drain()
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+    server = await aio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        stub = StubNvdClient(hits=[_hit(), _hit(cve_id="CVE-2021-44229", severity="LOW", score=3.3)])
+        runner = ScanRunner([CveScanModule(client=stub)], concurrency=4)
+        targets = [Target(host="127.0.0.1", port=port), Target(host="127.0.0.1", port=port)]
+        report = await runner.run(targets, ctx=ScanContext(timeout=2.0))
+        assert len(report.findings) >= 6  # per target: 1 summary + 2 CVE hits
+        assert all(f.module == "cve" for f in report.findings)
+        assert len(stub.calls) == 2
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+# ---------------------------------------------------------------------------
+# GUI: CVE detail window on double-click
+# ---------------------------------------------------------------------------
+
+
+def _gui_app():
+    """Create the main window, skipping when no display is available."""
+    pytest.importorskip("tkinter")
+    from netprobe.gui import App
+
+    try:
+        app = App()
+    except Exception as exc:  # no display / headless CI
+        pytest.skip(f"no display for GUI test: {exc}")
+    app.withdraw()
+    return app
+
+
+def _cve_finding() -> Finding:
+    return Finding(
+        module="cve",
+        target=Target(host="192.168.1.10", port=22),
+        severity="high",
+        summary="CVE-2021-44228 [HIGH, CVSS 7.5]: test",
+        data={
+            "port": 22,
+            "service": "ssh",
+            "product": "openssh",
+            "version": "8.9",
+            "cpe": "cpe:2.3:a:openbsd:openssh:8.9:*:*:*:*:*:*:*",
+            "total": 1,
+            "cve": {
+                "id": "CVE-2021-44228",
+                "published": "2021-12-10",
+                "last_modified": "2023-11-07",
+                "status": "Analyzed",
+                "description": "A test vulnerability description",
+                "base_score": 7.5,
+                "severity": "HIGH",
+                "source": "nvd@nist.gov",
+            },
+        },
+    )
+
+
+def _collect_window_text(app) -> str:
+    """Snapshot all text of the most recently opened Toplevel and close it."""
+    import tkinter as tk
+
+    tops = [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert tops, "no CVE detail window was opened"
+    win = tops[-1]
+    chunks: list[str] = []
+
+    def walk(widget) -> None:
+        for child in widget.winfo_children():
+            try:
+                text = child.cget("text")
+            except Exception:
+                text = None
+            if isinstance(text, str) and text:
+                chunks.append(text)
+            if isinstance(child, tk.Text):
+                chunks.append(child.get("1.0", "end-1c"))
+            walk(child)
+
+    walk(win)
+    win.destroy()
+    return "\n".join(chunks)
+
+
+def test_cve_window_shows_all_fields() -> None:
+    app = _gui_app()
+    try:
+        app._show_cve_details(_cve_finding())
+        app.update()
+        text = _collect_window_text(app)
+        # Every NVD field is present, plus the justification.
+        for expected in (
+            "CVE-2021-44228",
+            "HIGH",
+            "7.5",
+            "2021-12-10",
+            "2023-11-07",
+            "Analyzed",
+            "nvd@nist.gov",
+            "A test vulnerability description",
+            "192.168.1.10:22",
+            "openssh",
+            "8.9",
+            "cpe:2.3:a:openbsd:openssh:8.9",
+            "Why this CVE is reported",
+        ):
+            assert expected in text, f"missing {expected!r} in CVE window"
+    finally:
+        app.destroy()
+
+
+def test_cve_window_no_version_variant() -> None:
+    app = _gui_app()
+    try:
+        data = _cve_finding().data
+        app._show_cve_details(Finding(module="cve", target=Target(host="192.168.1.10", port=22),
+                                       severity="high", summary="", data={**data, "version": None}))
+        app.update()
+        text = _collect_window_text(app)
+        assert "could not be determined" in text or "alle Versionen" in text
+    finally:
+        app.destroy()
+
+
+def test_cve_window_ignored_for_non_cve() -> None:
+    app = _gui_app()
+    try:
+        import tkinter as tk
+
+        before = len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)])
+        finding = Finding(module="portscan", target=Target(host="127.0.0.1", port=22),
+                          severity="info", summary="port 22 open", data={})
+        app._show_cve_details(finding)
+        after = len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)])
+        assert before == after
+    finally:
+        app.destroy()
