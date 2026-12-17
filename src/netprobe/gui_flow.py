@@ -24,7 +24,9 @@ import tkinter as tk
 from tkinter import ttk
 from typing import NamedTuple
 
+from netprobe import gui_theme
 from netprobe.gui_common import TransportControls, append_log
+from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
 
 # Raw direction strings used for animation logic -> display translation key.
@@ -45,14 +47,14 @@ def _dir_label(direction: str) -> str:
     return tr(key) if key else direction
 
 LAYERS = {
-    "DNS": "#1565c0",
-    "TCP": "#2e7d32",
-    "TLS": "#e65100",
-    "HTTP": "#6a1b9a",
-    "ICMP": "#546e7a",
-    "APP": "#00838f",
-    "UDP": "#00695c",
-    "ARP": "#ad1457",
+    "DNS": "#4f46e5",
+    "TCP": "#16a34a",
+    "TLS": "#ea580c",
+    "HTTP": "#9333ea",
+    "ICMP": "#64748b",
+    "APP": "#0891b2",
+    "UDP": "#0d9488",
+    "ARP": "#e11d48",
 }
 
 _CANVAS_W = 940
@@ -144,6 +146,7 @@ class FlowAnimator(tk.Toplevel):
 
     def __init__(self, master, module_names, host="127.0.0.1", port=443, default_module=None):
         super().__init__(master)
+        apply_theme()
         self.title(tr("flow.title"))
         self.geometry("980x680")
         self.minsize(820, 560)
@@ -195,7 +198,7 @@ class FlowAnimator(tk.Toplevel):
         canvas_frame = ttk.Frame(self, padding=(10, 0))
         canvas_frame.pack(fill="both", expand=True)
         self._canvas = tk.Canvas(
-            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg="#fafafa", highlightthickness=0
+            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=gui_theme.CARD, highlightthickness=0
         )
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Button-1>", self._on_canvas_click)
@@ -247,12 +250,12 @@ class FlowAnimator(tk.Toplevel):
 
         top = y0 - 34
         bottom = y0 + (len(lanes) - 1) * _LANE_GAP + 34
-        canvas.create_rectangle(20, top, 20 + _NODE_W, bottom, fill="#eceff1", outline="#90a4ae")
+        canvas.create_rectangle(20, top, 20 + _NODE_W, bottom, fill="#f1f5f9", outline="#cbd5e1")
         canvas.create_text(
             20 + _NODE_W // 2, (top + bottom) // 2, text=tr("client"), font=("TkDefaultFont", 11, "bold")
         )
         canvas.create_rectangle(
-            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, fill="#eceff1", outline="#90a4ae"
+            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, fill="#f1f5f9", outline="#cbd5e1"
         )
         canvas.create_text(
             _CANVAS_W - 20 - _NODE_W // 2,
@@ -390,8 +393,10 @@ class FlowAnimator(tk.Toplevel):
 
 
 def main() -> int:
+    from netprobe.logging_setup import setup_logging
     from netprobe.modules import default_registry
 
+    setup_logging()
     root = tk.Tk()
     root.withdraw()
     app = FlowAnimator(root, default_registry().names())

@@ -22,6 +22,7 @@ Flow:
 
 from __future__ import annotations
 
+import logging
 import socket
 import struct
 import time
@@ -29,6 +30,8 @@ import time
 from netprobe.core.models import Finding, ScanContext, Target
 from netprobe.core.module import ScanModule
 from netprobe.i18n import tr
+
+logger = logging.getLogger(__name__)
 
 _ECHO_REPLY = 0
 _ECHO_REQUEST = 8
@@ -71,6 +74,7 @@ class IcmpPingModule(ScanModule):
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
         except OSError:
+            logger.debug("icmp: raw socket unavailable (no privileges); skipping %s", target.host)
             return findings
 
         try:
@@ -85,6 +89,7 @@ class IcmpPingModule(ScanModule):
             rtt_ms = (time.monotonic() - start) * 1000
 
             if len(data) >= 8 and data[0] == _ECHO_REPLY:
+                logger.info("icmp: %s alive (RTT %.2f ms)", target.host, rtt_ms)
                 findings.append(
                     Finding(
                         module=self.name,

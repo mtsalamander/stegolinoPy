@@ -48,6 +48,7 @@ class BannerGrabModule(ScanModule):
                 banner = await asyncio.wait_for(reader.readline(), timeout=ctx.timeout)
                 if banner:
                     text = banner.decode("utf-8", errors="replace").strip()
+                    logger.info("banner: %s -> %r", target, text[:80])
                     return [
                         Finding(
                             module=self.name,

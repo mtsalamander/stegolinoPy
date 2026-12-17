@@ -65,6 +65,8 @@ TABLE: dict[str, str] = {
     ),
     "scan_cancelled_declined": "Scan cancelled: you declined to scan public addresses.",
     "scanning_status": "Scanning {targets} targets with {modules} modules...",
+    "scan_progress": "Scanned {done}/{total} probes ({pct}%) — ETA ~{eta}s",
+    "scan_done": "Scan finished: {done}/{total} probes in {elapsed:.1f}s",
     "self_test_running": "Self-test running...",
     "running_pytest": "Running pytest...",
     "tests_dir_missing": "Could not locate the tests/ directory for the pytest runner",
@@ -144,6 +146,8 @@ TABLE: dict[str, str] = {
     "speed": "Speed:",
     # --- module labels/columns ---
     "modules_frame": "Modules (click a name to learn what it probes)",
+    "connection_frame": "Connection",
+    "findings_frame": "Findings (double-click a row to inspect)",
     "targets_label": "Targets:",
     "ports_label": "Ports:",
     "timeout_label": "Timeout (s):",
@@ -313,7 +317,24 @@ TABLE: dict[str, str] = {
         "Which MAC address owns this IP? Reads the OS ARP cache to map local-link IPs to "
         "hardware addresses (with OUI vendor lookup)."
     ),
+    "help.cve": (
+        "Is the software behind an open port known to be vulnerable? Identifies the product "
+        "and version from the port name and the service banner (HTTP services on any port are "
+        "detected via their Server header), then queries the NVD CVE database and maps each "
+        "hit onto the target. Double-click a CVE finding to see every detail and why it was reported."
+    ),
     "help.custom": "custom module (no built-in explanation)",
+    # --- control tooltips ---
+    "help.start_scan": "Start the scan (Cmd/Ctrl+Enter)",
+    "help.stop": "Cancel the running scan (Esc)",
+    "help.self_test": "Scan a built-in local loopback server end-to-end",
+    "help.run_tests": "Run the pytest test suite in a subprocess",
+    "help.flow": "Animated protocol dataflow for the selected module",
+    "help.pipeline": "Animated analysis pipeline + data explorer",
+    "help.osi_model": "ISO/OSI 7-layer teaching window",
+    "help.analyze": "Analyze the selected finding (hexdump + layer tree)",
+    "help.clear": "Clear all findings (Cmd/Ctrl+L)",
+    "preset_help_all": "Explain all four port presets",
     # --- finding summaries ---
     "summary.port_open": "port {port} is open ({service})",
     "summary.host_alive": "host is alive (RTT: {rtt:.2f} ms)",
@@ -325,6 +346,44 @@ TABLE: dict[str, str] = {
     "summary.snmp_name": "name: {name}",
     "summary.snmp_uptime": "uptime: {uptime:.1f} s",
     "summary.snmp_services": "services: {services}",
+    # --- CVE lookup module ---
+    "summary.cve": "{id} [{severity}, CVSS {score}]: {description}",
+    "summary.cve_query": "NVD lookup for {product} {version}: {count} matching CVE(s)",
+    "summary.cve_no_product": "no known product mapping for service '{service}'; skipped CVE lookup",
+    "summary.cve_lookup_failed": "NVD lookup failed: {error}",
+    "cve.severity_unknown": "unknown",
+    # --- CVE detail messagebox ---
+    "cve.dialog.title": "CVE details",
+    "cve.dialog.header": "CVE: {id}",
+    "cve.dialog.id": "CVE ID",
+    "cve.dialog.severity": "Severity",
+    "cve.dialog.score": "CVSS base score",
+    "cve.dialog.published": "Published",
+    "cve.dialog.modified": "Last modified",
+    "cve.dialog.status": "NVD status",
+    "cve.dialog.source": "Source",
+    "cve.dialog.description": "Description",
+    "cve.dialog.target": "Target",
+    "cve.dialog.port": "Port / service",
+    "cve.dialog.product": "Product",
+    "cve.dialog.version": "Version",
+    "cve.dialog.cpe": "CPE match string",
+    "cve.dialog.justification": "Why this CVE is reported",
+    "cve.dialog.justification.text": (
+        "netprobe connected to {target} port {port} ({service}) and identified "
+        "{product} {version} from the service banner. The NVD database was queried "
+        "for the CPE {cpe}; this entry matched the queried product. "
+        "netprobe does not verify exploitability — confirm the version against the "
+        "NVD references before acting."
+    ),
+    "cve.dialog.justification.text.noversion": (
+        "netprobe connected to {target} port {port} ({service}) and identified "
+        "{product} from the service banner. The NVD database was queried for this "
+        "product; this entry matched. The version could not be determined from the "
+        "banner, so all versions of {product} are reported. Confirm the actual version "
+        "against the NVD references before acting."
+    ),
+    "cve.dialog.no_justification": "No CVE data recorded for this finding.",
     # --- flow animator ---
     "flow.title": "netprobe - protocol dataflow",
     "flow.tcp_syn": "TCP segment: SYN flag, seq=0",
@@ -419,6 +478,7 @@ TABLE: dict[str, str] = {
     "svc.vnc": "VNC: graphical remote desktop",
     "svc.redis": "Redis: in-memory data store",
     "svc.weblogic": "Oracle WebLogic: application server console",
+    "svc.http": "HTTP (unencrypted)",
     "svc.http-alt": "HTTP (alternative): common HTTP proxy/dev server",
     "svc.https-alt": "HTTPS (alternative): common TLS web port",
     "svc.kafka": "Apache Kafka: event streaming broker",
@@ -470,6 +530,9 @@ TABLE: dict[str, str] = {
     "no_findings_at_layer": "No findings at L{number} yet",
     "showing_layer": "Showing findings at L{number} {name}",
     "osi_filter_cleared": "OSI filter cleared",
+    "sorted_by": "Sorted by {column} ({direction})",
+    "sort_forward": "ascending",
+    "sort_reverse": "descending",
     "export_findings": "Export findings",
     "self_test_failed": "Self-test failed: {exc}",
     "error_prefix": "Error: {message}",

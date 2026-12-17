@@ -48,6 +48,7 @@ class TlsProbeModule(ScanModule):
         try:
             proxy_port = capture.start()
         except OSError:
+            logger.debug("tlsprobe: could not start capture proxy for %s", target)
             return []
 
         try:
@@ -63,6 +64,7 @@ class TlsProbeModule(ScanModule):
 
                 cert = ssl_obj.getpeercert()
                 if not cert:
+                    logger.debug("tlsprobe: no peer certificate for %s", target)
                     return []
 
                 subject = dict(x[0] for x in cert.get("subject", ()))
@@ -70,6 +72,11 @@ class TlsProbeModule(ScanModule):
                 not_after = cert.get("notAfter", "")
                 version = ssl_obj.version()
                 cipher = ssl_obj.cipher()
+                logger.info(
+                    "tlsprobe: %s -> subject=%s issuer=%s version=%s cipher=%s",
+                    target, subject.get("commonName", "?"), issuer.get("commonName", "?"), version,
+                    cipher[0] if cipher else "?",
+                )
 
                 await asyncio.sleep(0.05)
                 wire = capture.data()

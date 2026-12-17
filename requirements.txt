@@ -1,3 +1,0 @@
-# netprobe dependencies
-
-# No runtime dependencies - stdlib only

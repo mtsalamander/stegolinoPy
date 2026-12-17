@@ -72,6 +72,7 @@ class HttpProbeModule(ScanModule):
 
             if raw:
                 status_line = headers[0] if headers else ""
+                logger.info("httpprobe: %s -> %s", target, status_line or "(no response)")
                 return [
                     Finding(
                         module=self.name,

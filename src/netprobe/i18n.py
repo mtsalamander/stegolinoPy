@@ -122,7 +122,7 @@ def detect_language() -> str:
     try:
         import locale
 
-        loc = locale.getdefaultlocale()[0]
+        loc = locale.getlocale()[0]
     except Exception:
         loc = None
     if loc:

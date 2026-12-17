@@ -64,6 +64,8 @@ TABLE: dict[str, str] = {
     ),
     "scan_cancelled_declined": "Scan abgebrochen: Du hast das Scannen öffentlicher Adressen abgelehnt.",
     "scanning_status": "Scanne {targets} Ziel(e) mit {modules} Modulen...",
+    "scan_progress": "{done}/{total} Probes gescannt ({pct}%) — ETA ~{eta}s",
+    "scan_done": "Scan beendet: {done}/{total} Probes in {elapsed:.1f}s",
     "self_test_running": "Selbsttest läuft...",
     "running_pytest": "Pytest läuft...",
     "tests_dir_missing": "Das tests/-Verzeichnis für den Pytest-Runner wurde nicht gefunden",
@@ -136,6 +138,8 @@ TABLE: dict[str, str] = {
     "speed": "Geschwindigkeit:",
     # --- module labels/columns ---
     "modules_frame": "Module (Klicke auf einen Namen, um zu erfahren, was er prüft)",
+    "connection_frame": "Verbindung",
+    "findings_frame": "Befunde (Doppelklick auf eine Zeile zum Prüfen)",
     "targets_label": "Ziele:",
     "timeout_label": "Timeout (s):",
     "concurrency_label": "Nebenläufigkeit:",
@@ -301,7 +305,25 @@ TABLE: dict[str, str] = {
         "Welche MAC-Adresse gehört zu dieser IP? Liest den OS-ARP-Cache, um lokal verbundene "
         "IPs auf Hardware-Adressen abzubilden (mit OUI-Herrsteller-Suche)."
     ),
+    "help.cve": (
+        "Ist die Software hinter einem offenen Port als verwundbar bekannt? Identifiziert "
+        "Produkt und Version aus dem Port-Namen und dem Service-Banner (HTTP-Dienste auf "
+        "beliebigen Ports werden über den Server-Header erkannt), fragt die NVD-CVE-Datenbank "
+        "ab und ordnet jeden Treffer dem Ziel zu. Doppelklick auf einen CVE-Treffer zeigt alle "
+        "Details und die Begründung."
+    ),
     "help.custom": "eigenes Modul (keine integrierte Erklärung)",
+    # --- control tooltips ---
+    "help.start_scan": "Scan starten (Cmd/Ctrl+Enter)",
+    "help.stop": "Laufenden Scan abbrechen (Esc)",
+    "help.self_test": "Eingebauten lokalen Loopback-Server Ende-zu-Ende scannen",
+    "help.run_tests": "pytest-Testsuite als Subprozess ausführen",
+    "help.flow": "Animierter Protokoll-Ablauf für das gewählte Modul",
+    "help.pipeline": "Animierte Analyse-Pipeline + Daten-Explorer",
+    "help.osi_model": "ISO/OSI-7-Schichten-Lehrfenster",
+    "help.analyze": "Ausgewählten Befund analysieren (Hexdump + Schichtbaum)",
+    "help.clear": "Alle Befunde leeren (Cmd/Ctrl+L)",
+    "preset_help_all": "Alle vier Port-Presets erklären",
     # --- finding summaries ---
     "summary.port_open": "Port {port} ist offen ({service})",
     "summary.host_alive": "Host ist lebendig (RTT: {rtt:.2f} ms)",
@@ -313,6 +335,44 @@ TABLE: dict[str, str] = {
     "summary.snmp_name": "Name: {name}",
     "summary.snmp_uptime": "Laufzeit: {uptime:.1f} s",
     "summary.snmp_services": "Dienste: {services}",
+    # --- CVE lookup module ---
+    "summary.cve": "{id} [{severity}, CVSS {score}]: {description}",
+    "summary.cve_query": "NVD-Abfrage für {product} {version}: {count} passende CVE(s)",
+    "summary.cve_no_product": "keine bekannte Produktzuordnung für Dienst '{service}'; CVE-Suche übersprungen",
+    "summary.cve_lookup_failed": "NVD-Abfrage fehlgeschlagen: {error}",
+    "cve.severity_unknown": "unbekannt",
+    # --- CVE detail messagebox ---
+    "cve.dialog.title": "CVE-Details",
+    "cve.dialog.header": "CVE: {id}",
+    "cve.dialog.id": "CVE-ID",
+    "cve.dialog.severity": "Schweregrad",
+    "cve.dialog.score": "CVSS-Basiswert",
+    "cve.dialog.published": "Veröffentlicht",
+    "cve.dialog.modified": "Zuletzt geändert",
+    "cve.dialog.status": "NVD-Status",
+    "cve.dialog.source": "Quelle",
+    "cve.dialog.description": "Beschreibung",
+    "cve.dialog.target": "Ziel",
+    "cve.dialog.port": "Port / Dienst",
+    "cve.dialog.product": "Produkt",
+    "cve.dialog.version": "Version",
+    "cve.dialog.cpe": "CPE-Muster",
+    "cve.dialog.justification": "Warum diese CVE gemeldet wird",
+    "cve.dialog.justification.text": (
+        "netprobe hat eine Verbindung zu {target} Port {port} ({service}) hergestellt und "
+        "{product} {version} aus dem Service-Banner identifiziert. Die NVD-Datenbank wurde "
+        "für die CPE {cpe} abgefragt; dieser Eintrag passt auf das abgefragte Produkt. "
+        "netprobe prüft nicht, ob die Schwachstelle ausnutzbar ist — die Version vor "
+        "Maßnahmen gegen die NVD-Referenzen prüfen."
+    ),
+    "cve.dialog.justification.text.noversion": (
+        "netprobe hat eine Verbindung zu {target} Port {port} ({service}) hergestellt und "
+        "{product} aus dem Service-Banner identifiziert. Die NVD-Datenbank wurde für dieses "
+        "Produkt abgefragt; dieser Eintrag passt. Die Version konnte nicht aus dem Banner "
+        "ermittelt werden, daher werden alle Versionen von {product} gemeldet. Die tatsächliche "
+        "Version vor Maßnahmen gegen die NVD-Referenzen prüfen."
+    ),
+    "cve.dialog.no_justification": "Für diesen Befund sind keine CVE-Daten erfasst.",
     # --- flow animator ---
     "flow.title": "netprobe - Protokoll-Ablauf",
     "flow.tcp_syn": "TCP-Segment: SYN-Flag, seq=0",
@@ -407,6 +467,7 @@ TABLE: dict[str, str] = {
     "svc.vnc": "VNC: grafischer Remote-Desktop",
     "svc.redis": "Redis: In-Memory-Datenspeicher",
     "svc.weblogic": "Oracle WebLogic: Anwendungsserver-Konsole",
+    "svc.http": "HTTP (unverschlüsselt)",
     "svc.http-alt": "HTTP (alternativ): häufiger HTTP-Proxy/Dev-Server",
     "svc.https-alt": "HTTPS (alternativ): häufiger TLS-Web-Port",
     "svc.kafka": "Apache Kafka: Event-Streaming-Broker",
@@ -450,6 +511,9 @@ TABLE: dict[str, str] = {
     "no_findings_at_layer": "Keine Findings auf L{number} bisher",
     "showing_layer": "Zeige Findings auf L{number} {name}",
     "osi_filter_cleared": "OSI-Filter gelöscht",
+    "sorted_by": "Sortiert nach {column} ({direction})",
+    "sort_forward": "aufsteigend",
+    "sort_reverse": "absteigend",
     "export_findings": "Findings exportieren",
     "self_test_failed": "Selbsttest fehlgeschlagen: {exc}",
     "error_prefix": "Fehler: {message}",

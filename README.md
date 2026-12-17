@@ -18,10 +18,13 @@ Bilingual user interface: **English** and **German**. The language is auto-detec
 - **engine/**: Orchestration (target parsing, runner)
 - **modules/**: Each scan type is an independent module
 - **analysis/**: Raw wire capture (tee proxy) and byte-level protocol parsing (IPv4/IPv6/TCP/UDP/ICMP framing, DNS, X.509 DER, TLS fingerprints, QUIC, NTP, entropy)
+- **analysis/nvd.py**: NVD CVE API client for the `cve` module (service->CPE mapping, banner version parsing, throttled stdlib-urllib client)
 - **services.py**: Well-known port -> service name/description catalog used to label findings and explain ports in the GUI
 - **i18n.py** / **translations_en.py** / **translations_de.py**: runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables)
 - **output/**: Report formatters (text, JSON)
-- **gui.py** / **gui_flow.py** / **gui_analysis.py**: Tkinter GUI, protocol dataflow animation, and analysis-pipeline animation + data explorer
+- **logging_setup.py**: Console logging setup shared by CLI and GUIs (`NETPROBE_LOG_LEVEL` env override)
+- **gui.py** / **gui_flow.py** / **gui_analysis.py** / **gui_osi.py**: Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window
+- **gui_theme.py** / **gui_common.py**: Shared ttk theme/palette and reusable GUI building blocks
 
 Adding a new scan type = one new file in `modules/`, registered in `modules/__init__.py`. No core changes needed.
 
@@ -96,6 +99,8 @@ Features:
 - **OSI model** — the 7-layer model with every protocol netprobe speaks mapped onto it (see "ISO/OSI model" below)
 - **Analyze** — hexdump + protocol layer tree of the selected finding
 - **Export JSON** — full report including hex-encoded captures
+- **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
+- **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — one button per layer (L1-L7) shows a live count of findings observed there; click one to filter the table to that layer, click again to clear.
 
@@ -151,6 +156,10 @@ Language selection order: CLI `--lang` → `NETPROBE_LANG` environment variable 
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `LANGUAGE_NAMES` — tables self-register via `netprobe/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch). `tests/test_i18n.py` enforces that the EN and DE tables stay key-symmetric.
 
+## Logging
+
+Every entry point (CLI and all GUIs) configures console logging via `netprobe/logging_setup.py`. The level defaults to INFO (DEBUG with `--verbose`) and can be overridden with the `NETPROBE_LOG_LEVEL` environment variable (level name or number, e.g. `debug` or `10`).
+
 ## Built-in Modules
 
 - **portscan**: TCP connect port scanner (liveness only, no capture)
@@ -160,6 +169,7 @@ Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, c
 - **tlsprobe**: TLS certificate inspection (captures the real handshake via tee proxy)
 - **snmp**: SNMP v2c hardware discovery (queries MIB-2 sysDescr/sysName/sysObjectID on routers/switches/APs/printers, classifies the device)
 - **arpscan**: ARP cache / MAC discovery (maps local-link IPs to hardware addresses with OUI vendor lookup)
+- **cve**: NVD CVE lookup for the software behind each open port (identifies product/version from the banner, queries the NVD API 2.0, maps CVSS severities onto findings)
 
 ## ISO/OSI model
 

@@ -27,6 +27,7 @@ from tkinter import ttk
 
 from netprobe.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
 from netprobe.core.models import Finding
+from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
 
 
@@ -45,6 +46,7 @@ class OsIModelWindow(tk.Toplevel):
 
     def __init__(self, master, findings: Sequence[Finding] | None = None) -> None:
         super().__init__(master)
+        apply_theme()
         self.title(tr("osi_title"))
         self.geometry("760x560")
         self.minsize(620, 420)
@@ -184,6 +186,9 @@ class OsIModelWindow(tk.Toplevel):
 
 
 def main() -> int:
+    from netprobe.logging_setup import setup_logging
+
+    setup_logging()
     root = tk.Tk()
     root.withdraw()
     OsIModelWindow(root)

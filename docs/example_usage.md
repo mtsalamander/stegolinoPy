@@ -26,6 +26,16 @@ netprobe 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 netprobe example.com -p 80 --lang de
 ```
 
+## CVE lookup module
+
+The `cve` module identifies the software behind each scanned port (from the service catalog name and the banner), then queries the NVD CVE API and reports matching vulnerabilities as Findings. Product detection works two ways: a known port name is mapped to its NVD CPE product (`ssh` → `openbsd:openssh`, `http`/`https` → `apache:http_server`, …), and any unrecognized banner is scanned for product hints (`Server: nginx/1.20.1`, `SSH-2.0-OpenSSH_8.9`, …), so HTTP services on non-standard ports are detected too. Vendor names in the mapping must match the NVD CPE dictionary exactly (OpenSSH is listed under `openbsd`, not `openssh`) or the lookup silently matches zero CVEs. The module is throttled to respect the free-API rate limit (~5 requests per 30 s without an API key):
+
+```bash
+netprobe 192.168.1.1 -p 22,80,443   # cve findings appear alongside portscan/banner
+```
+
+Double-click a CVE finding in the GUI for full details (ID, CVSS score, severity, published/modified dates, description, product, version, CPE match string). Services with no CPE entry in the NVD dictionary (telnet, ntp, tftp, …) produce an info finding with a lookup hint; API failures produce an info finding with the error — the module never aborts the scan. The CVE checkbox in the GUI is always on; the module never blocks a scan.
+
 ## GUI
 
 ```bash

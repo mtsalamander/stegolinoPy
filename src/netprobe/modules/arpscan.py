@@ -233,6 +233,7 @@ class ArpScanModule(ScanModule):
         for ip, mac in cache:
             if ip == target.host:
                 vendor = lookup_vendor(mac)
+                logger.info("arpscan: %s -> %s (%s)", ip, mac, vendor or "unknown vendor")
                 summary = tr("summary.mac", mac=mac)
                 if vendor:
                     summary = tr("summary.mac_vendor", mac=mac, vendor=vendor)

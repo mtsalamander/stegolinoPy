@@ -54,7 +54,7 @@ def draw_gui():
 
     # Module checkboxes
     d.text((14, y + 44), "Modules:", font=font(14), fill=FG)
-    mods = ["banner", "httpprobe", "icmp", "portscan", "tlsprobe"]
+    mods = ["banner", "httpprobe", "icmp", "portscan", "tlsprobe", "snmp", "arpscan", "cve"]
     x = 100
     for m in mods:
         d.rectangle([x, y + 42, x + 14, y + 56], outline=ACCENT, width=2)
@@ -217,7 +217,7 @@ def draw_architecture():
     boxes = [
         (60, 40, 380, 110, "core/", "models + module contract", ACCENT),
         (60, 150, 380, 220, "engine/", "target parsing + runner", GREEN),
-        (60, 260, 380, 330, "modules/", "portscan banner httpprobe tlsprobe icmp", ORANGE),
+        (60, 260, 380, 330, "modules/", "portscan banner httpprobe tlsprobe icmp snmp arpscan cve", ORANGE),
         (60, 370, 380, 440, "analysis/", "WireCapture tee proxy -> parser -> views", "#f9e2af"),
         (520, 150, 840, 220, "output/", "text / JSON reporters", GRAY),
         (520, 260, 840, 330, "gui.py", "Tkinter window", "#cba6f7"),

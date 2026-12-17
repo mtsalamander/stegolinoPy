@@ -72,3 +72,6 @@ docs/_build/
 
 # Ruff
 .ruff_cache/
+
+# Qwen
+.qwen/

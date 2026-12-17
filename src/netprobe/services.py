@@ -45,6 +45,7 @@ SERVICE_CATALOG: dict[int, ServiceInfo] = {
     67: ServiceInfo("dhcp-server", tr("svc.dhcp-server")),
     68: ServiceInfo("dhcp-client", tr("svc.dhcp-client")),
     69: ServiceInfo("tftp", tr("svc.tftp")),
+    80: ServiceInfo("http", tr("svc.http")),
     110: ServiceInfo("pop3", tr("svc.pop3")),
     111: ServiceInfo("rpcbind", tr("svc.rpcbind")),
     123: ServiceInfo("ntp", tr("svc.ntp")),
@@ -94,7 +95,7 @@ SERVICE_CATALOG: dict[int, ServiceInfo] = {
 
 # A commonly-scanned subset used for the GUI "top ports" preset.
 TOP_PORTS: list[int] = [
-    20, 21, 22, 23, 25, 53, 67, 68, 69, 110, 111, 123, 135, 137, 138, 139,
+    20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 110, 111, 123, 135, 137, 138, 139,
     143, 161, 162, 389, 443, 445, 465, 514, 587, 636, 873, 990, 993, 995,
     1080, 1433, 1521, 1723, 2049, 2181, 2375, 2376, 3000, 3306, 3389, 5432,
     5672, 5900, 6379, 7001, 8080, 8443, 9092, 9200, 9300, 11211, 27017, 50000,

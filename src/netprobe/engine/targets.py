@@ -63,6 +63,10 @@ def parse_targets(
     policy restricts which IP ranges may be scanned (default: private only);
     blocked targets raise ScanPolicyError.
     """
+    import logging
+
+    logger = logging.getLogger(__name__)
+
     if policy is None:
         policy = default_policy()
 
@@ -79,11 +83,13 @@ def parse_targets(
         if key not in seen:
             seen.add(key)
             targets.append(Target(host=host, port=port))
+            logger.debug("target: %s", Target(host=host, port=port))
 
     for entry in hosts:
         entry = entry.strip()
         if not entry:
             continue
+        logger.debug("parse_targets: host entry %r (policy: %s)", entry, policy.describe())
         if "/" in entry:
             network = ipaddress.ip_network(entry, strict=False)
             policy.check(str(network.network_address))

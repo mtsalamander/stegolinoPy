@@ -90,9 +90,11 @@ class SnmpProbeModule(ScanModule):
             try:
                 values = client.get_many([OID_SYS_DESCR, OID_SYS_NAME, OID_SYS_OBJECTID,
                                           OID_SYS_UPTIME, OID_SYS_SERVICES])
-            except (SnmpError, OSError):
+            except (SnmpError, OSError) as exc:
+                logger.debug("snmp: query failed on %s: %s", target, exc)
                 return local
             if not values:
+                logger.debug("snmp: no response from %s", target)
                 return local
 
             sys_descr = ""
@@ -113,6 +115,7 @@ class SnmpProbeModule(ScanModule):
                     sys_services = int(value) if isinstance(value, int) else None
 
             device = classify_device(sys_descr, sys_objectid)
+            logger.info("snmp: %s -> device=%s name=%s", target, device, sys_name or "?")
             summary_parts = [tr("summary.snmp_device", device=device)]
             if sys_name:
                 summary_parts.append(tr("summary.snmp_name", name=sys_name))

@@ -21,6 +21,7 @@ from netprobe.core.module import ModuleRegistry
 
 from .arpscan import ArpScanModule
 from .banner import BannerGrabModule
+from .cve import CveScanModule
 from .httpprobe import HttpProbeModule
 from .icmp import IcmpPingModule
 from .portscan import PortScanModule
@@ -38,4 +39,5 @@ def default_registry() -> ModuleRegistry:
     registry.register(TlsProbeModule())
     registry.register(SnmpProbeModule())
     registry.register(ArpScanModule())
+    registry.register(CveScanModule())
     return registry

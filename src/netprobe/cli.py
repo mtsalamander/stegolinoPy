@@ -32,6 +32,7 @@ from netprobe.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from netprobe.engine.restriction import parse_cidr_list
 from netprobe.engine.runner import ScanRunner
 from netprobe.i18n import SUPPORTED_LANGUAGES, detect_language, set_language, tr
+from netprobe.logging_setup import setup_logging
 from netprobe.modules import default_registry
 from netprobe.output import format_json, format_text
 
@@ -110,10 +111,9 @@ def main() -> int:
 
     set_language(args.lang or detect_language())
 
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-    else:
-        logging.basicConfig(level=logging.WARNING)
+    setup_logging(logging.DEBUG if args.verbose else logging.INFO)
+    logger.info("netprobe starting: %d target(s), timeout=%.1fs, concurrency=%d, format=%s",
+                len(args.hosts), args.timeout, args.concurrency, args.format)
 
     if args.self_test:
         return _self_test()

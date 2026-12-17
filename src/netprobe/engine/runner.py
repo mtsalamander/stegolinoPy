@@ -22,12 +22,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 
 from netprobe.core.models import Finding, ScanContext, ScanReport, Target
 from netprobe.core.module import ScanModule
 
 logger = logging.getLogger(__name__)
+
+#: Progress callback: (completed_pairs, total_pairs, elapsed_seconds).
+ProgressCallback = Callable[[int, int, float], None]
 
 
 class ScanRunner:
@@ -39,31 +43,53 @@ class ScanRunner:
       - bounded concurrency via semaphore
     """
 
-    def __init__(self, modules: Iterable[ScanModule], concurrency: int = 64) -> None:
+    def __init__(
+        self,
+        modules: Iterable[ScanModule],
+        concurrency: int = 64,
+        on_progress: ProgressCallback | None = None,
+    ) -> None:
         self._modules = list(modules)
         self._concurrency = concurrency
+        self._on_progress = on_progress
+        self._completed = 0
+        self._total_pairs = 0
+        self._start = 0.0
+        self._last_progress = 0.0
 
     async def run(self, targets: Iterable[Target], ctx: ScanContext | None = None) -> ScanReport:
         targets = list(targets)
         report = ScanReport(targets=targets)
         ctx = ctx or ScanContext()
         semaphore = asyncio.Semaphore(self._concurrency)
+        total = len(targets) * len(self._modules)
+        self._completed = 0
+        self._total_pairs = total
+        self._start = time.monotonic()
+        logger.info(
+            "scan starting: %d target(s), %d module(s), concurrency=%d, timeout=%.1fs",
+            len(targets), len(self._modules), self._concurrency, ctx.timeout,
+        )
 
         async def guarded(module: ScanModule, target: Target) -> list[Finding]:
             async with semaphore:
                 if ctx.cancelled:
                     return []
                 try:
-                    return await asyncio.wait_for(
+                    result = await asyncio.wait_for(
                         module.run(target, ctx), timeout=ctx.timeout
                     )
+                    self._report_progress()
+                    return result
                 except TimeoutError:
                     logger.debug("timeout: %s -> %s", module.name, target)
+                    self._report_progress()
                 except asyncio.CancelledError:
                     ctx.cancel()
                     return []
                 except Exception:
                     logger.exception("module %s failed on %s", module.name, target)
+                    self._report_progress()
                 return []
 
         tasks = [
@@ -77,4 +103,22 @@ class ScanRunner:
             if isinstance(result, list):
                 report.findings.extend(result)
 
+        logger.info("scan finished: %d finding(s)", len(report.findings))
+        self._report_progress(force=True, final=True)
         return report
+
+    def _report_progress(self, force: bool = False, final: bool = False) -> None:
+        """Notify the progress callback after each completed probe.
+
+        Throttled to ~4 updates/second unless forced (final call), so a
+        65535-port sweep does not flood the callback.
+        """
+        if self._on_progress is None:
+            return
+        if not final:
+            self._completed += 1
+        now = time.monotonic()
+        if not force and now - getattr(self, "_last_progress", 0.0) < 0.25:
+            return
+        self._last_progress = now
+        self._on_progress(self._completed, self._total_pairs, now - self._start)

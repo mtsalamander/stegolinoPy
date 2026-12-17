@@ -32,20 +32,22 @@ import tkinter as tk
 import tkinter.font
 from tkinter import ttk
 
+from netprobe import gui_theme
 from netprobe.analysis.packets import parse_packets
 from netprobe.analysis.views import HexdumpView, LayerTreeView
 from netprobe.core.models import Finding, Target
 from netprobe.gui_common import TransportControls, append_log, set_text
+from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
 
 STAGES = [
-    ("targets", "pipeline.stage.targets", "#1565c0"),
-    ("engine", "pipeline.stage.engine", "#2e7d32"),
-    ("modules", "pipeline.stage.modules", "#e65100"),
-    ("capture", "pipeline.stage.capture", "#6a1b9a"),
-    ("parser", "pipeline.stage.parser", "#00838f"),
-    ("findings", "pipeline.stage.findings", "#b26a00"),
-    ("gui", "pipeline.stage.gui", "#546e7a"),
+    ("targets", "pipeline.stage.targets", "#4f46e5"),
+    ("engine", "pipeline.stage.engine", "#16a34a"),
+    ("modules", "pipeline.stage.modules", "#ea580c"),
+    ("capture", "pipeline.stage.capture", "#9333ea"),
+    ("parser", "pipeline.stage.parser", "#0891b2"),
+    ("findings", "pipeline.stage.findings", "#d97706"),
+    ("gui", "pipeline.stage.gui", "#64748b"),
 ]
 
 _STAGE_TOKEN_KEYS = {
@@ -90,6 +92,7 @@ class PipelineAnimator(tk.Toplevel):
     def __init__(self, master, targets: list[Target] | None = None,
                  findings: list[Finding] | None = None):
         super().__init__(master)
+        apply_theme()
         self.title(tr("pipeline.title"))
         self.geometry("1020x760")
         self.minsize(860, 600)
@@ -122,7 +125,7 @@ class PipelineAnimator(tk.Toplevel):
         canvas_frame = ttk.Frame(self, padding=(10, 0))
         canvas_frame.pack(fill="x")
         self._canvas = tk.Canvas(
-            canvas_frame, width=940, height=170, bg="#fafafa", highlightthickness=0
+            canvas_frame, width=940, height=170, bg=gui_theme.CARD, highlightthickness=0
         )
         self._canvas.pack(fill="x")
 
@@ -162,19 +165,19 @@ class PipelineAnimator(tk.Toplevel):
             is_active = i == active
             canvas.create_rectangle(
                 x0, y - box_h // 2, x1, y + box_h // 2,
-                fill=color if is_active else "#eceff1",
-                outline=color if is_active else "#90a4ae",
+                fill=color if is_active else "#f1f5f9",
+                outline=color if is_active else "#cbd5e1",
                 width=2 if is_active else 1,
             )
             canvas.create_text(
                 (x0 + x1) // 2, y, text=tr(_label_key),
-                fill="white" if is_active else "#37474f",
+                fill="white" if is_active else gui_theme.TEXT_MUTED,
                 font=("TkDefaultFont", 10, "bold"),
             )
             if i < n - 1:
                 canvas.create_line(
                     x1, y, x0 + box_w + gap - 6, y,
-                    fill="#78909c", arrow="last", width=1,
+                    fill="#94a3b8", arrow="last", width=1,
                 )
 
     def _toggle_play(self) -> None:
@@ -397,6 +400,9 @@ def _demo_data() -> tuple[list[Target], list[Finding]]:
 
 
 def main() -> int:
+    from netprobe.logging_setup import setup_logging
+
+    setup_logging()
     root = tk.Tk()
     root.withdraw()
     targets, findings = _demo_data()

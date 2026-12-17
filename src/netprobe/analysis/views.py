@@ -21,6 +21,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from netprobe import gui_theme
 from netprobe.analysis.parser import Layer, hexdump, parse_bytes, parse_frames
 from netprobe.i18n import tr
 
@@ -32,7 +33,7 @@ class HexdumpView(tk.Frame):
         super().__init__(master, **kwargs)
         self._last_data = b""
         self._text = tk.Text(
-            self, font=("Menlo", 11), height=8, wrap="none", state="disabled", bg="#f5f5f5"
+            self, font=("Menlo", 10), height=5, wrap="none", state="disabled", bg=gui_theme.BG
         )
         scroll = ttk.Scrollbar(self, orient="vertical", command=self._text.yview)
         self._text.configure(yscrollcommand=scroll.set)

@@ -411,6 +411,24 @@ class TestScanRunner:
         assert len(report.findings) == 0
 
     @pytest.mark.asyncio
+    async def test_run_progress_callback(self):
+        class Dummy(ScanModule):
+            name = "dummy"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                return [Finding(module=self.name, target=target, severity="info", summary="test")]
+
+        updates: list[tuple[int, int, float]] = []
+        runner = ScanRunner([Dummy()], on_progress=lambda d, t, e: updates.append((d, t, e)))
+        targets = [Target(host=f"h{i}.com", port=80) for i in range(5)]
+        report = await runner.run(targets)
+        assert len(report.findings) == 5
+        # Final update reports completion of every (module, target) pair.
+        assert updates[-1][0] == 5
+        assert updates[-1][1] == 5
+        assert updates[-1][2] >= 0.0
+
+    @pytest.mark.asyncio
     async def test_run_single_module(self):
         class Dummy(ScanModule):
             name = "dummy"

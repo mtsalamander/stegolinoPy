@@ -56,6 +56,7 @@ class PortScanModule(ScanModule):
                         asyncio.open_connection(target.host, port), timeout=ctx.timeout
                     )
                 except (asyncio.TimeoutError, OSError):
+                    logger.debug("portscan: %s:%d not open", target.host, port)
                     return None
                 writer.close()
                 try:
@@ -63,6 +64,7 @@ class PortScanModule(ScanModule):
                 except Exception:
                     logger.debug("portscan writer close failed", exc_info=True)
                 info = lookup(port)
+                logger.info("portscan: %s:%d open (%s)", target.host, port, info.name)
                 return Finding(
                     module=self.name,
                     target=Target(host=target.host, port=port),

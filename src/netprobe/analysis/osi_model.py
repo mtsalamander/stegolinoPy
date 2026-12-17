@@ -180,6 +180,7 @@ _MODULE_LAYER: dict[str, int] = {
     "icmp": 3,         # IP diagnostics -> Network
     "snmp": 7,         # SNMP application protocol -> Application
     "arpscan": 2,      # ARP/MAC -> Data Link
+    "cve": 7,           # CVE lookup over banners/HTTP -> Application
 }
 
 

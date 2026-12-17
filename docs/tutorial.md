@@ -22,7 +22,7 @@ A visual, step-by-step guide to installing, scanning, and analyzing with netprob
 ## 1. What netprobe is
 
 netprobe is a modular network scanner built entirely on the Python standard library —
-zero runtime dependencies. It ships seven built-in scan modules:
+zero runtime dependencies. It ships eight built-in scan modules:
 
 | Module | What it does | Captures wire bytes? |
 |---|---|---|
@@ -33,6 +33,7 @@ zero runtime dependencies. It ships seven built-in scan modules:
 | `tlsprobe` | TLS certificate inspection, captures the real handshake | yes |
 | `snmp` | SNMP v2c hardware discovery (sysDescr/sysName/sysObjectID, device classification) | yes |
 | `arpscan` | ARP cache → MAC discovery with OUI vendor lookup | no |
+| `cve` | NVD CVE lookup for the software behind each open port (port/banner → CPE product/version → NVD API) | no |
 
 Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in the GUI.
 
@@ -65,9 +66,10 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 - `core/` — the contracts: `Target`, `Finding`, `ScanContext`, the `ScanModule` protocol, and the `ModuleRegistry`. Nothing here changes often.
 - `engine/` — orchestration: `parse_targets()` turns hosts/CIDRs/ports into `Target` objects; `ScanRunner` executes modules with bounded concurrency.
 - `modules/` — one file per scan type. The GUI's module checkboxes are generated from this registry.
-- `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4/TCP/UDP/ICMP framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), Tkinter views.
+- `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4/TCP/UDP/ICMP framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), Tkinter views. `analysis/nvd.py` is the NVD CVE API client used by the `cve` module.
 - `output/` — text and JSON report formatters.
-- `gui.py` / `gui_flow.py` / `gui_analysis.py` — the main window, the dataflow animation, and the pipeline animation + data explorer.
+- `gui.py` / `gui_flow.py` / `gui_analysis.py` / `gui_osi.py` — the main window, the dataflow animation, the pipeline animation + data explorer, and the ISO/OSI teaching window.
+- `logging_setup.py` — shared console logging (`NETPROBE_LOG_LEVEL` env override).
 
 Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 9](#9-writing-your-own-module)).
 
@@ -281,7 +283,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/netprobe/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~350).
+1. Create `src/netprobe/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~430).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/netprobe/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `netprobe/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically.
 

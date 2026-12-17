@@ -27,6 +27,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from netprobe import gui_theme
 from netprobe.i18n import tr
 
 
@@ -126,37 +127,41 @@ class TransportControls(ttk.Frame):
 # Each frame is a fixed-width grid; the leg rows shift per frame so the
 # stegosaurus appears to dance while a scan runs. Features: 4 back plates on
 # an arched back, small head with eye (left), short front legs and long hind
-# legs, thagomizer tail spikes (right).
+# legs, thagomizer tail spikes (right). The body is drawn with block chars
+# so it reads clearly even on small canvases.
 _STEGOSAURUS_FRAMES = [
     (
-        "               /\\           /\\           /\\           /\\            \n"
-        "              /  \\         /  \\         /  \\         /  \\           \n"
-        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
-        "        /  o                                                  \\_/\\\n"
-        "        \\______________________                                   \\_/\\\n"
-        "             |     |                        |     |                 \\_/\\\n"
-        "            _|     |_                      _|     |_                 \n"
-        "           (_)     (_)(_)                   (_)     (_)(_)            \n"
+        "            ##           ##           ##           ##               \n"
+        "           ####         ####         ####         ####               \n"
+        "          ######       ######       ######       ######              \n"
+        "    _____########_____########_____########_____########_____        \n"
+        "   /  @                                            __          __  \n"
+        "   \\___________________                           \\ \\        / /  \n"
+        "       |      |        |      |                     \\ \\______/ /   \n"
+        "      _|      |_      _|      |_                     \\________/    \n"
+        "     (_)      (_)(_)      (_)(_)                           ==     \n"
     ),
     (
-        "               /\\           /\\           /\\           /\\            \n"
-        "              /  \\         /  \\         /  \\         /  \\           \n"
-        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
-        "        /  o                                                  \\_/\\\n"
-        "        \\______________________                                   \\_/\\\n"
-        "             |     |                        |     |                 \\_/\\\n"
-        "            _|     |_                      _|     |_                /\\ \n"
-        "           (_)     (_)                      (_)     (_)            /   \n"
+        "            ##           ##           ##           ##               \n"
+        "           ####         ####         ####         ####               \n"
+        "          ######       ######       ######       ######              \n"
+        "    _____########_____########_____########_____########_____        \n"
+        "   /  @                                            __          __  \n"
+        "   \\___________________                           \\ \\        / /  \n"
+        "       |      |        |      |                     \\ \\______/ /   \n"
+        "      _|      |_      _|      |_                  /\\  \\________/    \n"
+        "     (_)      (_)(_)      (_)(_)                /  \\  \\           \n"
     ),
     (
-        "               /\\           /\\           /\\           /\\            \n"
-        "              /  \\         /  \\         /  \\         /  \\           \n"
-        "         ____/    \\_______/    \\_______/    \\_______/    \\_____    \n"
-        "        /  o                                                  \\_/\\\n"
-        "        \\______________________                                   \\_/\\\n"
-        "             |     |                        |     |                 \\_/\\\n"
-        "            _|     |_                      _|     |_                /  \n"
-        "           (_)     (_)                      (_)     (_)              /  \n"
+        "            ##           ##           ##           ##               \n"
+        "           ####         ####         ####         ####               \n"
+        "          ######       ######       ######       ######              \n"
+        "    _____########_____########_____########_____########_____        \n"
+        "   /  @                                            __          __  \n"
+        "   \\___________________                           \\ \\        / /  \n"
+        "       |      |        |      |                     \\ \\______/ /   \n"
+        "      _|      |_      _|      |_                  /  \\  \\________/  \n"
+        "     (_)      (_)(_)      (_)(_)                /    \\  \\          \n"
     ),
 ]
 
@@ -170,7 +175,7 @@ class ScanActivityCanvas(tk.Canvas):
     """
 
     def __init__(self, master, height: int = 120, **kwargs):
-        super().__init__(master, height=height, bg="#263238", highlightthickness=0, **kwargs)
+        super().__init__(master, height=height, bg=gui_theme.CANVAS_BG, highlightthickness=0, **kwargs)
         self._active = False
         self._frame = 0
         self._phase = 0
@@ -214,7 +219,7 @@ class ScanActivityCanvas(tk.Canvas):
     def _redraw(self) -> None:
         self.delete("all")
         w = max(self.winfo_width(), 400)
-        h = max(self.winfo_height(), 80)
+        h = max(self.winfo_height(), 40)
 
         if self._active:
             frame = _STEGOSAURUS_FRAMES[self._frame]
