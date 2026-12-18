@@ -1,18 +1,25 @@
-"""Visual theme for the netprobe Tk front ends: palette + ttk styling.
+"""Visual theme for the netprobe Tk front ends: palette + ttk/CTk styling.
 
 What it is for:
-    One place that defines the app's colors and the ttk widget styles used
-    by every window (main window, flow, analysis, OSI explorer). Keeps the
+    One place that defines the app's colors and the widget styles used by
+    every window (main window, flow, analysis, OSI explorer). Keeps the
     front ends from hard-coding colors and gives the UI a consistent,
-    modern look: dark activity canvas, accent buttons, severity-tinted
-    tree rows, striped tables, and structured section headers.
+    modern look: rounded CTk cards and buttons, a light modern palette,
+    severity-tinted tree rows, striped tables, and structured section
+    headers.
 
 Flow:
     Each window calls apply_theme() once during construction; it configures
-    the shared ttk.Style (idempotent) and returns the palette so widgets
-    can reference the same colors. Severity colors live here too so the
-    findings table and any future widgets stay in sync. Tooltips and the
-    striped-row palette are shared helpers used by the GUI front ends.
+    the shared ttk.Style and the customtkinter appearance (idempotent) and
+    returns the palette so widgets can reference the same colors. Severity
+    colors live here too so the findings table and any future widgets stay
+    in sync. Tooltips and the striped-row palette are shared helpers used
+    by the GUI front ends.
+
+Dependency note:
+    customtkinter is an optional dependency: when it is not installed the
+    app falls back to the pure-ttk styling below (the CTk helpers no-op),
+    so the zero-dependency build still works.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -26,6 +33,11 @@ import contextlib
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
+
+try:  # optional dependency: rounded CTk widgets when available
+    import customtkinter as ctk
+except ImportError:
+    ctk = None
 
 # --- palette -----------------------------------------------------------------
 BG = "#f8fafc"           # window background (cool neutral)
@@ -69,9 +81,19 @@ def _setup_fonts() -> None:
         tk.Tcl().eval("ttk::style configure . -font {TkDefaultFont 11}")
 
 
+def _setup_ctk() -> None:
+    """Configure customtkinter once (no-op when the package is absent)."""
+    if ctk is None:
+        return
+    with contextlib.suppress(Exception):
+        ctk.set_appearance_mode("light")
+        ctk.set_default_color_theme("blue")
+
+
 def apply_theme() -> ttk.Style:
     """Configure and return the shared ttk.Style for all netprobe windows."""
     _setup_fonts()
+    _setup_ctk()
     style = ttk.Style()
     with contextlib.suppress(tk.TclError):
         style.theme_use("clam")

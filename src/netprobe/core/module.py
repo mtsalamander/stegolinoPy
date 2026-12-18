@@ -34,6 +34,12 @@ class ScanModule(abc.ABC):
 
     name: str = ""
 
+    # Modules that must outlive the per-target scan timeout (e.g. the CVE
+    # module, whose NVD client throttles between requests) declare a floor
+    # here; the runner uses max(module_timeout_floor, ctx.timeout) as the
+    # per-module wait_for budget. 0 means "use ctx.timeout".
+    timeout_floor: float = 0.0
+
     @abc.abstractmethod
     async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
         """Probe one target and return zero or more findings."""

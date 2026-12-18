@@ -26,9 +26,12 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+from typing import Any
 
 from netprobe import gui_theme
 from netprobe.i18n import tr
+
+ctk = gui_theme.ctk
 
 
 def set_text(widget: tk.Text, content: str) -> None:
@@ -59,10 +62,10 @@ class TransportControls(ttk.Frame):
         super().__init__(master, **kwargs)
         self._speed = 1.0
 
-        self._play_btn = ttk.Button(self, text=tr("play"), command=self._handle_toggle)
+        self._play_btn = self._make_button(tr("play"), self._handle_toggle)
         self._play_btn.pack(side="left")
-        ttk.Button(self, text=tr("step"), command=self._handle_step).pack(side="left", padx=(8, 0))
-        ttk.Button(self, text=tr("reset"), command=self._handle_reset).pack(side="left", padx=(8, 0))
+        self._make_button(tr("step"), self._handle_step, padx=(8, 0)).pack(side="left")
+        self._make_button(tr("reset"), self._handle_reset, padx=(8, 0)).pack(side="left")
 
         ttk.Label(self, text=tr("speed")).pack(side="left", padx=(16, 4))
         self._scale = ttk.Scale(self, from_=speed_from, to=speed_to, command=self._handle_speed)
@@ -75,6 +78,20 @@ class TransportControls(ttk.Frame):
         self._on_step = on_step
         self._on_reset = on_reset
         self._on_speed = on_speed
+
+    def _make_button(self, text: str, command, padx: int | tuple = (0, 0)) -> Any:
+        """Rounded CTkButton when available, else ttk.Button."""
+        if ctk is not None:
+            btn: Any = ctk.CTkButton(
+                self, text=text, command=command, corner_radius=8, height=26,
+                fg_color="#e2e8f0", hover_color="#cbd5e1", text_color=gui_theme.TEXT,
+                border_width=0,
+            )
+            btn.pack(side="left", padx=padx)
+        else:
+            btn = ttk.Button(self, text=text, command=command)
+            btn.pack(side="left", padx=padx)
+        return btn
 
     def set_callbacks(self, on_toggle=None, on_step=None, on_reset=None, on_speed=None) -> None:
         """(Re)wire the button/scale callbacks after construction."""

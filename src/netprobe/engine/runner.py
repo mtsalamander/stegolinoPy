@@ -75,9 +75,13 @@ class ScanRunner:
             async with semaphore:
                 if ctx.cancelled:
                     return []
+                # Modules may declare a timeout floor (e.g. the CVE module,
+                # whose NVD client throttles between requests); the runner
+                # then never cuts it off before that floor.
+                module_timeout = max(module.timeout_floor, ctx.timeout)
                 try:
                     result = await asyncio.wait_for(
-                        module.run(target, ctx), timeout=ctx.timeout
+                        module.run(target, ctx), timeout=module_timeout
                     )
                     self._report_progress()
                     return result

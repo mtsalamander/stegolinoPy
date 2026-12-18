@@ -89,6 +89,7 @@ SERVICE_CATALOG: dict[int, ServiceInfo] = {
     9200: ServiceInfo("elasticsearch", tr("svc.elasticsearch")),
     9300: ServiceInfo("elasticsearch-transport", tr("svc.elasticsearch-transport")),
     11211: ServiceInfo("memcached", tr("svc.memcached")),
+    11434: ServiceInfo("ollama", tr("svc.ollama")),
     27017: ServiceInfo("mongodb", tr("svc.mongodb")),
     50000: ServiceInfo("db2", tr("svc.db2")),
 }

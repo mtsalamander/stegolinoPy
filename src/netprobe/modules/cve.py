@@ -59,6 +59,12 @@ def _looks_like_http(line: str) -> bool:
 # Maximum header lines read from an HTTP response.
 _MAX_HEADERS = 16
 
+# The NVD free API throttles to ~5 requests per 30 s; consecutive lookups are
+# separated by several seconds (NvdClient default 6.5 s). A scan timeout below
+# that would kill the module mid-throttle and drop every CVE finding, so the
+# lookup is bounded by a floor timeout independent of ctx.timeout.
+_NVD_LOOKUP_TIMEOUT = 15.0
+
 
 def _shorten(text: str, limit: int = 160) -> str:
     """Truncate a CVE description for the one-line summary."""
@@ -72,6 +78,12 @@ class CveScanModule(ScanModule):
     """Look up CVEs for the software behind each scanned port."""
 
     name = "cve"
+
+    # The NVD free API throttles to ~5 requests per 30 s; consecutive lookups
+    # are separated by several seconds (NvdClient default 6.5 s). A scan
+    # timeout below that would cut the module off mid-throttle and drop every
+    # CVE finding, so the module declares a floor the runner honours.
+    timeout_floor = _NVD_LOOKUP_TIMEOUT
 
     def __init__(self, client: NvdClient | None = None) -> None:
         self._client_cache = client
@@ -110,7 +122,10 @@ class CveScanModule(ScanModule):
         version = self._version_from(banner, target.port)
 
         try:
-            hits = await asyncio.to_thread(self._client().search, vendor, product_name, version)
+            hits = await asyncio.wait_for(
+                asyncio.to_thread(self._client().search, vendor, product_name, version),
+                timeout=max(ctx.timeout, _NVD_LOOKUP_TIMEOUT),
+            )
             logger.info(
                 "cve: NVD lookup for %s %s %s returned %d hit(s)",
                 vendor, product_name, version or "*", len(hits),

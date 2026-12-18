@@ -71,9 +71,12 @@ from netprobe.modules import default_registry
 from netprobe.services import TOP_PORTS as _TOP_PORTS
 from netprobe.services import describe_port
 
+ctk = gui_theme.ctk
+
 logger = logging.getLogger(__name__)
 
 COLUMNS = ("severity", "module", "osi", "target", "capture", "frames", "summary")
+CVE_COLUMNS = ("severity", "id", "score", "status", "summary")
 
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -104,6 +107,9 @@ _COLUMN_TITLE_KEYS = {
     "capture": "capture",
     "frames": "frames",
     "summary": "summary",
+    "id": "cve_id_col",
+    "score": "cve_score_col",
+    "status": "cve_status_col",
 }
 
 
@@ -138,6 +144,16 @@ def _finding_key(finding: Finding, column: str) -> Any:
             return (host, int(port))
         except ValueError:
             return (host, -1)
+    if column == "id":
+        hit = finding.data.get("cve")
+        return (str(hit.get("id", "")) if isinstance(hit, dict) else "",)
+    if column == "score":
+        hit = finding.data.get("cve")
+        score = hit.get("base_score") if isinstance(hit, dict) else None
+        return ((score if isinstance(score, (int, float)) else -1.0),)
+    if column == "status":
+        hit = finding.data.get("cve")
+        return (str(hit.get("status", "")) if isinstance(hit, dict) else "",)
     value = getattr(finding, column, None)
     if value is None:
         return ("",)
@@ -164,7 +180,7 @@ class App(tk.Tk):
         self._scan_done = 0
         self._scan_start = 0.0
         self._queue: queue.Queue = queue.Queue()
-        self._static_text_map: list[tuple[ttk.Widget, str]] = []
+        self._static_text_map: list[tuple[Any, str]] = []
         self._sort_column: str | None = None
         self._sort_reverse = False
 
@@ -191,15 +207,34 @@ class App(tk.Tk):
         lang_frame.grid(row=0, column=1, sticky="e")
         ttk.Label(lang_frame, text=tr("language_label"), style="Muted.TLabel").pack(side="left")
         self._lang_var = tk.StringVar(value=detect_language())
-        lang_box = ttk.Combobox(
-            lang_frame,
-            textvariable=self._lang_var,
-            values=[language_name(code) for code in available_languages()],
-            state="readonly",
-            width=8,
-        )
-        lang_box.pack(side="left", padx=(6, 0))
-        lang_box.bind("<<ComboboxSelected>>", self._on_language_selected)
+        if ctk is not None:
+            lang_box: Any = ctk.CTkOptionMenu(
+                lang_frame,
+                values=[language_name(code) for code in available_languages()],
+                command=self._on_language_selected,
+                width=120,
+                corner_radius=8,
+                fg_color="#e2e8f0",
+                button_color="#cbd5e1",
+                button_hover_color="#94a3b8",
+                text_color=gui_theme.TEXT,
+                dropdown_hover_color="#e2e8f0",
+                dropdown_text_color=gui_theme.TEXT,
+            )
+            lang_box.set(language_name(self._lang_var.get()))
+            lang_box.pack(side="left", padx=(6, 0))
+            self._lang_box = lang_box
+        else:
+            lang_box = ttk.Combobox(
+                lang_frame,
+                textvariable=self._lang_var,
+                values=[language_name(code) for code in available_languages()],
+                state="readonly",
+                width=8,
+            )
+            lang_box.pack(side="left", padx=(6, 0))
+            lang_box.bind("<<ComboboxSelected>>", self._on_language_selected)
+            self._lang_box = lang_box
         self._static_text_map.append((title, "window_title"))
 
         # ---- connection card --------------------------------------------------
@@ -210,28 +245,37 @@ class App(tk.Tk):
 
         ttk.Label(conn, text=tr("targets_label"), style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 4))
         self.host_var = tk.StringVar(value="127.0.0.1")
-        host_entry = ttk.Entry(conn, textvariable=self.host_var)
+        if ctk is not None:
+            host_entry: Any = ctk.CTkEntry(
+                conn, textvariable=self.host_var, corner_radius=8, fg_color="white",
+                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
+            )
+        else:
+            host_entry = ttk.Entry(conn, textvariable=self.host_var)
         host_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10))
         host_entry.bind("<Return>", lambda _e: self._start_scan())
-        self._static_text_map.append((host_entry, "targets_label"))
 
         ttk.Label(conn, text=tr("ports_label"), style="CardMuted.TLabel").grid(row=0, column=2, sticky="w")
         self.port_var = tk.StringVar(value="22,80,443,11434")
-        port_entry = ttk.Entry(conn, textvariable=self.port_var)
+        if ctk is not None:
+            port_entry: Any = ctk.CTkEntry(
+                conn, textvariable=self.port_var, corner_radius=8, fg_color="white",
+                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
+            )
+        else:
+            port_entry = ttk.Entry(conn, textvariable=self.port_var)
         port_entry.grid(row=0, column=3, sticky="ew", padx=(4, 10))
         port_entry.bind("<Return>", lambda _e: self._start_scan())
 
         ttk.Label(conn, text=tr("timeout_label"), style="CardMuted.TLabel").grid(row=0, column=4, sticky="w")
         self.timeout_var = tk.DoubleVar(value=2.0)
-        ttk.Spinbox(conn, from_=0.1, to=60.0, increment=0.5, textvariable=self.timeout_var, width=5).grid(
-            row=0, column=5, padx=(4, 10)
-        )
+        timeout_box = ttk.Spinbox(conn, from_=0.1, to=60.0, increment=0.5, textvariable=self.timeout_var, width=5)
+        timeout_box.grid(row=0, column=5, padx=(4, 10))
 
         ttk.Label(conn, text=tr("concurrency_label"), style="CardMuted.TLabel").grid(row=0, column=6, sticky="w")
         self.concurrency_var = tk.IntVar(value=64)
-        ttk.Spinbox(conn, from_=1, to=4096, textvariable=self.concurrency_var, width=5).grid(
-            row=0, column=7, padx=(4, 0)
-        )
+        concurrency_box = ttk.Spinbox(conn, from_=1, to=4096, textvariable=self.concurrency_var, width=5)
+        concurrency_box.grid(row=0, column=7, padx=(4, 0))
 
         # Presets + scan-restriction policy share one compact row.
         control_row = ttk.Frame(conn, style="Card.TFrame")
@@ -261,13 +305,25 @@ class App(tk.Tk):
         ttk.Label(policy_row, text=tr("policy_label"), style="CardMuted.TLabel").pack(side="left")
         self.policy_var = tk.StringVar(value="private")
         self._policy_radios: list[ttk.Radiobutton] = []
-        for label, value in ((tr("policy_private"), "private"), (tr("policy_public"), "public"), (tr("policy_any"), "any")):
-            radio = ttk.Radiobutton(
-                policy_row, text=label, value=value, variable=self.policy_var,
-                command=self._on_policy_changed,
+        if ctk is not None:
+            # Modern segmented control (rounded pill) when customtkinter is available.
+            seg = ctk.CTkSegmentedButton(
+                policy_row,
+                values=[tr("policy_private"), tr("policy_public"), tr("policy_any")],
+                command=self._on_policy_segmented,
+                corner_radius=8,
             )
-            radio.pack(side="left", padx=(4, 0))
-            self._policy_radios.append(radio)
+            seg.pack(side="left", padx=(4, 0))
+            seg.set(tr("policy_private"))
+            self._policy_segmented = seg
+        else:
+            for label, value in ((tr("policy_private"), "private"), (tr("policy_public"), "public"), (tr("policy_any"), "any")):
+                radio = ttk.Radiobutton(
+                    policy_row, text=label, value=value, variable=self.policy_var,
+                    command=self._on_policy_changed,
+                )
+                radio.pack(side="left", padx=(4, 0))
+                self._policy_radios.append(radio)
         self.policy_info_var = tk.StringVar(value=tr("policy_status", mode="private"))
         ttk.Label(policy_row, textvariable=self.policy_info_var, foreground=gui_theme.SEVERITY_COLORS["low"]).pack(
             side="left", padx=(8, 0)
@@ -293,20 +349,29 @@ class App(tk.Tk):
                 # CVEs are always displayed: any attempt to uncheck the box is
                 # reverted, so the lookup can never be disabled from the GUI.
                 var.trace_add("write", lambda *_, v=var: v.set(True) if not v.get() else None)
-            ttk.Checkbutton(
-                module_row, text=name, variable=var,
-                command=lambda n=name: self._show_help(_module_help(n)),  # type: ignore[misc]
-            ).grid(row=i // per_row, column=i % per_row, sticky="w", padx=(0, 6))
+            if ctk is not None:
+                box: Any = ctk.CTkCheckBox(
+                    module_row, text=name, variable=var,
+                    command=lambda n=name: self._show_help(_module_help(n)),
+                    fg_color=gui_theme.ACCENT, hover_color=gui_theme.ACCENT_DARK,
+                    checkmark_color=gui_theme.ACCENT_TEXT, text_color=gui_theme.TEXT,
+                    corner_radius=6, border_width=2,
+                )
+            else:
+                box = ttk.Checkbutton(
+                    module_row, text=name, variable=var,
+                    command=lambda n=name: self._show_help(_module_help(n)),  # type: ignore[misc]
+                )
+            box.grid(row=i // per_row, column=i % per_row, sticky="w", padx=(0, 6))
 
         actions = ttk.Frame(control)
         actions.pack(side="left", padx=(8, 0))
-        self.start_btn = ttk.Button(actions, text=tr("start_scan"), style="Accent.TButton",
-                                     command=self._start_scan)
-        self.start_btn.pack(side="left")
-        gui_theme.add_tooltip(self.start_btn, tr("help.start_scan"))
-        self.stop_btn = ttk.Button(actions, text=tr("stop"), style="Danger.TButton", command=self._stop)
-        self.stop_btn.pack(side="left", padx=(6, 0))
-        gui_theme.add_tooltip(self.stop_btn, tr("help.stop"))
+        self.start_btn = self._make_action_button(
+            actions, tr("start_scan"), "Accent.TButton", self._start_scan, "help.start_scan"
+        )
+        self.stop_btn = self._make_action_button(
+            actions, tr("stop"), "Danger.TButton", self._stop, "help.stop", padx=(6, 0)
+        )
         self._static_text_map.append((self.start_btn, "start_scan"))
         self._static_text_map.append((self.stop_btn, "stop"))
 
@@ -322,35 +387,20 @@ class App(tk.Tk):
             ("clear", self._clear, "help.clear"),
             ("export_json", self._export, "help.export_json"),
         ):
-            btn = ttk.Button(tools, text=tr(label_key), command=command)
-            btn.pack(side="left", padx=(0, 6))
+            btn = self._make_action_button(tools, tr(label_key), "", command, tip_key, padx=(0, 6))
             self._static_text_map.append((btn, label_key))
-            gui_theme.add_tooltip(btn, tr(tip_key))
 
-        # ---- findings table ---------------------------------------------------------
-        results = ttk.LabelFrame(self, text=tr("findings_frame"), style="Card.TLabelframe")
-        results.pack(fill="both", expand=True, padx=8, pady=(4, 0))
-        results.rowconfigure(0, weight=1)
-        results.columnconfigure(0, weight=1)
+        # ---- findings tables -------------------------------------------------------
+        # Two tables: protocol/scan findings on the left, CVE hits on the right.
+        # Both share the _findings model and the severity tag palette.
+        tables = ttk.Frame(self)
+        tables.pack(fill="both", expand=True, padx=8, pady=(4, 0))
+        tables.columnconfigure(0, weight=3)
+        tables.columnconfigure(1, weight=2)
+        tables.rowconfigure(0, weight=1)
 
-        self.tree = ttk.Treeview(results, columns=COLUMNS, show="headings", selectmode="browse")
-        for col in COLUMNS:
-            self.tree.heading(col, text=tr(_column_key(col)), command=lambda c=col: self._sort_by(c))  # type: ignore[misc]
-        self.tree.column("severity", width=90, stretch=False, anchor="center")
-        self.tree.column("module", width=110, stretch=False)
-        self.tree.column("osi", width=130, stretch=False, anchor="center")
-        self.tree.column("target", width=220)
-        self.tree.column("capture", width=80, stretch=False, anchor="center")
-        self.tree.column("frames", width=80, stretch=False, anchor="center")
-        self.tree.column("summary", width=380)
-        gui_theme.configure_severity_tags(self.tree)
-
-        tree_scroll = ttk.Scrollbar(results, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=tree_scroll.set)
-        self.tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=2)
-        tree_scroll.grid(row=0, column=1, sticky="ns", pady=2)
-        self.tree.bind("<Double-1>", self._on_row_double_click)
-        self.tree.bind("<<TreeviewSelect>>", self._on_row_select)
+        self.tree = self._make_findings_table(tables, COLUMNS, tr("findings_frame"))
+        self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
 
         # ---- bottom: compact inspector strip ---------------------------------------
         # Details + help share one row; protocol analysis + OSI filters share the
@@ -398,8 +448,92 @@ class App(tk.Tk):
         status_bar.pack(fill="x", side="bottom")
         self.status_var = tk.StringVar(value=tr("ready"))
         ttk.Label(status_bar, textvariable=self.status_var, style="Muted.TLabel").pack(side="left")
-        self.progress = ttk.Progressbar(status_bar, mode="indeterminate", length=160)
+        self.progress = self._make_progressbar(status_bar)
         self.progress.pack(side="right")
+
+
+    def _table_column(self, master: ttk.Frame) -> int:
+        """Column index for the next findings table inside the shared tables frame."""
+        if not hasattr(self, "_table_col_counter"):
+            self._table_col_counter = 0
+        col = self._table_col_counter
+        self._table_col_counter += 1
+        return col
+
+    def _make_findings_table(self, master: ttk.Frame, columns: tuple[str, ...],
+                              title_key: str) -> ttk.Treeview:
+        """One findings table: headings, severity tags, scrollbar, row bindings."""
+        frame = ttk.LabelFrame(master, text=tr(title_key), style="Card.TLabelframe")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        frame.grid(row=0, column=self._table_column(master), sticky="nsew")
+
+        tree: ttk.Treeview = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
+        for col in columns:
+            tree.heading(col, text=tr(_column_key(col)), command=lambda c=col: self._sort_by(c))  # type: ignore[misc]
+        if columns == COLUMNS:
+            tree.column("severity", width=90, stretch=False, anchor="center")
+            tree.column("module", width=110, stretch=False)
+            tree.column("osi", width=130, stretch=False, anchor="center")
+            tree.column("target", width=220)
+            tree.column("capture", width=80, stretch=False, anchor="center")
+            tree.column("frames", width=80, stretch=False, anchor="center")
+            tree.column("summary", width=380)
+        else:  # CVE_COLUMNS
+            tree.column("severity", width=90, stretch=False, anchor="center")
+            tree.column("id", width=140, stretch=False)
+            tree.column("score", width=70, stretch=False, anchor="center")
+            tree.column("status", width=110, stretch=False)
+            tree.column("summary", width=420)
+        gui_theme.configure_severity_tags(tree)
+
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=2)
+        scroll.grid(row=0, column=1, sticky="ns", pady=2)
+        tree.bind("<Double-1>", self._on_row_double_click)
+        tree.bind("<<TreeviewSelect>>", self._on_row_select)
+        return tree
+    def _make_progressbar(self, master: ttk.Frame) -> Any:
+        """Rounded CTkProgressBar when available, else ttk.Progressbar."""
+        if ctk is not None:
+            bar: Any = ctk.CTkProgressBar(
+                master, height=14, corner_radius=7, progress_color=gui_theme.ACCENT,
+                fg_color="#e2e8f0", border_width=0,
+            )
+        else:
+            bar = ttk.Progressbar(master, mode="indeterminate", length=160)
+        return bar
+
+    def _make_action_button(self, master: ttk.Frame, text: str, style: str,
+                             command, tip_key: str, padx: int | tuple = (0, 6)) -> Any:
+        """Create an action button: rounded CTkButton when available, else ttk.Button."""
+        if ctk is not None:
+            # Accent -> indigo fill, danger -> rose fill, neutral -> light slate.
+            if style == "Accent.TButton":
+                fg, hover, fg_text = gui_theme.ACCENT, gui_theme.ACCENT_DARK, gui_theme.ACCENT_TEXT
+            elif style == "Danger.TButton":
+                fg, hover, fg_text = gui_theme.DANGER, "#be123c", gui_theme.ACCENT_TEXT
+            else:
+                fg, hover, fg_text = "#e2e8f0", "#cbd5e1", gui_theme.TEXT
+            btn: Any = ctk.CTkButton(
+                master, text=text, command=command, corner_radius=10,
+                fg_color=fg, hover_color=hover, text_color=fg_text, border_width=0,
+            )
+            btn.pack(side="left", padx=padx)
+            gui_theme.add_tooltip(btn, tr(tip_key))
+        else:
+            btn = ttk.Button(master, text=text, style=style, command=command)
+            btn.pack(side="left", padx=padx)
+            gui_theme.add_tooltip(btn, tr(tip_key))
+        return btn
+
+    def _set_start_enabled(self, enabled: bool) -> None:
+        """Enable/disable the primary scan button (ttk .state vs CTk .configure)."""
+        if ctk is not None:
+            self.start_btn.configure(state="normal" if enabled else "disabled")
+        else:
+            self.start_btn.state(["!disabled" if enabled else "disabled"])
 
     def _bind_shortcuts(self) -> None:
         """Keyboard shortcuts: Cmd/Ctrl+Enter start, Cmd/Ctrl+L clear, Esc stop."""
@@ -422,20 +556,27 @@ class App(tk.Tk):
         self._show_help("\n".join(lines))
 
     def _find_selected(self) -> Finding | None:
-        """Resolve the currently selected tree row back to its finding."""
-        selection = self.tree.selection()
-        if not selection:
-            return None
-        iid = selection[0]
-        if not iid.startswith("_finding:"):
-            return None
-        try:
-            index = int(iid.split(":", 1)[1])
-        except ValueError:
-            return None
-        if 0 <= index < len(self._findings):
-            return self._findings[index]
+        """Resolve the currently selected row (either table) back to its finding."""
+        for tree in self._trees():
+            selection = tree.selection()
+            if selection:
+                iid = selection[0]
+                if not iid.startswith("_finding:"):
+                    return None
+                try:
+                    index = int(iid.split(":", 1)[1])
+                except ValueError:
+                    return None
+                if 0 <= index < len(self._findings):
+                    return self._findings[index]
+                return None
         return None
+
+    def _trees(self) -> tuple[ttk.Treeview, ...]:
+        """The findings table plus the CVE table (single-table fallback returns one)."""
+        if hasattr(self, "cve_tree"):
+            return (self.tree, self.cve_tree)
+        return (self.tree,)
 
     def _on_row_select(self, _event) -> None:
         """Single-click a row: explain the finding (module + port meaning)."""
@@ -565,12 +706,24 @@ class App(tk.Tk):
         return (finding.severity, finding.module, self._osi_cell(finding), str(finding.target),
                 capture_info, frames_info, finding.summary)
 
+    def _cve_tree_values(self, finding: Finding) -> tuple[str, ...]:
+        hit = finding.data.get("cve")
+        if isinstance(hit, dict):
+            cve_id = str(hit.get("id", "") or "-")
+            score = hit.get("base_score")
+            score_text = f"{score:.1f}" if isinstance(score, (int, float)) else tr("cve.severity_unknown")
+            status = str(hit.get("status", "") or "-")
+        else:
+            cve_id, score_text, status = "-", tr("cve.severity_unknown"), "-"
+        return (finding.severity, cve_id, score_text, status, finding.summary)
+
     def _row_iid(self, index: int) -> str:
         return f"_finding:{index}"
 
     def _render_rows(self) -> None:
-        """Rebuild the visible rows from the model, honoring the active sort."""
-        self.tree.delete(*self.tree.get_children())
+        """Rebuild both visible tables from the model, honoring the active sort."""
+        for tree in self._trees():
+            tree.delete(*tree.get_children())
         if not self._findings:
             return
         indexes = list(range(len(self._findings)))
@@ -579,13 +732,19 @@ class App(tk.Tk):
             indexes.sort(key=lambda i: _finding_key(self._findings[i], column), reverse=self._sort_reverse)
         for index in indexes:
             finding = self._findings[index]
-            self.tree.insert(
-                "", "end", iid=self._row_iid(index),
-                values=self._tree_values(finding), tags=(finding.severity,),
-            )
+            if finding.module == "cve":
+                self.cve_tree.insert(
+                    "", "end", iid=self._row_iid(index),
+                    values=self._cve_tree_values(finding), tags=(finding.severity,),
+                )
+            else:
+                self.tree.insert(
+                    "", "end", iid=self._row_iid(index),
+                    values=self._tree_values(finding), tags=(finding.severity,),
+                )
 
     def _sort_by(self, column: str) -> None:
-        """Sort the findings table by a column; click again to reverse."""
+        """Sort the findings tables by a column; click again to reverse."""
         if self._sort_column == column:
             self._sort_reverse = not self._sort_reverse
         else:
@@ -595,25 +754,58 @@ class App(tk.Tk):
         selected = self._find_selected()
         self._render_rows()
         if selected is not None:
-            self.tree.selection_set(self._row_iid(self._findings.index(selected)))
+            iid = self._row_iid(self._findings.index(selected))
+            for tree in self._trees():
+                if tree.exists(iid):
+                    tree.selection_set(iid)
         self._set_status(tr("sorted_by", column=tr(_column_key(column)),
                             direction=tr("sort_reverse" if self._sort_reverse else "sort_forward")))
 
     def _on_finding(self, finding: Finding) -> None:
         self._findings.append(finding)
         self._render_rows()
-        self.tree.yview_moveto(1.0)
+        if finding.module == "cve":
+            self.cve_tree.yview_moveto(1.0)
+        else:
+            self.tree.yview_moveto(1.0)
         self._set_status(tr("findings_count", count=len(self._findings)))
         self.activity.update_counts(len(self._findings))
         key = _MODULE_HELP_KEYS.get(finding.module)
         if key is not None:
             self._show_help(tr(key))
 
+    def _set_progress_value(self, value: float, total: float | None = None) -> None:
+        """Set progressbar value (CTkProgressBar.set vs ttk item access)."""
+        if ctk is not None:
+            self.progress.set(value / total if total else 0.0)
+        else:
+            self.progress["value"] = value
+
+    def _start_progress(self, determinate: bool = False) -> None:
+        """Begin showing progress (indeterminate pulse or determinate ramp)."""
+        if ctk is not None:
+            self.progress.set(0.0)
+            self.progress.start()
+        else:
+            self.progress.configure(mode="indeterminate")
+            self.progress.start(15)
+
+    def _stop_progress(self, determinate: bool = True) -> None:
+        """Stop the progress animation and restore the idle look."""
+        if ctk is not None:
+            self.progress.stop()
+            if determinate:
+                self.progress.set(0.0)
+        else:
+            self.progress.stop()
+            if determinate:
+                self.progress.configure(mode="indeterminate")
+
     def _on_progress(self, done: int, total: int, elapsed: float) -> None:
         """Progress callback from the scan worker: scanned count + ETA."""
         self._scan_done = done
         self._scan_total = total
-        self.progress["value"] = done
+        self._set_progress_value(done, total)
         pct = (done / total * 100) if total else 0.0
         eta = (elapsed / done * (total - done)) if done else 0.0
         eta_text = f"{eta:.1f}" if eta < 10 else f"{eta:.0f}"
@@ -622,9 +814,8 @@ class App(tk.Tk):
 
     def _on_done(self, count: int) -> None:
         self._scanning = False
-        self.start_btn.state(["!disabled"])
-        self.progress.stop()
-        self.progress.configure(mode="indeterminate")
+        self._set_start_enabled(True)
+        self._stop_progress()
         self.activity.stop()
         elapsed = time.monotonic() - getattr(self, "_scan_start", time.monotonic())
         self._set_status(tr("scan_done", done=self._scan_done, total=self._scan_total, elapsed=elapsed))
@@ -635,8 +826,8 @@ class App(tk.Tk):
 
     def _on_error(self, message: str) -> None:
         self._scanning = False
-        self.start_btn.state(["!disabled"])
-        self.progress.stop()
+        self._set_start_enabled(True)
+        self._stop_progress()
         self.activity.stop()
         self._set_status(tr("error_prefix", message=message))
         messagebox.showerror(tr("app_title"), message)
@@ -679,6 +870,12 @@ class App(tk.Tk):
             text = tr("policy_any_info")
         self.policy_info_var.set(tr("policy_status", mode=mode))
         self._show_help(text)
+
+    def _on_policy_segmented(self, value: str) -> None:
+        """Segmented-control callback: map the visible label back to the mode."""
+        labels = {tr("policy_private"): "private", tr("policy_public"): "public", tr("policy_any"): "any"}
+        self.policy_var.set(labels.get(value, "private"))
+        self._on_policy_changed()
 
     def _current_policy(self) -> RestrictionPolicy:
         """Build the RestrictionPolicy from the current radio selection."""
@@ -756,10 +953,8 @@ class App(tk.Tk):
         self._scan_total = len(targets) * len(modules)
         self._scan_done = 0
         self._scan_start = time.monotonic()
-        self.start_btn.state(["disabled"])
-        self.progress.configure(mode="determinate", maximum=self._scan_total)
-        self.progress["value"] = 0
-        self.progress.start(15)
+        self._set_start_enabled(False)
+        self._start_progress(determinate=True)
         self.activity.start()
         self._set_status(tr("scan_progress", done=0, total=self._scan_total, pct=0, eta="?"))
         logger.info(
@@ -829,8 +1024,8 @@ class App(tk.Tk):
             messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
         self._scanning = True
-        self.start_btn.state(["disabled"])
-        self.progress.start(15)
+        self._set_start_enabled(False)
+        self._start_progress()
         self.activity.start()
         self._set_status(tr("self_test_running"))
         threading.Thread(target=self._self_test_worker, daemon=True).start()
@@ -840,8 +1035,8 @@ class App(tk.Tk):
             messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
         self._scanning = True
-        self.start_btn.state(["disabled"])
-        self.progress.start(15)
+        self._set_start_enabled(False)
+        self._start_progress()
         self.activity.start()
         self._set_status(tr("running_pytest"))
         threading.Thread(target=self._test_runner_worker, daemon=True).start()
@@ -904,8 +1099,8 @@ class App(tk.Tk):
             self._queue.put(("error", tr("self_test_failed", error=exc)))
 
     def _analyze_selected(self) -> None:
-        """Analyze the currently selected finding in the results table."""
-        if not self.tree.selection():
+        """Analyze the currently selected finding in either results table."""
+        if not any(tree.selection() for tree in self._trees()):
             messagebox.showinfo(tr("app_title"), tr("select_finding_first"))
             return
         self._on_row_double_click(None)
@@ -929,7 +1124,8 @@ class App(tk.Tk):
             self.layer_tree.set_data(b"", frames=finding.frames)
 
     def _clear(self) -> None:
-        self.tree.delete(*self.tree.get_children())
+        for tree in self._trees():
+            tree.delete(*tree.get_children())
         self._findings.clear()
         self._sort_column = None
         self._sort_reverse = False
@@ -967,7 +1163,7 @@ class App(tk.Tk):
         self.destroy()
 
     # ------------------------------------------------------------- i18n re-render --
-    def _on_language_selected(self, _event) -> None:
+    def _on_language_selected(self, _event=None) -> None:
         """Language dropdown changed: switch and re-render."""
         codes = available_languages()
         names = [language_name(c) for c in codes]
@@ -987,18 +1183,44 @@ class App(tk.Tk):
             return
         self.title(tr("window_title"))
         self.start_btn.configure(text=tr("start_scan"))
+        if ctk is not None and hasattr(self, "_lang_box"):
+            # Keep the CTk option menu in sync with the active language.
+            self._lang_box.set(language_name(self._lang_var.get()))
+        self._retranslate_policy_segmented()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
         self._render_rows()
 
+    def _retranslate_policy_segmented(self) -> None:
+        """Re-label the policy segmented control after a language switch."""
+        if ctk is None or not hasattr(self, "_policy_segmented"):
+            return
+        seg = self._policy_segmented
+        labels = [tr("policy_private"), tr("policy_public"), tr("policy_any")]
+        try:
+            seg.configure(values=labels)
+            seg.set(labels[self._policy_mode_index(self.policy_var.get())])
+        except Exception:  # widget being destroyed mid-switch
+            pass
+
+    @staticmethod
+    def _policy_mode_index(mode: str) -> int:
+        try:
+            return {"private": 0, "public": 1, "any": 2}[mode]
+        except KeyError:
+            return 0
+
     def _retranslate_static_text(self) -> None:
         """Re-apply translated button/label text that is not variable-driven."""
         for widget, key in self._static_text_map:
-            widget.configure(text=tr(key))  # type: ignore[call-arg]
+            widget.configure(text=tr(key))
 
     def _retranslate_tree_columns(self) -> None:
-        for col in COLUMNS:
-            self.tree.heading(col, text=tr(_column_key(col)))
+        for tree, columns in ((self.tree, COLUMNS), (getattr(self, "cve_tree", None), CVE_COLUMNS)):
+            if tree is None:
+                continue
+            for col in columns:
+                tree.heading(col, text=tr(_column_key(col)))
 
 
 def main() -> int:

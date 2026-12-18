@@ -21,8 +21,10 @@ A visual, step-by-step guide to installing, scanning, and analyzing with netprob
 
 ## 1. What netprobe is
 
-netprobe is a modular network scanner built entirely on the Python standard library —
-zero runtime dependencies. It ships eight built-in scan modules:
+netprobe is a modular network scanner built on the Python standard library — zero runtime
+dependencies for the scanner itself; the GUIs use the optional `customtkinter` extra for a
+modern look and fall back to classic ttk styling when it is not installed. It ships eight
+built-in scan modules:
 
 | Module | What it does | Captures wire bytes? |
 |---|---|---|
@@ -158,7 +160,7 @@ netprobe-gui
 | 3 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
 | 4 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 5 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
-| 6 | **Results table** | Severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments); click a column header to learn what it means |
+| 6 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
 | 7 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 8 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and netprobe components live there |

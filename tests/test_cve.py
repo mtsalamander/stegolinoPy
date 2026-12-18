@@ -44,6 +44,8 @@ def test_product_from_service_exact_match() -> None:
     assert product_from_service("nginx") == ("nginx", "nginx")
     assert product_from_service("httpd") == ("apache", "http_server")
     assert product_from_service("SSH") == ("openbsd", "openssh")
+    assert product_from_service("grafana") == ("grafana", "grafana")
+    assert product_from_service("ollama") == ("ollama", "ollama")
 
 
 def test_product_from_service_substring_match() -> None:
@@ -80,6 +82,8 @@ def test_version_from_banner_empty_or_numeric_free() -> None:
 def test_product_from_text() -> None:
     assert product_from_text("SSH-2.0-OpenSSH_8.9p1 Debian-3") == ("openbsd", "openssh")
     assert product_from_text("nginx/1.18.0") == ("nginx", "nginx")
+    assert product_from_text("Grafana v10.4.1") == ("grafana", "grafana")
+    assert product_from_text("ollama/0.1.29") == ("ollama", "ollama")
     assert product_from_text("") is None
 
 

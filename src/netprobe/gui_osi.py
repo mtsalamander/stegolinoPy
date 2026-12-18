@@ -24,11 +24,15 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Sequence
 from tkinter import ttk
+from typing import Any
 
+from netprobe import gui_theme
 from netprobe.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
 from netprobe.core.models import Finding
 from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
+
+ctk = gui_theme.ctk
 
 
 def _layer_name(number: int) -> str:
@@ -106,15 +110,29 @@ class OsIModelWindow(tk.Toplevel):
         # Left: layer buttons (7 -> 1, top-down like a textbook)
         layer_frame = ttk.Frame(body)
         layer_frame.pack(side="left", fill="y", padx=(0, 10))
-        self._layer_buttons: dict[int, ttk.Button] = {}
+        self._layer_buttons: dict[int, Any] = {}
         for layer in OSI_LAYERS:
-            btn = ttk.Button(
-                layer_frame,
-                text=tr("osi_layer_line", number=layer.number, name=_layer_name(layer.number)),
-                width=22,
-                command=lambda n=layer.number: self._select_layer_by_number(n),  # type: ignore[misc]
-            )
-            btn.pack(pady=2)
+            text = tr("osi_layer_line", number=layer.number, name=_layer_name(layer.number))
+            if ctk is not None:
+                btn: Any = ctk.CTkButton(
+                    layer_frame,
+                    text=text,
+                    width=220,
+                    corner_radius=10,
+                    fg_color="#e2e8f0",
+                    hover_color="#cbd5e1",
+                    text_color=gui_theme.TEXT,
+                    command=lambda n=layer.number: self._select_layer_by_number(n),
+                )
+                btn.pack(pady=2, padx=2)
+            else:
+                btn = ttk.Button(
+                    layer_frame,
+                    text=text,
+                    width=22,
+                    command=lambda n=layer.number: self._select_layer_by_number(n),  # type: ignore[misc]
+                )
+                btn.pack(pady=2)
             self._layer_buttons[layer.number] = btn
 
         # Right: entries for the selected layer
@@ -144,7 +162,14 @@ class OsIModelWindow(tk.Toplevel):
     def _select_layer(self, layer: OsiLayer) -> None:
         self._selected = layer
         for number, btn in self._layer_buttons.items():
-            btn.state(["pressed" if number == layer.number else "!pressed"])
+            if ctk is not None:
+                selected = number == layer.number
+                btn.configure(
+                    fg_color=gui_theme.ACCENT if selected else "#e2e8f0",
+                    text_color=gui_theme.ACCENT_TEXT if selected else gui_theme.TEXT,
+                )
+            else:
+                btn.state(["pressed" if number == layer.number else "!pressed"])
         self._render_detail(layer)
 
     def _render_detail(self, layer: OsiLayer) -> None:
@@ -189,7 +214,7 @@ def main() -> int:
     from netprobe.logging_setup import setup_logging
 
     setup_logging()
-    root = tk.Tk()
+    root = ctk.CTk() if ctk is not None else tk.Tk()
     root.withdraw()
     OsIModelWindow(root)
     root.mainloop()

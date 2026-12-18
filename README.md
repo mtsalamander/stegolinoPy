@@ -4,7 +4,7 @@ A modular network scanner built with modern Python engineering principles: simpl
 
 **Status: private experimentation.** This project is a personal sandbox for exploring what can be achieved with Python with respect to networking — protocol parsing, async I/O, raw-socket behaviour, TLS handshake inspection, and GUI visualisation — all with the standard library alone. It is not a hardened security tool, not maintained for production use, and not intended for scanning networks you do not own or have permission to test. Use responsibly and only where you have authorization.
 
-Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`).
+Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`). Install the `gui` extra (`pip install netprobe[gui]`) for the modern CustomTkinter look; the GUIs fall back to classic ttk styling when CustomTkinter is not installed.
 
 Bilingual user interface: **English** and **German**. The language is auto-detected from the system locale (or `NETPROBE_LANG` / CLI `--lang`), and the GUI has a language dropdown.
 
@@ -24,7 +24,7 @@ Bilingual user interface: **English** and **German**. The language is auto-detec
 - **output/**: Report formatters (text, JSON)
 - **logging_setup.py**: Console logging setup shared by CLI and GUIs (`NETPROBE_LOG_LEVEL` env override)
 - **gui.py** / **gui_flow.py** / **gui_analysis.py** / **gui_osi.py**: Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window
-- **gui_theme.py** / **gui_common.py**: Shared ttk theme/palette and reusable GUI building blocks
+- **gui_theme.py** / **gui_common.py**: Shared theme/palette (ttk + optional CustomTkinter) and reusable GUI building blocks
 
 Adding a new scan type = one new file in `modules/`, registered in `modules/__init__.py`. No core changes needed.
 
@@ -101,6 +101,7 @@ Features:
 - **Export JSON** — full report including hex-encoded captures
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
+- **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan). Both share the same model, sorting and severity colours.
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — one button per layer (L1-L7) shows a live count of findings observed there; click one to filter the table to that layer, click again to clear.
 

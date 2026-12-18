@@ -22,12 +22,14 @@ from __future__ import annotations
 import ipaddress
 import tkinter as tk
 from tkinter import ttk
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from netprobe import gui_theme
 from netprobe.gui_common import TransportControls, append_log
 from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
+
+ctk = gui_theme.ctk
 
 # Raw direction strings used for animation logic -> display translation key.
 _DIRECTION_KEYS = {
@@ -173,19 +175,42 @@ class FlowAnimator(tk.Toplevel):
 
         ttk.Label(controls, text=tr("module")).pack(side="left")
         self._module_var = tk.StringVar(value=self._module_names[0])
-        combo = ttk.Combobox(
-            controls, textvariable=self._module_var, values=self._module_names, state="readonly", width=12
-        )
+        if ctk is not None:
+            combo: Any = ctk.CTkOptionMenu(
+                controls, values=self._module_names, variable=self._module_var,
+                command=lambda _v: self._reset(), width=110, corner_radius=8,
+                fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
+                text_color=gui_theme.TEXT,
+            )
+        else:
+            combo = ttk.Combobox(
+                controls, textvariable=self._module_var, values=self._module_names, state="readonly", width=12
+            )
+            combo.bind("<<ComboboxSelected>>", lambda _e: self._reset())
         combo.pack(side="left", padx=(6, 16))
-        combo.bind("<<ComboboxSelected>>", lambda _e: self._reset())
+        self._module_combo = combo
 
         ttk.Label(controls, text=tr("host")).pack(side="left")
         self._host_var = tk.StringVar(value="127.0.0.1")
-        ttk.Entry(controls, textvariable=self._host_var, width=18).pack(side="left", padx=(6, 16))
+        if ctk is not None:
+            host_entry: Any = ctk.CTkEntry(
+                controls, textvariable=self._host_var, width=140, corner_radius=8,
+                fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
+            )
+        else:
+            host_entry = ttk.Entry(controls, textvariable=self._host_var, width=18)
+        host_entry.pack(side="left", padx=(6, 16))
 
         ttk.Label(controls, text=tr("port")).pack(side="left")
         self._port_var = tk.StringVar(value="443")
-        ttk.Entry(controls, textvariable=self._port_var, width=8).pack(side="left", padx=(6, 16))
+        if ctk is not None:
+            port_entry: Any = ctk.CTkEntry(
+                controls, textvariable=self._port_var, width=70, corner_radius=8,
+                fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
+            )
+        else:
+            port_entry = ttk.Entry(controls, textvariable=self._port_var, width=8)
+        port_entry.pack(side="left", padx=(6, 16))
 
         self._transport = TransportControls(
             controls,
@@ -397,7 +422,7 @@ def main() -> int:
     from netprobe.modules import default_registry
 
     setup_logging()
-    root = tk.Tk()
+    root = ctk.CTk() if ctk is not None else tk.Tk()
     root.withdraw()
     app = FlowAnimator(root, default_registry().names())
     app.mainloop()

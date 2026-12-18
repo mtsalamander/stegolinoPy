@@ -31,6 +31,7 @@ import json
 import tkinter as tk
 import tkinter.font
 from tkinter import ttk
+from typing import Any
 
 from netprobe import gui_theme
 from netprobe.analysis.packets import parse_packets
@@ -39,6 +40,8 @@ from netprobe.core.models import Finding, Target
 from netprobe.gui_common import TransportControls, append_log, set_text
 from netprobe.gui_theme import apply_theme
 from netprobe.i18n import add_language_observer, remove_language_observer, tr
+
+ctk = gui_theme.ctk
 
 STAGES = [
     ("targets", "pipeline.stage.targets", "#4f46e5"),
@@ -259,15 +262,27 @@ class DataExplorer(tk.Frame):
 
         ttk.Label(top, text=tr("finding")).pack(side="left")
         self._finding_var = tk.StringVar()
-        self._finding_combo = ttk.Combobox(
-            top, textvariable=self._finding_var, state="readonly", width=60
-        )
         labels = [self._finding_label(f) for f in self._findings]
-        self._finding_combo["values"] = labels or [tr("finding_combo_none")]
-        if labels:
-            self._finding_combo.current(0)
-        self._finding_combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
-        self._finding_combo.bind("<<ComboboxSelected>>", self._on_finding_selected)
+        self._finding_labels = labels
+        if ctk is not None:
+            combo: Any = ctk.CTkOptionMenu(
+                top, variable=self._finding_var, values=labels or [tr("finding_combo_none")],
+                command=self._on_finding_selected, width=420, corner_radius=8,
+                fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
+                text_color=gui_theme.TEXT,
+            )
+            combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
+            self._finding_combo = combo
+        else:
+            combo = ttk.Combobox(
+                top, textvariable=self._finding_var, state="readonly", width=60
+            )
+            combo["values"] = labels or [tr("finding_combo_none")]
+            if labels:
+                combo.current(0)
+            combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
+            combo.bind("<<ComboboxSelected>>", self._on_finding_selected)
+            self._finding_combo = combo
 
         paned = ttk.Panedwindow(self, orient="horizontal")
         paned.pack(fill="both", expand=True)
@@ -313,8 +328,12 @@ class DataExplorer(tk.Frame):
             f"[{finding.severity}] cap:{cap}B frames:{frames}"
         )
 
-    def _on_finding_selected(self, _event) -> None:
-        idx = self._finding_combo.current()
+    def _on_finding_selected(self, _event=None) -> None:
+        if ctk is not None:
+            value = self._finding_combo.get()
+            idx = self._finding_labels.index(value) if value in self._finding_labels else -1
+        else:
+            idx = self._finding_combo.current()
         if 0 <= idx < len(self._findings):
             self.set_finding(self._findings[idx])
 
@@ -403,7 +422,7 @@ def main() -> int:
     from netprobe.logging_setup import setup_logging
 
     setup_logging()
-    root = tk.Tk()
+    root = ctk.CTk() if ctk is not None else tk.Tk()
     root.withdraw()
     targets, findings = _demo_data()
     app = PipelineAnimator(root, targets=targets, findings=findings)

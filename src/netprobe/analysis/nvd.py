@@ -24,6 +24,7 @@ Flow:
 
 from __future__ import annotations
 
+import collections
 import json
 import logging
 import os
@@ -56,6 +57,8 @@ _SERVICE_TO_PRODUCT: dict[str, tuple[str, str]] = {
     "apache": ("apache", "http_server"),
     "http": ("apache", "http_server"),
     "https": ("apache", "http_server"),
+    "grafana": ("grafana", "grafana"),
+    "ollama": ("ollama", "ollama"),
     "nginx": ("nginx", "nginx"),
     "openssh": ("openbsd", "openssh"),
     "ssh": ("openbsd", "openssh"),
@@ -175,6 +178,8 @@ _BANNER_HINTS: list[tuple[str, tuple[str, str]]] = [
     ("strongswan", ("strongswan", "strongswan")),
     ("samba", ("samba", "samba")),
     ("snmp", ("net-snmp", "net-snmp")),
+    ("grafana", ("grafana", "grafana")),
+    ("ollama", ("ollama", "ollama")),
 ]
 
 
@@ -287,6 +292,41 @@ class CveLookupError(Exception):
     """Raised when the NVD API cannot be reached or returns an error."""
 
 
+class _RateLimiter:
+    """Thread-safe sliding-window rate limiter.
+
+    The NVD free API allows ~5 requests per 30 s without an API key. A
+    fixed "sleep_between" throttle serialises every request behind one
+    lock, so N lookups take N*sleep seconds — long enough that a per-module
+    timeout cancels the later ones. A sliding window instead allows bursts
+    up to the limit and only blocks when the window is full.
+    """
+
+    def __init__(self, max_requests: float, window_seconds: float) -> None:
+        self._max_requests = max_requests
+        self._window = window_seconds
+        self._lock = threading.Lock()
+        self._timestamps: collections.deque[float] = collections.deque()
+
+    def acquire(self) -> None:
+        """Block until a request slot is available."""
+        if self._max_requests <= 0 or self._window <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            # Drop timestamps that have slid out of the window.
+            while self._timestamps and now - self._timestamps[0] >= self._window:
+                self._timestamps.popleft()
+            if len(self._timestamps) >= self._max_requests:
+                wait = self._window - (now - self._timestamps[0])
+                if wait > 0:
+                    time.sleep(wait)
+                now = time.monotonic()
+                while self._timestamps and now - self._timestamps[0] >= self._window:
+                    self._timestamps.popleft()
+            self._timestamps.append(now)
+
+
 class NvdClient:
     """Thin client for the NVD CVE API 2.0 (stdlib urllib only).
 
@@ -301,7 +341,9 @@ class NvdClient:
         base_url: str = NVD_API_BASE,
         api_key: str | None = None,
         user_agent: str = USER_AGENT,
-        sleep_between: float = 6.5,
+        sleep_between: float = 0.0,
+        max_requests: float = 5,
+        window_seconds: float = 30.0,
         max_retries: int = 3,
         timeout: float = 20.0,
         ssl_context: ssl.SSLContext | None = None,
@@ -314,6 +356,7 @@ class NvdClient:
         self._timeout = timeout
         # Default to the system trust store; tests and users can override.
         self._ssl_context = ssl_context or _default_ssl_context()
+        self._rate_limiter = _RateLimiter(max_requests, window_seconds)
         self._last_request: float = 0.0
         self._throttle_lock = threading.Lock()
 
@@ -357,11 +400,14 @@ class NvdClient:
         raise CveLookupError(f"NVD API unreachable after {self._max_retries} attempts: {last_error}")
 
     def _throttle(self) -> None:
-        """Sleep so consecutive requests respect the free-API rate limit.
+        """Block until the free-API rate limit allows another request.
 
         Thread-safe: scan modules call search() via asyncio.to_thread, so
-        several worker threads can hit this at once.
+        several worker threads can hit this at once. A sliding window lets
+        up to max_requests through per window instead of serialising every
+        request behind a fixed delay.
         """
+        self._rate_limiter.acquire()
         if self._sleep_between <= 0:
             return
         with self._throttle_lock:
