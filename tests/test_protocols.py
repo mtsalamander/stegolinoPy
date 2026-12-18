@@ -11,13 +11,13 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import hashlib
 
-from netprobe.analysis.protocols import (
+from stegolinopy.analysis.protocols import (
     classify_entropy,
     ja3_fingerprint,
     ja4_fingerprint,
@@ -26,7 +26,7 @@ from netprobe.analysis.protocols import (
     parse_websocket_handshake,
     payload_entropy,
 )
-from netprobe.services import TOP_PORTS, describe_port, known_ports, lookup
+from stegolinopy.services import TOP_PORTS, describe_port, known_ports, lookup
 
 
 class TestFingerprints:

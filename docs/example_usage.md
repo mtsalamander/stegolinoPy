@@ -1,29 +1,29 @@
 # Example Usage
 
-> **Private experimentation.** netprobe is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
+> **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
 ## Command Line
 
 ```bash
 # Scan common ports on a host
-netprobe example.com -p 22 80 443
+stegolinopy example.com -p 22 80 443
 
 # Scan a subnet
-netprobe 192.168.1.0/24 -p 1-1024
+stegolinopy 192.168.1.0/24 -p 1-1024
 
 # Multiple hosts, JSON output
-netprobe host1 host2 host3 -p 80,443 --format json
+stegolinopy host1 host2 host3 -p 80,443 --format json
 
 # With custom timeout and concurrency
-netprobe example.com -p 80 --timeout 5 --concurrency 128
+stegolinopy example.com -p 80 --timeout 5 --concurrency 128
 
 # Scan restriction policy (default: private only — public IPs are blocked)
-netprobe 8.8.8.8 -p 53 --scan-range any
-netprobe 10.0.0.0/8 -p 22 --scan-range public
-netprobe 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
+stegolinopy 8.8.8.8 -p 53 --scan-range any
+stegolinopy 10.0.0.0/8 -p 22 --scan-range public
+stegolinopy 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 
-# Interface language (default: system locale; NETPROBE_LANG env works too)
-netprobe example.com -p 80 --lang de
+# Interface language (default: system locale; STEGOLINOPY_LANG env works too)
+stegolinopy example.com -p 80 --lang de
 ```
 
 ## CVE lookup module
@@ -31,7 +31,7 @@ netprobe example.com -p 80 --lang de
 The `cve` module identifies the software behind each scanned port (from the service catalog name and the banner), then queries the NVD CVE API and reports matching vulnerabilities as Findings. Product detection works two ways: a known port name is mapped to its NVD CPE product (`ssh` → `openbsd:openssh`, `http`/`https` → `apache:http_server`, …), and any unrecognized banner is scanned for product hints (`Server: nginx/1.20.1`, `SSH-2.0-OpenSSH_8.9`, …), so HTTP services on non-standard ports are detected too. Vendor names in the mapping must match the NVD CPE dictionary exactly (OpenSSH is listed under `openbsd`, not `openssh`) or the lookup silently matches zero CVEs. The module is throttled to respect the free-API rate limit (~5 requests per 30 s without an API key):
 
 ```bash
-netprobe 192.168.1.1 -p 22,80,443   # cve findings appear alongside portscan/banner
+stegolinopy 192.168.1.1 -p 22,80,443   # cve findings appear alongside portscan/banner
 ```
 
 Double-click a CVE finding in the GUI for full details (ID, CVSS score, severity, published/modified dates, description, product, version, CPE match string). Services with no CPE entry in the NVD dictionary (telnet, ntp, tftp, …) produce an info finding with a lookup hint; API failures produce an info finding with the error — the module never aborts the scan. The CVE checkbox in the GUI is always on; the module never blocks a scan.
@@ -39,7 +39,7 @@ Double-click a CVE finding in the GUI for full details (ID, CVSS score, severity
 ## GUI
 
 ```bash
-netprobe-gui
+stegolinopy-gui
 ```
 
 | Button | What it does |
@@ -51,7 +51,7 @@ netprobe-gui
 | Run Tests | Executes `pytest tests/` and shows the output |
 | Flow | Opens the animated protocol dataflow window |
 | Pipeline | Opens the analysis-pipeline animation + data explorer |
-| OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and netprobe components, plus the findings from the last scan run at the selected layer) |
+| OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and stegolinopy components, plus the findings from the last scan run at the selected layer) |
 | Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
 
@@ -59,12 +59,12 @@ The Protocol Findings table's **Capture** column shows how many bytes each findi
 
 ## Interface language (i18n)
 
-English and German ship out of the box. `--lang {en,de}` / `NETPROBE_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `netprobe.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
+English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
 
 ## Protocol dataflow animation
 
 ```bash
-netprobe-flow
+stegolinopy-flow
 ```
 
 Client/server lanes animate DNS → TCP → TLS → HTTP → APP steps with Play/Pause/Step/Reset and speed control.
@@ -72,7 +72,7 @@ Client/server lanes animate DNS → TCP → TLS → HTTP → APP steps with Play
 ## Analysis pipeline animation + data explorer
 
 ```bash
-netprobe-analysis    # or: netprobe-gui -> Pipeline button
+stegolinopy-analysis    # or: stegolinopy-gui -> Pipeline button
 ```
 
 Tokens animate through the real pipeline stages (Targets → Engine → Modules → Capture → Parser → Findings → GUI) with a per-stage log; the data explorer pane shows, for the selected finding, its stats, hexdump, application-layer tree, packet framing (IPv4/TCP/UDP/ICMP), TCP Frames summary, and Finding JSON.
@@ -81,8 +81,8 @@ Tokens animate through the real pipeline stages (Targets → Engine → Modules 
 
 ```python
 import asyncio
-from netprobe import parse_targets, ScanRunner, default_registry, format_text
-from netprobe.core.models import ScanContext
+from stegolinopy import parse_targets, ScanRunner, default_registry, format_text
+from stegolinopy.core.models import ScanContext
 
 async def scan():
     targets = parse_targets(["example.com"], ["80", "443"])
@@ -99,7 +99,7 @@ asyncio.run(scan())
 ## Analyzing captured bytes
 
 ```python
-from netprobe.analysis import parse_bytes, parse_frames, parse_packets, hexdump
+from stegolinopy.analysis import parse_bytes, parse_frames, parse_packets, hexdump
 
 data = b"\x16\x03\x03\x00\x01\x00"
 layer = parse_bytes(data)          # Layer tree: TLS records, handshake messages
@@ -119,7 +119,7 @@ The parser identifies TLS record streams (with deep handshake field parsing: ver
 `tlsprobe` captures the genuine TLS handshake bytes by tunneling the connection through a local tee proxy:
 
 ```python
-from netprobe.analysis.capture import WireCapture
+from stegolinopy.analysis.capture import WireCapture
 
 capture = WireCapture("example.com", 443)
 proxy_port = capture.start()
@@ -131,8 +131,8 @@ frames = capture.frames()          # per-segment (direction, size) records
 ## Writing a Custom Module
 
 ```python
-from netprobe.core.module import ScanModule
-from netprobe.core.models import Finding, ScanContext, Target
+from stegolinopy.core.module import ScanModule
+from stegolinopy.core.models import Finding, ScanContext, Target
 
 class MyModule(ScanModule):
     name = "mymodule"
@@ -146,4 +146,4 @@ class MyModule(ScanModule):
                         data={"extra": 1})]
 ```
 
-Register it in `src/netprobe/modules/__init__.py` inside `default_registry()`. The GUI module checkboxes update automatically.
+Register it in `src/stegolinopy/modules/__init__.py` inside `default_registry()`. The GUI module checkboxes update automatically.

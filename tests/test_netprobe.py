@@ -11,7 +11,7 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
@@ -21,16 +21,16 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from netprobe.core.models import Finding, ScanContext, ScanReport, Target
-from netprobe.core.module import ModuleRegistry, ScanModule
-from netprobe.engine.runner import ScanRunner
-from netprobe.engine.targets import parse_targets
-from netprobe.modules.banner import BannerGrabModule
-from netprobe.modules.httpprobe import HttpProbeModule
-from netprobe.modules.icmp import IcmpPingModule, _checksum
-from netprobe.modules.portscan import PortScanModule
-from netprobe.modules.tlsprobe import TlsProbeModule
-from netprobe.output.reporters import format_json, format_text
+from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
+from stegolinopy.core.module import ModuleRegistry, ScanModule
+from stegolinopy.engine.runner import ScanRunner
+from stegolinopy.engine.targets import parse_targets
+from stegolinopy.modules.banner import BannerGrabModule
+from stegolinopy.modules.httpprobe import HttpProbeModule
+from stegolinopy.modules.icmp import IcmpPingModule, _checksum
+from stegolinopy.modules.portscan import PortScanModule
+from stegolinopy.modules.tlsprobe import TlsProbeModule
+from stegolinopy.output.reporters import format_json, format_text
 
 from .conftest import LOOPBACK
 
@@ -626,7 +626,7 @@ class TestModules:
         findings = await module.run(target, ctx)
         assert len(findings) == 1
         assert findings[0].data["status_line"] == "HTTP/1.1 200 OK"
-        assert "Server: netprobe-test" in findings[0].data["headers"]
+        assert "Server: stegolinopy-test" in findings[0].data["headers"]
 
     @pytest.mark.asyncio
     async def test_httpprobe_closed_port(self, closed_port):

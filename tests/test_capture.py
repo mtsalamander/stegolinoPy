@@ -12,7 +12,7 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
@@ -23,7 +23,7 @@ import threading
 
 import pytest
 
-from netprobe.analysis.capture import WireCapture
+from stegolinopy.analysis.capture import WireCapture
 
 LOOPBACK = "127.0.0.1"
 

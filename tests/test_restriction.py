@@ -12,13 +12,13 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import pytest
 
-from netprobe.engine.restriction import (
+from stegolinopy.engine.restriction import (
     PRIVATE_RANGES,
     RestrictionPolicy,
     ScanPolicyError,
@@ -26,7 +26,7 @@ from netprobe.engine.restriction import (
     is_private,
     parse_cidr_list,
 )
-from netprobe.engine.targets import parse_targets
+from stegolinopy.engine.targets import parse_targets
 
 
 class TestPrivateMode:

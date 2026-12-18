@@ -13,7 +13,7 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
@@ -57,7 +57,7 @@ async def http_server():
                 break
         writer.write(
             b"HTTP/1.1 200 OK\r\n"
-            b"Server: netprobe-test\r\n"
+            b"Server: stegolinopy-test\r\n"
             b"Content-Length: 0\r\n"
             b"\r\n"
         )

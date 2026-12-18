@@ -12,15 +12,15 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import json
 
-from netprobe.analysis.osi_model import LAYER_MAP, OSI_LAYERS, layer_of, osi_layer_for
-from netprobe.core.models import Finding, Target
-from netprobe.modules import default_registry
+from stegolinopy.analysis.osi_model import LAYER_MAP, OSI_LAYERS, layer_of, osi_layer_for
+from stegolinopy.core.models import Finding, Target
+from stegolinopy.modules import default_registry
 
 # Every built-in module and the OSI layer its findings should live at.
 _EXPECTED = {

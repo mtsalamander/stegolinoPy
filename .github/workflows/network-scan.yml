@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   self-scan:
-    name: netprobe self-test scan
+    name: stegolinopy self-test scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,14 +34,14 @@ jobs:
           python -m pip install -e .
 
       - name: Run self-test (local loopback servers)
-        run: python -m netprobe.cli --self-test
+        run: python -m stegolinopy.cli --self-test
 
       - name: Run scan against targets
         env:
           NP_TARGETS: ${{ github.event.inputs.targets || '127.0.0.1' }}
           NP_PORTS: ${{ github.event.inputs.ports || '22,80,443' }}
         run: |
-          python -m netprobe.cli $NP_TARGETS -p $NP_PORTS \
+          python -m stegolinopy.cli $NP_TARGETS -p $NP_PORTS \
             --format json --timeout 3 --concurrency 16 \
             > scan-results.json
 

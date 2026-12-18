@@ -12,13 +12,13 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import pytest
 
-from netprobe.i18n import (
+from stegolinopy.i18n import (
     SUPPORTED_LANGUAGES,
     add_language_observer,
     get_language,
@@ -26,8 +26,8 @@ from netprobe.i18n import (
     set_language,
     tr,
 )
-from netprobe.translations_de import TABLE as DE_TABLE
-from netprobe.translations_en import TABLE as EN_TABLE
+from stegolinopy.translations_de import TABLE as DE_TABLE
+from stegolinopy.translations_en import TABLE as EN_TABLE
 
 
 @pytest.fixture(autouse=True)
@@ -107,8 +107,8 @@ def test_trailing_keys_used_in_gui_are_present() -> None:
 
 
 def test_package_import_registers_languages() -> None:
-    # importing netprobe must make both tables live (already true here)
-    from netprobe.i18n import available_languages
+    # importing stegolinopy must make both tables live (already true here)
+    from stegolinopy.i18n import available_languages
 
     langs = available_languages()
     assert "en" in langs and "de" in langs

@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "netprobe"
+name = "stegolinopy"
 dynamic = ["version"]
 description = "A modular network scanner"
 readme = "README.md"
@@ -30,16 +30,16 @@ dev = [
 ]
 
 [project.scripts]
-netprobe = "netprobe.cli:main"
-netprobe-gui = "netprobe.gui:main"
-netprobe-flow = "netprobe.gui_flow:main"
-netprobe-analysis = "netprobe.gui_analysis:main"
+stegolinopy = "stegolinopy.cli:main"
+stegolinopy-gui = "stegolinopy.gui:main"
+stegolinopy-flow = "stegolinopy.gui_flow:main"
+stegolinopy-analysis = "stegolinopy.gui_analysis:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.dynamic]
-version = { attr = "netprobe.__version__" }
+version = { attr = "stegolinopy.__version__" }
 
 [tool.ruff]
 target-version = "py310"
@@ -59,12 +59,12 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"src/netprobe/gui*.py" = ["E501"]
+"src/stegolinopy/gui*.py" = ["E501"]
 "docs/make_images.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.10"
-files = ["src/netprobe"]
+files = ["src/stegolinopy"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 check_untyped_defs = true

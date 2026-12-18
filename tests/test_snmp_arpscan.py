@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from netprobe.analysis.snmp import (
+from stegolinopy.analysis.snmp import (
     SnmpClient,
     SnmpError,
     _encode_subidentifier,
@@ -17,13 +17,13 @@ from netprobe.analysis.snmp import (
     encode_get_request,
     encode_object_identifier,
 )
-from netprobe.core.models import ScanContext, Target
-from netprobe.modules.arpscan import (
+from stegolinopy.core.models import ScanContext, Target
+from stegolinopy.modules.arpscan import (
     is_local_link,
     lookup_vendor,
     parse_arp_output,
 )
-from netprobe.modules.snmp import classify_device
+from stegolinopy.modules.snmp import classify_device
 
 # ---------------------------------------------------------------------------
 # BER primitives
@@ -74,7 +74,7 @@ def test_get_request_structure() -> None:
 
 def _fake_agent_response(oid: str, value: bytes, tag: int = 0x04) -> bytes:
     """Build a minimal valid SNMP v2c RESPONSE packet for one varbind."""
-    from netprobe.analysis.snmp import _encode_varbind
+    from stegolinopy.analysis.snmp import _encode_varbind
 
     vb = _encode_varbind(oid, tag, value)
     varbind_list = b"\x30" + bytes([len(vb)]) + vb
@@ -201,7 +201,7 @@ def test_is_local_link() -> None:
 def test_snmp_module_end_to_end() -> None:
     import asyncio
 
-    from netprobe.modules.snmp import SnmpProbeModule
+    from stegolinopy.modules.snmp import SnmpProbeModule
 
     # fake agent answering on loopback
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -228,7 +228,7 @@ def test_snmp_module_end_to_end() -> None:
 def test_snmp_module_skips_port_targets() -> None:
     import asyncio
 
-    from netprobe.modules.snmp import SnmpProbeModule
+    from stegolinopy.modules.snmp import SnmpProbeModule
 
     module = SnmpProbeModule()
     findings = asyncio.run(module.run(Target("127.0.0.1", 22), ScanContext()))
@@ -239,7 +239,7 @@ def test_arpscan_module_end_to_end() -> None:
     """Real end-to-end: the module resolves an actual local neighbour from the OS ARP cache."""
     import asyncio
 
-    from netprobe.modules.arpscan import ArpScanModule, read_arp_cache
+    from stegolinopy.modules.arpscan import ArpScanModule, read_arp_cache
 
     # Real OS ARP cache — no mocks. Find a local neighbour to probe against;
     # if the cache is empty, try to populate it by pinging the gateway first.
@@ -265,7 +265,7 @@ def test_arpscan_module_end_to_end() -> None:
 def test_arpscan_module_ignores_public_ips() -> None:
     import asyncio
 
-    from netprobe.modules.arpscan import ArpScanModule
+    from stegolinopy.modules.arpscan import ArpScanModule
 
     module = ArpScanModule()
     findings = asyncio.run(module.run(Target("8.8.8.8"), ScanContext()))

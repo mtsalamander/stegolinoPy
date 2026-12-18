@@ -12,7 +12,7 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from netprobe.analysis.nvd import (
+from stegolinopy.analysis.nvd import (
     CveHit,
     CveLookupError,
     NvdClient,
@@ -30,10 +30,10 @@ from netprobe.analysis.nvd import (
     severity_to_finding_severity,
     version_from_banner,
 )
-from netprobe.core.models import Finding, ScanContext, Target
-from netprobe.engine.runner import ScanRunner
-from netprobe.modules import default_registry
-from netprobe.modules.cve import CveScanModule, _format_score, _shorten
+from stegolinopy.core.models import Finding, ScanContext, Target
+from stegolinopy.engine.runner import ScanRunner
+from stegolinopy.modules import default_registry
+from stegolinopy.modules.cve import CveScanModule, _format_score, _shorten
 
 # ---------------------------------------------------------------------------
 # Service name -> CPE product mapping
@@ -351,7 +351,7 @@ async def test_cve_module_in_full_run() -> None:
 def _gui_app():
     """Create the main window, skipping when no display is available."""
     pytest.importorskip("tkinter")
-    from netprobe.gui import App
+    from stegolinopy.gui import App
 
     try:
         app = App()

@@ -1,0 +1,339 @@
+"""X.509 certificate (DER) field decoding.
+
+What it is for:
+    Minimal, dependency-free reader for the fields a network analyst cares
+    about in a TLS certificate: version, serial, signature algorithm,
+    issuer/subject DN, validity period, SPKI algorithm, and key size.
+    Used by parser.py when a TLS Certificate handshake message (type 11) is
+    decoded, so the GUI can show the chain without any crypto library.
+
+Flow:
+    parse_certificate_chain(body) consumes the TLS Certificate body
+    (3-byte total length + list of 3-byte-length-prefixed DER certs);
+    _parse_cert(der) walks the ASN.1 DER structure with _read_tlv() and
+    extracts the named fields. Unknown OIDs are shown as dotted decimals.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : stegolinopy
+# Repository     : https://github.com/mtsalamander/stegolinoPy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import datetime
+
+from .parser import Field, Layer
+
+OID_NAMES = {
+    "1.2.840.113549.1.1.1": "rsaEncryption",
+    "1.2.840.113549.1.1.5": "sha256WithRSAEncryption",
+    "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
+    "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
+    "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
+    "1.2.840.10045.2.1": "id-ecPublicKey",
+    "1.2.840.10045.4.3.2": "ecdsa-with-SHA256",
+    "1.2.840.10045.4.3.3": "ecdsa-with-SHA384",
+    "1.2.840.10045.4.3.4": "ecdsa-with-SHA512",
+    "1.3.101.110": "X25519",
+    "1.3.101.111": "X448",
+    "1.3.6.1.4.1.11129.2.4.2": "Certificate Transparency SCT list",
+    "1.3.6.1.5.5.7.3.1": "id-kp-serverAuth",
+    "1.3.6.1.5.5.7.3.2": "id-kp-clientAuth",
+    "1.3.6.1.5.5.7.3.3": "id-kp-codeSigning",
+    "2.5.4.3": "commonName",
+    "2.5.4.6": "countryName",
+    "2.5.4.7": "localityName",
+    "2.5.4.8": "stateOrProvinceName",
+    "2.5.4.10": "organizationName",
+    "2.5.4.11": "organizationalUnitName",
+}
+
+EXTENSION_NAMES = {
+    "2.5.29.15": "keyUsage",
+    "2.5.29.17": "subjectAlternativeName",
+    "2.5.29.19": "basicConstraints",
+    "2.5.29.31": "cRLDistributionPoints",
+    "2.5.29.32": "certificatePolicies",
+    "2.5.29.35": "authorityKeyIdentifier",
+    "2.5.29.37": "extKeyUsage",
+    "2.5.29.54": "inhibitAnyPolicy",
+    "1.3.6.1.5.5.7.1.1": "authorityInfoAccess",
+    "1.3.6.1.4.1.11129.2.4.2": " SCT list",
+}
+
+
+def _read_tlv(data: bytes, offset: int) -> tuple[int, bytes, int]:
+    """Read one DER TLV at `offset`. Returns (tag, value, next_offset)."""
+    if offset >= len(data):
+        raise ValueError("truncated TLV")
+    tag = data[offset]
+    offset += 1
+    if offset >= len(data):
+        raise ValueError("truncated length")
+    length_byte = data[offset]
+    offset += 1
+    if length_byte & 0x80 == 0:
+        length = length_byte
+    else:
+        count = length_byte & 0x7F
+        if count > 4 or offset + count > len(data):
+            raise ValueError("unsupported long-form length")
+        length = int.from_bytes(data[offset : offset + count], "big")
+        offset += count
+    end = offset + length
+    if end > len(data):
+        raise ValueError("value extends past end of data")
+    return tag, data[offset:end], end
+
+
+def _read_oid(value: bytes) -> str:
+    if not value:
+        return ""
+    first = value[0]
+    parts = [str(first // 40), str(first % 40)]
+    current = 0
+    for byte in value[1:]:
+        current = (current << 7) | (byte & 0x7F)
+        if byte & 0x80 == 0:
+            parts.append(str(current))
+            current = 0
+    return ".".join(parts)
+
+
+def _read_int(value: bytes) -> int:
+    return int.from_bytes(value, "big", signed=True)
+
+
+def _read_time(value: bytes, tag: int) -> str:
+    text = value.decode("ascii", errors="replace")
+    try:
+        if tag == 0x17:  # UTCTime: YYMMDDHHMMSSZ
+            moment = datetime.datetime.strptime(text, "%y%m%d%H%M%SZ")
+            if moment.year < 1950:
+                moment = moment.replace(year=moment.year + 100)
+            return f"{moment:%Y-%m-%d %H:%M:%S} UTC"
+        if tag == 0x18:  # GeneralizedTime: YYYYMMDDHHMMSSZ
+            moment = datetime.datetime.strptime(text, "%Y%m%d%H%M%SZ")
+            return f"{moment:%Y-%m-%d %H:%M:%S} UTC"
+    except ValueError:
+        pass
+    return text
+
+
+def _decode_dn(value: bytes) -> list[tuple[str, str]]:
+    """Decode an X.509 Name: the DER bytes are already the inner SEQUENCE content."""
+    entries: list[tuple[str, str]] = []
+    outer = value
+    pos = 0
+    while pos < len(outer):
+        try:
+            _set_tag, rdn_set, pos = _read_tlv(outer, pos)
+        except ValueError:
+            break
+        rdn_pos = 0
+        while rdn_pos < len(rdn_set):
+            try:
+                _seq_tag, atv, rdn_pos = _read_tlv(rdn_set, rdn_pos)
+            except ValueError:
+                break
+            try:
+                _oid_tag, oid_bytes, body_pos = _read_tlv(atv, 0)
+                value_tag, value_bytes, _end = _read_tlv(atv, body_pos)
+            except ValueError:
+                continue
+            oid = _read_oid(oid_bytes)
+            name = OID_NAMES.get(oid, oid)
+            try:
+                text = value_bytes.decode("utf-8", errors="replace")
+            except Exception:
+                text = value_bytes.hex()
+            entries.append((name, text))
+    return entries
+
+
+def _decode_algorithm(value: bytes) -> str:
+    """Decode an AlgorithmIdentifier into a friendly name.
+
+    `value` may be the AlgorithmIdentifier SEQUENCE itself or its content
+    ([OID][optional params]); both forms are unwrapped to the first OID.
+    """
+    try:
+        _tag, first, _next = _read_tlv(value, 0)
+        if _tag == 0x30:  # value is the SEQUENCE itself; read its OID
+            _oid_tag, oid_bytes, _next = _read_tlv(first, 0)
+        else:
+            oid_bytes = first
+    except ValueError:
+        return "(malformed)"
+    oid = _read_oid(oid_bytes)
+    return OID_NAMES.get(oid, oid)
+
+
+def _spki_bits(spki: bytes) -> bytes:
+    """Extract the public key bytes from an SPKI structure.
+
+    `spki` is the SubjectPublicKeyInfo SEQUENCE *value*:
+    [AlgorithmIdentifier][BIT STRING]. The BIT STRING value carries the key
+    material (first byte = unused-bit count): for RSA the DER RSAPublicKey
+    SEQUENCE, for EC an OCTET STRING holding the compressed point.
+    """
+    try:
+        _alg_tag, _alg_content, body_pos = _read_tlv(spki, 0)
+        _bits_tag, bitstring, _end = _read_tlv(spki, body_pos)
+    except ValueError:
+        return b""
+    if _bits_tag != 0x03 or not bitstring:
+        return b""
+    return bitstring[1:]
+
+
+def _describe_key(alg: str, key_bytes: bytes) -> str:
+    """Describe the public key behind an SPKI algorithm.
+
+    `key_bytes` is the key material from the SPKI BIT STRING: for RSA the
+    DER RSAPublicKey SEQUENCE content (first INTEGER is the modulus); for EC
+    an OCTET STRING holding the compressed point.
+    """
+    if alg == "rsaEncryption" or alg.startswith("sha") and alg.endswith("WithRSAEncryption"):
+        try:
+            _seq_tag, seq, _pos = _read_tlv(key_bytes, 0)
+            _int_tag, n_bytes, _end = _read_tlv(seq, 0)
+            n_bytes = n_bytes.lstrip(b"\x00") or b"\x00"
+            return f"RSA {len(n_bytes) * 8} bits"
+        except ValueError:
+            return "RSA (undecodable)"
+    if alg == "id-ecPublicKey":
+        try:
+            _oct_tag, point, _pos = _read_tlv(key_bytes, 0)
+            return f"EC key ({len(point) * 8} bits)"
+        except ValueError:
+            return "EC key (undecodable)"
+    return alg or "(unknown)"
+
+
+def _parse_cert(der: bytes) -> Layer:
+    """Decode an X.509 Certificate structure from DER bytes."""
+    layer = Layer(name="X.509 Certificate")
+    try:
+        _cert_tag, cert, _next = _read_tlv(der, 0)
+    except ValueError:
+        layer.fields.append(Field("Error", "malformed DER (no outer SEQUENCE)"))
+        return layer
+
+    try:
+        _tbs_tag, tbs, _next = _read_tlv(cert, 0)
+    except ValueError:
+        layer.fields.append(Field("Error", "malformed DER (no TBSCertificate)"))
+        return layer
+
+    pos = 0
+    version = 0
+    try:
+        _tag, value, pos = _read_tlv(tbs, pos)
+        if _tag == 0xA0:  # [0] EXPLICIT version: INTEGER wrapper
+            _inner_tag, inner, _next = _read_tlv(value, 0)
+            version = inner[0] + 1 if inner else 0
+    except ValueError:
+        layer.fields.append(Field("Error", "malformed DER version"))
+        return layer
+
+    try:
+        _tag, serial_bytes, pos = _read_tlv(tbs, pos)
+        serial = _read_int(serial_bytes)
+    except ValueError:
+        serial = 0
+    layer.fields.append(Field("Version", f"v{version}"))
+    layer.fields.append(Field("Serial Number", str(serial)))
+
+    try:
+        _tag, sig_alg, pos = _read_tlv(tbs, pos)
+        layer.fields.append(Field("Signature Algorithm", _decode_algorithm(sig_alg)))
+    except ValueError:
+        pass
+
+    try:
+        _tag, issuer_dn, pos = _read_tlv(tbs, pos)
+        entries = _decode_dn(issuer_dn)
+        layer.fields.append(Field("Issuer", ", ".join(f"{n}={v}" for n, v in entries) or "(empty)"))
+    except ValueError:
+        pass
+
+    try:
+        _tag, validity, pos = _read_tlv(tbs, pos)
+        _not_before_tag, not_before, _vpos = _read_tlv(validity, 0)
+        _not_after_tag, not_after, _vend = _read_tlv(validity, _vpos)
+        layer.fields.append(Field("Not Before", _read_time(not_before, _not_before_tag)))
+        layer.fields.append(Field("Not After", _read_time(not_after, _not_after_tag)))
+    except ValueError:
+        pass
+
+    try:
+        _tag, subject_dn, pos = _read_tlv(tbs, pos)
+        entries = _decode_dn(subject_dn)
+        layer.fields.append(Field("Subject", ", ".join(f"{n}={v}" for n, v in entries) or "(empty)"))
+    except ValueError:
+        pass
+
+    try:
+        _tag, spki, pos = _read_tlv(tbs, pos)
+        alg = _decode_algorithm(spki)
+        layer.fields.append(Field("Public Key Algorithm", alg))
+        key_bytes = _spki_bits(spki)
+        if key_bytes:
+            layer.fields.append(Field("Public Key", _describe_key(alg, key_bytes)))
+    except ValueError:
+        pass
+
+    extensions: list[tuple[str, str]] = []
+    try:
+        while pos < len(tbs):
+            _tag, ext, pos = _read_tlv(tbs, pos)
+            if _tag != 0xA3:  # [3] EXPLICIT extensions
+                continue
+            _seq_tag, ext_seq, _next = _read_tlv(ext, 0)
+            epos = 0
+            while epos < len(ext_seq):
+                try:
+                    _seq_tag, ext_seq_inner, epos = _read_tlv(ext_seq, epos)
+                except ValueError:
+                    break
+                try:
+                    _oid_tag, oid_bytes, _next = _read_tlv(ext_seq_inner, 0)
+                except ValueError:
+                    break
+                oid = _read_oid(oid_bytes)
+                name = EXTENSION_NAMES.get(oid, OID_NAMES.get(oid, oid))
+                extensions.append((name, oid))
+    except ValueError:
+        pass
+    if extensions:
+        layer.fields.append(Field("Extensions", ", ".join(f"{n} ({o})" for n, o in extensions)))
+    return layer
+
+
+def parse_certificate_chain(body: bytes) -> Layer:
+    """Parse a TLS Certificate handshake body into one layer per certificate."""
+    root = Layer(name="Certificate Chain")
+    if len(body) < 3:
+        root.fields.append(Field("Error", "message too short for certificate list"))
+        return root
+    total = int.from_bytes(body[:3], "big")
+    pos = 3
+    end = min(len(body), 3 + total)
+    index = 0
+    while pos + 3 <= end:
+        cert_len = int.from_bytes(body[pos : pos + 3], "big")
+        pos += 3
+        if pos + cert_len > end:
+            cert_len = end - pos
+        if cert_len <= 0:
+            break
+        der = body[pos : pos + cert_len]
+        pos += cert_len
+        cert_layer = _parse_cert(der)
+        cert_layer.name = f"Certificate {index}"
+        root.children.append(cert_layer)
+        index += 1
+    root.fields.append(Field("Certificate Count", str(index)))
+    return root

@@ -1,4 +1,4 @@
-"""Test package for netprobe.
+"""Test package for stegolinopy.
 
 What it is for:
     Marks the tests directory as a package so relative imports (e.g.
@@ -6,10 +6,10 @@ What it is for:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 """
-Tests for netprobe package.
+Tests for stegolinopy package.
 """

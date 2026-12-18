@@ -1,4 +1,4 @@
-"""Generate tutorial images for the netprobe docs (Pillow).
+"""Generate tutorial images for the stegolinopy docs (Pillow).
 
 What it is for:
     Renders the illustrative pictures used by docs/tutorial.md: the GUI
@@ -32,13 +32,13 @@ def font(size, bold=False):
 
 
 def draw_gui():
-    """Mockup of the netprobe GUI window."""
+    """Mockup of the stegolinopy GUI window."""
     W, H = 1000, 660
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
     d.rectangle([0, 0, W, 46], fill=PANEL)
-    d.text((14, 12), "netprobe - network scanner", font=font(16, bold=True), fill=FG)
+    d.text((14, 12), "stegolinopy - network scanner", font=font(16, bold=True), fill=FG)
 
     # Inputs row
     y = 60
@@ -126,7 +126,7 @@ def draw_flow():
     d = ImageDraw.Draw(img)
 
     d.rectangle([0, 0, W, 40], fill=PANEL)
-    d.text((14, 10), "netprobe - protocol dataflow", font=font(16, bold=True), fill=FG)
+    d.text((14, 10), "stegolinopy - protocol dataflow", font=font(16, bold=True), fill=FG)
 
     # Lanes
     lanes = [("Client", "#89b4fa"), ("Server", "#a6e3a1")]

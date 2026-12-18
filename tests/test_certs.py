@@ -12,11 +12,11 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
-from netprobe.analysis.certs import _read_oid, _read_tlv, parse_certificate_chain
+from stegolinopy.analysis.certs import _read_oid, _read_tlv, parse_certificate_chain
 
 
 def _tlv(tag: int, value: bytes) -> bytes:

@@ -10,14 +10,14 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import ipaddress
 import struct
 
-from netprobe.analysis.dns import QTYPE_NAMES, parse_dns
+from stegolinopy.analysis.dns import QTYPE_NAMES, parse_dns
 
 
 def _name(labels: str) -> bytes:

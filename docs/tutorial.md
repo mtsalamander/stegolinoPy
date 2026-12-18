@@ -1,12 +1,12 @@
-# netprobe Tutorial
+# stegolinopy Tutorial
 
-A visual, step-by-step guide to installing, scanning, and analyzing with netprobe.
+A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
 > **Private experimentation.** This project exists to explore what Python can do with networking — protocol parsing, async I/O, TLS inspection, GUI visualisation — using only the standard library. It is not a production-grade security tool. Only scan hosts you own or have explicit permission to test.
 
 ## Table of Contents
 
-1. [What netprobe is](#1-what-netprobe-is)
+1. [What stegolinopy is](#1-what-stegolinopy-is)
 2. [Installation](#2-installation)
 3. [The architecture at a glance](#3-the-architecture-at-a-glance)
 4. [Your first scan (CLI)](#4-your-first-scan-cli)
@@ -19,9 +19,9 @@ A visual, step-by-step guide to installing, scanning, and analyzing with netprob
 
 ---
 
-## 1. What netprobe is
+## 1. What stegolinopy is
 
-netprobe is a modular network scanner built on the Python standard library — zero runtime
+stegolinopy is a modular network scanner built on the Python standard library — zero runtime
 dependencies for the scanner itself; the GUIs use the optional `customtkinter` extra for a
 modern look and fall back to classic ttk styling when it is not installed. It ships eight
 built-in scan modules:
@@ -48,12 +48,12 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-Four console commands become available: `netprobe`, `netprobe-gui`, `netprobe-flow`, `netprobe-analysis`.
+Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`.
 
 Sanity check everything works:
 
 ```bash
-netprobe --self-test
+stegolinopy --self-test
 # Self-test OK: 1 findings against local server
 ```
 
@@ -71,7 +71,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 - `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4/TCP/UDP/ICMP framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), Tkinter views. `analysis/nvd.py` is the NVD CVE API client used by the `cve` module.
 - `output/` — text and JSON report formatters.
 - `gui.py` / `gui_flow.py` / `gui_analysis.py` / `gui_osi.py` — the main window, the dataflow animation, the pipeline animation + data explorer, and the ISO/OSI teaching window.
-- `logging_setup.py` — shared console logging (`NETPROBE_LOG_LEVEL` env override).
+- `logging_setup.py` — shared console logging (`STEGOLINOPY_LOG_LEVEL` env override).
 
 Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 9](#9-writing-your-own-module)).
 
@@ -79,13 +79,13 @@ Adding a scan type never touches the core: one new file in `modules/`, one regis
 
 ```bash
 # Scan common ports on one host
-netprobe 127.0.0.1 -p 22 443
+stegolinopy 127.0.0.1 -p 22 443
 
 # A whole subnet
-netprobe 192.168.1.0/24 -p 1-1024
+stegolinopy 192.168.1.0/24 -p 1-1024
 
 # Multiple targets, machine-readable output
-netprobe host1 host2 -p 80,443 --format json > report.json
+stegolinopy host1 host2 -p 80,443 --format json > report.json
 ```
 
 Useful flags:
@@ -100,28 +100,28 @@ Useful flags:
 | `--allow-range` | Extra CIDR ranges that may be scanned even in `private` mode |
 | `--deny-range` | CIDR ranges that are never scanned (deny wins over allow/mode) |
 | `--self-test` | Loopback smoke test, no network needed |
-| `--osi-model` | Print the ISO/OSI 7-layer mapping of netprobe's protocols, then exit |
-| `--lang` | UI language: `en`, `de` (default: system locale, or `NETPROBE_LANG` env) |
+| `--osi-model` | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols, then exit |
+| `--lang` | UI language: `en`, `de` (default: system locale, or `STEGOLINOPY_LANG` env) |
 | `--verbose` | DEBUG logging |
 
 ### Scan restriction policy
 
-By default netprobe only scans private/reserved ranges (RFC 1918, loopback,
+By default stegolinopy only scans private/reserved ranges (RFC 1918, loopback,
 link-local, CGNAT, `::1`, `fe80::/10`, `fc00::/7`) — a safety guard against
 accidentally probing the public internet. Hostnames are always allowed (you
 can't tell until DNS resolves). Blocked targets abort with exit code 2:
 
 ```bash
-$ netprobe 8.8.8.8 -p 53
+$ stegolinopy 8.8.8.8 -p 53
 Error: target '8.8.8.8' is not allowed: not a private/reserved range (mode='private')
 ```
 
 Override per invocation:
 
 ```bash
-netprobe 8.8.8.8 -p 53 --scan-range any                 # allow everything
-netprobe 10.0.0.0/8 -p 22 --scan-range public           # only public ranges
-netprobe 192.168.0.0/16 -p 22 --scan-range any --deny-range 192.168.1.50
+stegolinopy 8.8.8.8 -p 53 --scan-range any                 # allow everything
+stegolinopy 10.0.0.0/8 -p 22 --scan-range public           # only public ranges
+stegolinopy 192.168.0.0/16 -p 22 --scan-range any --deny-range 192.168.1.50
 ```
 
 The GUI exposes the same policy as a radio row (Private only / Public only /
@@ -132,11 +132,11 @@ Any); any scan that touches a public address asks for confirmation first.
 All CLI and GUI text is translated at runtime; English and German ship by default:
 
 ```bash
-netprobe example.com -p 80 --lang de     # German output
-NETPROBE_LANG=de netprobe example.com    # env override
+stegolinopy example.com -p 80 --lang de     # German output
+STEGOLINOPY_LANG=de stegolinopy example.com    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/netprobe/translations_en.py` and `translations_de.py` — both tables must stay key-for-key identical; See [section 10](#10-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py` and `translations_de.py` — both tables must stay key-for-key identical; See [section 10](#10-internationalization).
 
 JSON output serializes each finding's capture as hex and frames as objects:
 
@@ -148,10 +148,10 @@ JSON output serializes each finding's capture as hex and frames as objects:
 ## 5. The GUI tour
 
 ```bash
-netprobe-gui
+stegolinopy-gui
 ```
 
-![The netprobe GUI](img/gui.png)
+![The stegolinopy GUI](img/gui.png)
 
 | # | Area | What to try |
 |---|---|---|
@@ -163,7 +163,7 @@ netprobe-gui
 | 6 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
 | 7 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 8 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
-| 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and netprobe components live there |
+| 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there |
 | 10 | **Scan animation** | While a scan runs, a dancing ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
 
 Tips:
@@ -180,17 +180,17 @@ Tips:
 ## 6. The protocol dataflow animation
 
 ```bash
-netprobe-flow
+stegolinopy-flow
 ```
 
 ![Protocol dataflow](img/flow.png)
 
-The animation window shows what actually happens on the wire, step by step: DNS resolution → TCP handshake → TLS handshake → HTTP exchange → application data, between a client and server lane. Use Play / Pause / Step / Reset and the speed control to walk through the sequence. It's the quickest way to build intuition for the layered protocol model that netprobe parses.
+The animation window shows what actually happens on the wire, step by step: DNS resolution → TCP handshake → TLS handshake → HTTP exchange → application data, between a client and server lane. Use Play / Pause / Step / Reset and the speed control to walk through the sequence. It's the quickest way to build intuition for the layered protocol model that stegolinopy parses.
 
 ## 7. The analysis pipeline animation + data explorer
 
 ```bash
-netprobe-analysis    # or: netprobe-gui -> Pipeline button
+stegolinopy-analysis    # or: stegolinopy-gui -> Pipeline button
 ```
 
 Two linked views in one window:
@@ -215,7 +215,7 @@ The pane shows three things:
 Programmatic access:
 
 ```python
-from netprobe.analysis import parse_bytes, parse_frames, hexdump
+from stegolinopy.analysis import parse_bytes, parse_frames, hexdump
 
 layer = parse_bytes(data)        # Layer tree
 print(hexdump(data))             # offset / hex / ASCII
@@ -226,7 +226,7 @@ summary = parse_frames(frames)   # frames = [(direction, size), ...]
 `parse_packets(data)` goes one level deeper on raw wire bytes: it scans a capture for IPv4 datagram boundaries and decodes each header — version, IHL, TTL, protocol, source/destination, checksum — plus the transport layer by protocol number (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code/id/seq) as a Layer tree with named fields, byte offsets, and well-known port names. UDP on ports 53/5353 additionally decodes a DNS message.
 
 ```python
-from netprobe.analysis import parse_packets
+from stegolinopy.analysis import parse_packets
 
 for pkt in parse_packets(capture):   # list[Layer]: one per datagram
     print(pkt.name, [f.name for f in pkt.fields])
@@ -240,11 +240,11 @@ Two more specialised entry points round out the toolkit:
 
 ## 9. Writing your own module
 
-The extension model is deliberately tiny. Create `src/netprobe/mymodule.py`:
+The extension model is deliberately tiny. Create `src/stegolinopy/mymodule.py`:
 
 ```python
-from netprobe.core.module import ScanModule
-from netprobe.core.models import Finding, ScanContext, Target
+from stegolinopy.core.module import ScanModule
+from stegolinopy.core.models import Finding, ScanContext, Target
 
 class MyModule(ScanModule):
     name = "mymodule"
@@ -258,7 +258,7 @@ class MyModule(ScanModule):
                         data={"extra": 1})]
 ```
 
-Register it in `src/netprobe/modules/__init__.py`:
+Register it in `src/stegolinopy/modules/__init__.py`:
 
 ```python
 from .mymodule import MyModule
@@ -274,10 +274,10 @@ That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON
 
 ## 10. Internationalization
 
-Every user-facing string goes through `netprobe.i18n.tr(key, **kwargs)`. Lookup order at runtime: the active language table → the English fallback → the key itself (so a missing key is visible, never a crash).
+Every user-facing string goes through `stegolinopy.i18n.tr(key, **kwargs)`. Lookup order at runtime: the active language table → the English fallback → the key itself (so a missing key is visible, never a crash).
 
 ```python
-from netprobe.i18n import tr, set_language
+from stegolinopy.i18n import tr, set_language
 
 set_language("de")
 print(tr("stego_intro"))     # German text from translations_de.py
@@ -285,8 +285,8 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/netprobe/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~430).
-2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/netprobe/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `netprobe/__init__.py`.
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~430).
+2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically.
 
 Keys are grouped by area (`cli_*`, `gui_*`, `osi_*`, `stego_*`, `module.*`, `column.*`, `preset.*`, `flow.*`, `pipeline.*`) — keep new keys in the matching group in **both** tables; a parity check (`set(en) == set(de)`) is the cheapest test you can write.
@@ -295,4 +295,4 @@ Keys are grouped by area (`cli_*`, `gui_*`, `osi_*`, `stego_*`, `module.*`, `col
 
 - [Example usage reference](example_usage.md) — every CLI flag, the Python API, raw capture, custom modules.
 - Run the test suite: `pytest tests/` — real local TCP/TLS/HTTP fixtures, no mocks.
-- The three GitHub Actions workflows (`.github/workflows/`) show netprobe running as CI: scheduled scans, SAST, and package builds.
+- The three GitHub Actions workflows (`.github/workflows/`) show stegolinopy running as CI: scheduled scans, SAST, and package builds.

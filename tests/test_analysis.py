@@ -10,11 +10,11 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
-from netprobe.analysis.parser import Field, Layer, hexdump, parse_bytes
+from stegolinopy.analysis.parser import Field, Layer, hexdump, parse_bytes
 
 
 def _tls_record(content_type: int, version: bytes, payload: bytes) -> bytes:
@@ -116,7 +116,7 @@ class TestParseBytes:
 
     def test_parse_frames(self):
         """parse_frames summarizes direction/size of each captured segment."""
-        from netprobe.analysis.parser import parse_frames
+        from stegolinopy.analysis.parser import parse_frames
 
         frames = [("c2s", 512), ("s2c", 1024), ("c2s", 128)]
         root = parse_frames(frames)

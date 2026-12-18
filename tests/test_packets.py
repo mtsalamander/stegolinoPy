@@ -11,14 +11,14 @@ Flow:
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
-# Project        : netprobe
+# Project        : stegolinopy
 # Repository     : https://github.com/mtsalamander/stegolinoPy
 # ------------------------------------------------------------------------------
 
 import ipaddress
 import struct
 
-from netprobe.analysis.packets import (
+from stegolinopy.analysis.packets import (
     parse_ipv4_header,
     parse_ipv6_header,
     parse_packets,
