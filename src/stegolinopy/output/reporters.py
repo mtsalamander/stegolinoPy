@@ -1,4 +1,5 @@
 """Text and JSON report formatters.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Turns a ScanReport into the two output shapes stegolinopy supports:
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 """Tests for core, engine, modules, reporters.
+Last updated: 2026-12-20 12:11
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -12,11 +13,12 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import asyncio
 import ssl
+import time
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -509,6 +511,44 @@ class TestScanRunner:
         assert len(report.findings) == 0
 
     @pytest.mark.asyncio
+    async def test_timeout_floor_raises_effective_budget(self):
+        """A module timeout_floor must override a smaller ctx.timeout.
+
+        The module sleeps past ctx.timeout but within its floor; without
+        the floor mechanism (runner.py: max(module.timeout_floor,
+        ctx.timeout)) the runner would cut the module off and drop it.
+        """
+        class Floored(ScanModule):
+            name = "floored"
+            timeout_floor = 0.3
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                await asyncio.sleep(0.15)
+                return [Finding(module=self.name, target=target, severity="info", summary="made it")]
+
+        runner = ScanRunner([Floored()])
+        targets = [Target(host="example.com")]
+        report = await runner.run(targets, ctx=ScanContext(timeout=0.01))
+        assert len(report.findings) == 1
+        assert report.findings[0].module == "floored"
+
+    @pytest.mark.asyncio
+    async def test_timeout_floor_zero_uses_ctx_timeout(self):
+        """timeout_floor=0 (the default) means 'use ctx.timeout', not 'no limit'."""
+        class NoFloor(ScanModule):
+            name = "nofloor"
+            timeout_floor = 0.0
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                await asyncio.sleep(10)
+                return []
+
+        runner = ScanRunner([NoFloor()])
+        targets = [Target(host="example.com")]
+        report = await runner.run(targets, ctx=ScanContext(timeout=0.1))
+        assert len(report.findings) == 0
+
+    @pytest.mark.asyncio
     async def test_concurrency_limit(self):
         call_count = 0
 
@@ -525,6 +565,56 @@ class TestScanRunner:
         targets = [Target(host=f"h{i}", port=80) for i in range(10)]
         report = await runner.run(targets)
         assert len(report.findings) == 10
+
+
+class TestScanCancellation:
+    """Cancellation must actually stop a running scan promptly."""
+
+    @pytest.mark.asyncio
+    async def test_cancel_stops_run_promptly(self):
+        """Cancel mid-scan: runner must stop quickly, not wait for all probes."""
+
+        class LongScan(ScanModule):
+            name = "longscan"
+            timeout_floor = 0.0
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                for _ in range(1000):
+                    await asyncio.sleep(0.01)
+                    ctx.check()
+                return []
+
+        ctx = ScanContext(timeout=5.0)
+        runner = ScanRunner([LongScan()])
+        targets = [Target(host="example.com", port=80)]
+
+        async def cancel_soon() -> None:
+            await asyncio.sleep(0.2)
+            ctx.cancel()
+
+        cancel_task = asyncio.create_task(cancel_soon())
+        start = time.monotonic()
+        report = await runner.run(targets, ctx=ctx)
+        await cancel_task
+        elapsed = time.monotonic() - start
+        assert len(report.findings) == 0
+        # Without the cancel watcher the scan would run to timeout=5.0s.
+        assert elapsed < 2.0, f"scan stopped too late: {elapsed:.2f}s"
+
+    @pytest.mark.asyncio
+    async def test_pre_cancelled_ctx_runs_nothing(self):
+        class Never(ScanModule):
+            name = "never"
+
+            async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+                await asyncio.sleep(5)
+                return []
+
+        ctx = ScanContext(timeout=5.0)
+        ctx.cancel()
+        runner = ScanRunner([Never()])
+        report = await runner.run([Target(host="example.com", port=80)], ctx=ctx)
+        assert len(report.findings) == 0
 
 
 class TestModules:

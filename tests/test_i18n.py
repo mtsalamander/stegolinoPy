@@ -1,4 +1,5 @@
 """Tests for the i18n runtime (i18n.py) and the translation tables.
+Last updated: 2026-12-20 16:08
 
 What it is for:
     Verifies the translation layer behaves: EN/DE tables are key-symmetric,
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import pytest

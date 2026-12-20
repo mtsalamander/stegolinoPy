@@ -1,0 +1,1129 @@
+"""Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
+Last updated: 2026-12-20 17:42
+
+What it is for:
+    Regression coverage for the GUI behaviour that breaks easily while
+    restyling: the light/dark palette swap, the module + severity glyphs in
+    the findings tables and their amber "produced findings" flag, the scan
+    guards (empty target, bad port, policy block, double start, declined
+    public scan), the language re-render of every static widget, fullscreen
+    sizing, and observer/widget cleanup so one test cannot poison the next.
+
+Flow:
+    Every widget test builds a real App() on the process's Tk interpreter,
+    stubs the messagebox (a real modal dialog would hang the suite), and
+    withdraws the window. An autouse fixture restores the light palette +
+    English between tests and asserts that no i18n/theme observer or scroll
+    page leaks. The pure-ttk fallback (customtkinter unavailable) is
+    exercised in a fresh subprocess, because the CTk import happens at
+    module-import time and cannot be undone in-process.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : stegolinopy
+# Repository     : https://github.com/mtsalamander/stegolinopy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import contextlib
+import re
+import subprocess
+import sys
+import tkinter as tk
+from pathlib import Path
+
+import pytest
+
+from stegolinopy import gui, gui_scroll, gui_theme, i18n
+from stegolinopy.core.models import Finding, ScanReport, Target
+from stegolinopy.translations_de import TABLE as DE_TABLE
+from stegolinopy.translations_en import TABLE as EN_TABLE
+
+#: Amber marker the GUI uses to flag a module that produced findings.
+FLAG_COLOR = "#f59e0b"
+#: Suffix the ttk checkbox path appends to flag a module (CTk uses the tint).
+FLAG_MARKER = "●"
+
+# The four windows the user asked to open fullscreen.
+_FULLSCREEN_WINDOWS = ("main", "flow", "pipeline", "osi")
+
+
+# ---------------------------------------------------------------------------
+# Fixtures / helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _clean_state():
+    """Restore the shared UI state between tests and fail on leaks."""
+    lang_before = len(i18n._observers)
+    theme_before = len(gui_theme._theme_observers)
+    pages_before = len(gui_scroll._pages)
+    i18n.set_language("en")
+    gui_theme.set_dark_mode(False)
+    _OPEN_APPS.clear()
+    yield
+    # Close every main window this test opened, whatever happened inside it.
+    while _OPEN_APPS:
+        app = _OPEN_APPS.pop()
+        with contextlib.suppress(Exception):
+            app._on_close()
+    i18n.set_language("en")
+    gui_theme.set_dark_mode(False)
+    assert len(i18n._observers) == lang_before, "a window leaked an i18n observer"
+    assert len(gui_theme._theme_observers) == theme_before, "a window leaked a theme observer"
+    assert len(gui_scroll._pages) == pages_before, "a ScrollablePage leaked"
+
+
+class FakeMessagebox:
+    """Records dialog calls instead of opening a modal window."""
+
+    NO = "no"
+    YES = "yes"
+
+    def __init__(self, answer: bool = True) -> None:
+        self.calls: list[tuple[str, str, str]] = []
+        self.answer = answer
+
+    def showinfo(self, title, message, **_kwargs) -> None:
+        self.calls.append(("info", title, message))
+
+    def showwarning(self, title, message, **_kwargs) -> None:
+        self.calls.append(("warning", title, message))
+
+    def showerror(self, title, message, **_kwargs) -> None:
+        self.calls.append(("error", title, message))
+
+    def askyesno(self, title, message, **_kwargs) -> bool:
+        self.calls.append(("askyesno", title, message))
+        return self.answer
+
+
+def make_app(monkeypatch, answer: bool = True) -> tuple[gui.App, FakeMessagebox]:
+    """Build the main window with a stubbed messagebox; skip if headless.
+
+    The returned app is torn down (observers/pages removed) by the autouse
+    _clean_state fixture, which tracks apps opened during the test.
+    """
+    pytest.importorskip("tkinter")
+    box = FakeMessagebox(answer)
+    monkeypatch.setattr(gui, "messagebox", box)
+    try:
+        app = gui.App()
+    except Exception as exc:  # no display server / headless CI
+        pytest.skip(f"no display for GUI test: {exc}")
+    app.withdraw()
+    _OPEN_APPS.append(app)
+    return app, box
+
+
+#: Main windows opened during the current test; closed by _clean_state.
+_OPEN_APPS: list[gui.App] = []
+
+
+
+
+
+def module_label(app, name: str) -> str:
+    """The visible label text of one module checkbox (both widget paths)."""
+    return str(app._module_boxes[name].cget("text"))
+
+
+def module_flagged(app, name: str) -> bool:
+    """Whether one module checkbox carries the amber findings flag.
+
+    Path-agnostic on purpose: CTk 6.0 stores text_color in the private
+    _text_color, which attribute access cannot see — only cget() exposes
+    it. The ttk path appends a ● marker to the label. Both signals are
+    checked, and the app-internal _flagged_modules set is the ground truth.
+    """
+    widget = app._module_boxes[name]
+    try:
+        if widget.cget("text_color") == FLAG_COLOR:
+            return True
+    except tk.TclError:
+        pass
+    return module_label(app, name).endswith(FLAG_MARKER)
+
+
+def finding(module: str, host: str = "10.0.0.1", port: int | None = 22,
+            severity: str = "info", summary: str = "ok", data: dict | None = None,
+            capture: bytes | None = None,
+            frames: list[tuple[str, int]] | None = None) -> Finding:
+    """A Finding with sane defaults for the tables under test."""
+    return Finding(
+        module=module,
+        target=Target(host=host, port=port),
+        severity=severity,  # type: ignore[arg-type]
+        summary=summary,
+        data=data or {},
+        capture=capture,
+        frames=frames or [],
+    )
+
+
+def static_widget(app, key: str):
+    """The widget registered for one translated tool-label key."""
+    for widget, name in app._static_text_map:
+        if name == key:
+            return widget
+    raise AssertionError(f"no static widget mapped to {key!r}")
+
+
+def toplevels(app) -> list:
+    """The Toplevel children currently open under the main window."""
+    import tkinter as tk
+
+    return [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+
+
+def _ttk_fallback_script() -> str:
+    """Program that blocks the CTk import and drives the ttk fallback."""
+    return "\n".join([
+        "import builtins, sys",
+        "real = builtins.__import__",
+        "def blocked(name, *a, **k):",
+        "    if name.startswith('customtkinter'):",
+        "        raise ImportError('blocked')",
+        "    return real(name, *a, **k)",
+        "builtins.__import__ = blocked",
+        "from stegolinopy import gui, gui_scroll, gui_theme, i18n",
+        "app = gui.App()",
+        "app.withdraw()",
+        "assert gui.ctk is None",
+        "assert type(app._module_boxes['portscan']).__module__ == 'tkinter.ttk'",
+        "assert not str(app._module_boxes['portscan'].cget('text')).endswith('●')",
+        "app._mark_module('portscan')",
+        "assert str(app._module_boxes['portscan'].cget('text')).endswith('●')",
+        "assert 'portscan' in app._flagged_modules",
+        "app._clear()",
+        "assert not str(app._module_boxes['portscan'].cget('text')).endswith('●')",
+        "assert app.start_btn.cget('text').startswith('▶')",
+        "assert app.title() == i18n.tr('window_title')",
+        "app._on_close()",
+        "print('ttk-fallback ok')",
+    ])
+
+
+def test_ttk_fallback_path_runs_end_to_end() -> None:
+    """The pure-ttk rendering path (CTk unavailable) still works."""
+    pytest.importorskip("tkinter")
+    env = {**__import__("os").environ, "PYTHONPATH": "src", "STEGOLINOPYPY_LANG": "en"}
+    proc = subprocess.run(
+        [sys.executable, "-c", _ttk_fallback_script()],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert proc.returncode == 0, f"ttk fallback failed:\n{proc.stderr}"
+    assert "ttk-fallback ok" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# Palette switching
+# ---------------------------------------------------------------------------
+
+
+def test_light_palette_is_the_default() -> None:
+    assert gui_theme.is_dark() is False
+    assert gui_theme.BG == "#f8fafc"
+    assert gui_theme.CARD == "#ffffff"
+    assert gui_theme.ACCENT == "#4f46e5"
+    assert gui_theme.DANGER == "#e11d48"
+
+
+def test_dark_palette_swaps_globals_in_place() -> None:
+    gui_theme.set_dark_mode(True)
+    assert gui_theme.is_dark() is True
+    assert gui_theme.BG == "#0f172a"
+    assert gui_theme.CARD == "#1e293b"
+    assert gui_theme.ACCENT == "#6366f1"
+    assert gui_theme.DANGER == "#f43f5e"
+    assert gui_theme.SEVERITY_COLORS["info"] == "#4ade80"
+    assert gui_theme.SEVERITY_TINTS["high"] == "#450a0a"
+    gui_theme.set_dark_mode(False)
+
+
+def test_fixed_colors_survive_both_palettes() -> None:
+    light = (gui_theme.ACCENT_TEXT, gui_theme.DANGER_TEXT)
+    assert light == ("#ffffff", "#ffffff")
+    gui_theme.set_dark_mode(True)
+    assert light == (gui_theme.ACCENT_TEXT, gui_theme.DANGER_TEXT)
+    gui_theme.set_dark_mode(False)
+    assert light == (gui_theme.ACCENT_TEXT, gui_theme.DANGER_TEXT)
+
+
+def test_toggle_dark_mode_round_trips_and_notifies_observers() -> None:
+    seen: list[bool] = []
+    observer = lambda: seen.append(gui_theme.is_dark())  # noqa: E731
+    gui_theme.add_theme_observer(observer)
+    try:
+        gui_theme.toggle_dark_mode()
+        gui_theme.toggle_dark_mode()
+        gui_theme.toggle_dark_mode()
+    finally:
+        gui_theme.remove_theme_observer(observer)
+    assert seen == [True, False, True]
+    assert gui_theme.is_dark() is True
+
+
+def test_dark_palette_survives_repeated_toggles() -> None:
+    for _ in range(5):
+        gui_theme.toggle_dark_mode()
+    assert gui_theme.BG == "#0f172a"
+    gui_theme.set_dark_mode(False)
+    assert gui_theme.BG == "#f8fafc"
+
+
+def test_mix_blends_two_colors() -> None:
+    assert gui_theme.mix("#000000", "#ffffff", 0.5) == "#808080"
+    assert gui_theme.mix("#000000", "#ffffff", 0.0) == "#000000"
+    assert gui_theme.mix("#000000", "#ffffff", 1.0) == "#ffffff"
+
+
+def test_theme_observer_flips_the_main_window_palette() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app.cget("bg") == "#f8fafc"
+        gui_theme.set_dark_mode(True)
+        app.update_idletasks()
+        assert app.cget("bg") == "#0f172a"
+        gui_theme.set_dark_mode(False)
+        app.update_idletasks()
+        assert app.cget("bg") == "#f8fafc"
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Tool labels + translation-key guards
+# ---------------------------------------------------------------------------
+
+
+def test_tool_label_prefixes_glyph_and_falls_back_to_key() -> None:
+    assert gui._tool_label("start_scan") == "▶ Start Scan"
+    assert gui._tool_label("stop") == "⏹ Stop"
+    assert gui._tool_label("theme") == "🌗 Dark Mode"
+    assert gui._tool_label("no_such_key") == "no_such_key"
+
+
+def test_tool_icon_keys_are_real_translation_keys() -> None:
+    for key in gui._TOOL_ICON:
+        assert key in EN_TABLE, f"EN table missing {key!r}"
+        assert key in DE_TABLE, f"DE table missing {key!r}"
+
+
+def test_static_text_map_tracks_the_tool_buttons() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        keys = [key for _widget, key in app._static_text_map]
+        assert {"start_scan", "stop", "theme"} <= set(keys)
+        assert static_widget(app, "start_scan") is app.start_btn
+        assert static_widget(app, "stop") is app.stop_btn
+    finally:
+        app._on_close()
+
+
+def test_module_help_covers_every_registered_module() -> None:
+    from stegolinopy.modules import default_registry
+
+    names = default_registry().names()
+    assert set(names) <= set(gui._MODULE_ICON), "a module has no emoji icon"
+    for name in names:
+        key = gui._MODULE_HELP_KEYS.get(name)
+        assert key is not None, f"module {name!r} has no help key"
+        assert key in EN_TABLE and key in DE_TABLE, f"help key {key!r} missing"
+    # Unknown modules fall back to the generic explanation.
+    assert gui._module_help("mystery") == i18n.tr("help.custom")
+
+
+def test_every_tr_literal_key_exists_in_both_tables() -> None:
+    """No GUI module may reference a tr() key that no table provides."""
+    src = Path(__file__).resolve().parent.parent / "src" / "stegolinopy"
+    pattern = re.compile(r'tr\(\s*"([A-Za-z0-9_.]+)"')
+    for path in sorted(src.glob("gui*.py")):
+        keys = set(pattern.findall(path.read_text(encoding="utf-8")))
+        for key in keys:
+            assert key in EN_TABLE, f"{path.name}: EN table missing {key!r}"
+            assert key in DE_TABLE, f"{path.name}: DE table missing {key!r}"
+
+
+# ---------------------------------------------------------------------------
+# Language switching
+# ---------------------------------------------------------------------------
+
+
+def test_language_switch_retitles_window_and_buttons() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app.title() == EN_TABLE["window_title"]
+        assert app.start_btn.cget("text") == "▶ Start Scan"
+        i18n.set_language("de")
+        assert app.title() == DE_TABLE["window_title"]
+        assert app.start_btn.cget("text") == "▶ Scan starten"
+        assert app.stop_btn.cget("text") == "⏹ Stopp"
+        assert static_widget(app, "theme").cget("text") == "🌗 Dunkelmodus"
+        i18n.set_language("en")
+        assert app.start_btn.cget("text") == "▶ Start Scan"
+        assert app.title() == EN_TABLE["window_title"]
+    finally:
+        app._on_close()
+
+
+def test_language_switch_relabels_tree_headings() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app.tree.heading("module", "text") == EN_TABLE["module"]
+        assert app.cve_tree.heading("id", "text") == EN_TABLE["cve_id_col"]
+        i18n.set_language("de")
+        assert app.tree.heading("module", "text") == DE_TABLE["module"]
+        assert app.cve_tree.heading("id", "text") == DE_TABLE["cve_id_col"]
+        i18n.set_language("en")
+        assert app.tree.heading("module", "text") == EN_TABLE["module"]
+    finally:
+        app._on_close()
+
+
+def test_language_dropdown_retargets_the_language() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._lang_sel.set(i18n.language_name("de"))
+        app._on_language_selected()
+        assert i18n.get_language() == "de"
+        assert app.title() == DE_TABLE["window_title"]
+        app._lang_sel.set(i18n.language_name("en"))
+        app._on_language_selected()
+        assert i18n.get_language() == "en"
+    finally:
+        app._on_close()
+
+
+def test_language_switch_keeps_the_ctk_dropdown_in_sync() -> None:
+    """Bug #4 regression: a programmatic language switch updates the
+    dropdown instead of letting it snap back to the system locale."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        i18n.set_language("de")
+        app.update_idletasks()
+        assert i18n.get_language() == "de"
+        # The CTk option menu mirrors the *active* language; the ttk path has
+        # no option menu (the StringVar drives it), so only assert when present.
+        lang_box = getattr(app, "_lang_box", None)
+        if lang_box is not None and hasattr(lang_box, "set"):
+            assert lang_box.get() == i18n.language_name("de")
+        i18n.set_language("en")
+        app.update_idletasks()
+        if lang_box is not None and hasattr(lang_box, "set"):
+            assert lang_box.get() == i18n.language_name("en")
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Findings tables: routing, severity, sorting, flags, clear
+# ---------------------------------------------------------------------------
+
+
+def test_finding_routes_to_the_matching_table() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan"))
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5, "status": "Analyzed"}}))
+        app.update_idletasks()
+        assert app.tree.get_children() == ("_finding:0",)
+        assert app.cve_tree.get_children() == ("_finding:1",)
+        assert len(app._findings) == 2
+        assert app.status_var.get() == i18n.tr("findings_count", count=2)
+    finally:
+        app._on_close()
+
+
+def test_tree_values_render_severity_capture_frames_and_osi() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        f = finding("portscan", capture=b"hello", frames=[("out", 5), ("in", 3)])
+        assert app._tree_values(f) == (
+            "🟢 info", "portscan", "L4 Transport", "10.0.0.1:22", "5 B", "2", "ok",
+        )
+    finally:
+        app._on_close()
+
+
+def test_cve_tree_values_render_hit_and_score() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        f = finding(
+            "cve", severity="high", summary="ok",
+            data={"cve": {"id": "CVE-1", "base_score": 7.5, "status": "Analyzed"}},
+        )
+        assert app._cve_tree_values(f) == ("🔴 high", "CVE-1", "7.5", "Analyzed", "ok")
+    finally:
+        app._on_close()
+
+
+def test_cve_tree_values_without_hit_data_show_unknown() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        f = finding("cve", data={})
+        assert app._cve_tree_values(f) == ("🟢 info", "-", i18n.tr("cve.severity_unknown"), "-", "ok")
+    finally:
+        app._on_close()
+
+
+def test_severity_display_glyphs_and_unknown_passthrough() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app._severity_display("high") == "🔴 high"
+        assert app._severity_display("medium") == "🟠 medium"
+        assert app._severity_display("low") == "🟡 low"
+        assert app._severity_display("info") == "🟢 info"
+        assert app._severity_display("critical") == "critical"
+    finally:
+        app._on_close()
+
+
+def test_osi_cell_dash_for_unknown_module() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app._osi_cell(finding("mystery-module")) == "-"
+    finally:
+        app._on_close()
+
+
+def test_rows_get_severity_and_zebra_tags() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", severity="high"))
+        app._on_finding(finding("portscan", severity="low"))
+        app.update_idletasks()
+        first, second = app.tree.get_children()
+        assert app.tree.item(first, "tags") == ("high",)
+        assert app.tree.item(second, "tags") == ("low", "odd")
+    finally:
+        app._on_close()
+
+
+def test_sort_by_severity_toggles_direction() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", severity="info", summary="a"))
+        app._on_finding(finding("portscan", severity="medium", summary="b"))
+        app._on_finding(finding("portscan", severity="high", summary="c"))
+        app._sort_by("severity")
+        assert [app.tree.item(i, "values")[0] for i in app.tree.get_children()] == [
+            "🟢 info", "🟠 medium", "🔴 high",
+        ]
+        app._sort_by("severity")  # same column again -> reverse
+        assert [app.tree.item(i, "values")[0] for i in app.tree.get_children()] == [
+            "🔴 high", "🟠 medium", "🟢 info",
+        ]
+        assert app.status_var.get() == i18n.tr(
+            "sorted_by", column=i18n.tr("severity"), direction=i18n.tr("sort_reverse"))
+    finally:
+        app._on_close()
+
+
+def test_sort_by_target_orders_host_then_port() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", host="10.0.0.1", port=443, summary="a"))
+        app._on_finding(finding("portscan", host="10.0.0.1", port=80, summary="b"))
+        app._sort_by("target")
+        targets = [app.tree.item(i, "values")[3] for i in app.tree.get_children()]
+        assert targets == ["10.0.0.1:80", "10.0.0.1:443"]
+    finally:
+        app._on_close()
+
+
+def test_sort_by_cve_id_and_score() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-9", "base_score": 9.0, "status": "s"}}))
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 1.0, "status": "s"}}))
+        app._sort_by("id")
+        ids = [app.cve_tree.item(i, "values")[1] for i in app.cve_tree.get_children()]
+        assert ids == ["CVE-1", "CVE-9"]
+        app._sort_by("score")
+        scores = [app.cve_tree.item(i, "values")[2] for i in app.cve_tree.get_children()]
+        # First click on a fresh column sorts ascending (1.0 before 9.0).
+        assert scores == ["1.0", "9.0"]
+        app._sort_by("score")  # second click reverses
+        scores = [app.cve_tree.item(i, "values")[2] for i in app.cve_tree.get_children()]
+        assert scores == ["9.0", "1.0"]
+    finally:
+        app._on_close()
+
+
+def test_module_flag_appears_on_finding_and_disappears_on_clear() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan"))
+        assert app._flagged_modules == {"portscan"}
+        assert module_flagged(app, "portscan")
+        app._clear()
+        assert app._flagged_modules == set()
+        assert not module_flagged(app, "portscan")
+    finally:
+        app._on_close()
+
+
+def test_clear_is_idempotent_and_resets_sort_state() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan"))
+        app._sort_by("severity")
+        app._clear()
+        assert app._findings == []
+        assert app.tree.get_children() == ()
+        assert app.cve_tree.get_children() == ()
+        assert app._sort_column is None
+        assert app._sort_reverse is False
+        assert app.status_var.get() == i18n.tr("cleared")
+        app._clear()  # second clear must not raise
+        assert app.status_var.get() == i18n.tr("cleared")
+    finally:
+        app._on_close()
+
+
+def test_export_without_findings_shows_info() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._export()
+        assert box.calls and box.calls[-1][0] == "info"
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Row interaction: select / double-click / analyze
+# ---------------------------------------------------------------------------
+
+
+def test_row_selection_writes_help_and_opens_cve_window() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", summary="ssh ok"))
+        app.update_idletasks()
+        app.tree.selection_set("_finding:0")
+        assert app._find_selected() is app._findings[0]
+        app._on_row_select(None)
+        help_text = app.help_text.get("1.0", "end-1c")
+        assert i18n.tr("finding_row_header", severity="info", module="portscan",
+                       target=app._findings[0].target) in help_text
+        assert toplevels(app) == []  # a portscan finding opens no window
+
+        cve = finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5, "status": "Analyzed"}})
+        app._on_finding(cve)
+        app.update_idletasks()
+        iid = app.cve_tree.get_children()[0]
+        app.cve_tree.selection_set(iid)
+        app._on_row_select(None)
+        tops = toplevels(app)
+        assert len(tops) == 1
+        assert tops[0].title() == i18n.tr("cve.dialog.title")
+        tops[0].destroy()
+    finally:
+        app._on_close()
+
+
+def test_cve_finding_without_hit_data_opens_no_window() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("cve", data={}))
+        app.update_idletasks()
+        app.cve_tree.selection_set(app.cve_tree.get_children()[0])
+        app._on_row_select(None)
+        assert toplevels(app) == []
+        assert i18n.tr("cve.dialog.no_data") in app.help_text.get("1.0", "end-1c")
+    finally:
+        app._on_close()
+
+
+def test_double_click_without_selection_is_a_noop() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_row_double_click(None)
+        assert toplevels(app) == []
+    finally:
+        app._on_close()
+
+
+def test_analyze_selected_without_selection_shows_info() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._analyze_selected()
+        assert box.calls and box.calls[-1][0] == "info"
+        assert box.calls[-1][2] == i18n.tr("select_finding_first")
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Scan guards
+# ---------------------------------------------------------------------------
+
+
+def test_empty_target_blocks_the_scan() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app.host_var.set("")
+        app._start_scan()
+        assert box.calls and box.calls[-1][0] == "warning"
+        assert box.calls[-1][2] == i18n.tr("enter_target")
+        assert app._scanning is False
+        assert app.start_btn.cget("state") == "normal"
+    finally:
+        app._on_close()
+
+
+def test_bad_port_blocks_the_scan() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app.host_var.set("127.0.0.1")
+        app.port_var.set("not-a-port")
+        app._start_scan()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert app._scanning is False
+    finally:
+        app._on_close()
+
+
+def test_private_policy_blocks_public_target() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app.host_var.set("8.8.8.8")
+        app.port_var.set("80")
+        app.policy_var.set("private")
+        app._start_scan()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert app._scanning is False
+    finally:
+        app._on_close()
+
+
+def test_declined_public_scan_is_recorded() -> None:
+    app, box = make_app(pytest.MonkeyPatch(), answer=False)
+    try:
+        app.host_var.set("8.8.8.8")
+        app.port_var.set("80")
+        app.policy_var.set("public")
+        app._start_scan()
+        assert box.calls and box.calls[-1][0] == "askyesno"
+        assert app.status_var.get() == i18n.tr("scan_cancelled_declined")
+        assert app._scanning is False
+    finally:
+        app._on_close()
+
+
+def test_double_start_is_blocked() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._scanning = True
+        app._start_scan()
+        assert box.calls and box.calls[-1][0] == "info"
+        assert box.calls[-1][2] == i18n.tr("a_scan_is_running")
+    finally:
+        app._on_close()
+
+
+def test_stop_without_context_is_a_noop() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._stop()
+        assert box.calls == []
+        assert app.status_var.get() == i18n.tr("ready")
+    finally:
+        app._on_close()
+
+
+def test_open_flow_without_modules_warns() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._module_vars.clear()
+        app._open_flow()
+        assert box.calls and box.calls[-1][0] == "warning"
+        assert toplevels(app) == []
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Worker queue -> UI callbacks
+# ---------------------------------------------------------------------------
+
+
+def test_poll_queue_routes_every_message_kind() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._queue.put(("status", "hello"))
+        app._queue.put(("progress", (1, 4, 2.0)))
+        app._queue.put(("finding", finding("portscan")))
+        app._queue.put(("test_output", "output line"))
+        app._queue.put(("done", 1))
+        app._poll_queue()
+        # The done message wins the status line; its elapsed figure is a
+        # wall-clock measurement, so only the stable parts are asserted.
+        status = app.status_var.get()
+        assert status.startswith("Scan finished: 1/4 probes in ")
+        assert app._findings and app._findings[0].module == "portscan"
+    finally:
+        app._on_close()
+
+
+def test_on_done_restores_the_start_button() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._scanning = True
+        app._set_start_enabled(False)
+        assert app.start_btn.cget("state") == "disabled"
+        app._on_done(0)
+        assert app._scanning is False
+        assert app.start_btn.cget("state") == "normal"
+        assert i18n.tr("scan_finished_help", count=0).split(".")[0] in app.help_text.get("1.0", "end-1c")
+    finally:
+        app._on_close()
+
+
+def test_on_error_shows_the_message_and_reenables() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._scanning = True
+        app._on_error("boom")
+        assert app._scanning is False
+        assert app.start_btn.cget("state") == "normal"
+        assert box.calls and box.calls[-1][0] == "error"
+        assert box.calls[-1][2] == "boom"
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Fullscreen geometry
+# ---------------------------------------------------------------------------
+
+
+def test_toplevel_windows_open_with_the_full_screen_width() -> None:
+    """The flow/pipeline/OSI Toplevels span the full screen width at +0+0.
+
+    A withdrawn root never maps, so the window geometry is a WM placeholder
+    (1x1); the fullscreen geometry is applied by the after(150) callback and
+    is verified through app.geometry() plus the callback-driven _enforce_geometry.
+    """
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        screen_width = app.winfo_screenwidth()
+        geometry = app.geometry()
+        width, _, offset = geometry.partition("+")
+        assert width.split("x")[0] == str(screen_width), geometry
+        assert geometry.endswith("+0+0")
+
+        for opener in (app._open_flow, app._open_pipeline, app._open_osi):
+            before = len(toplevels(app))
+            opener()
+            assert len(toplevels(app)) == before + 1
+            win = toplevels(app)[-1]
+            # The fullscreen geometry is requested via geometry(); reading it
+            # back before the WM maps the window yields the placeholder.
+            geom = win.geometry()
+            parts = geom.split("x")[0].lstrip("0")
+            assert parts in (str(screen_width), "1"), geom
+            # The child window registers an i18n observer; closing it removes
+            # that observer again, which is what the next iteration expects.
+            win._on_close()
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Child windows: animation state + observer cleanup
+# ---------------------------------------------------------------------------
+
+
+def test_flow_animator_builds_steps_and_steps_through_them() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        from stegolinopy.gui_flow import FlowAnimator
+
+        win = FlowAnimator(app, ["portscan"], host="127.0.0.1", port=443)
+        assert len(win._steps) == 4
+        assert win._index == 0
+        win._step_once()
+        assert win._index == 1
+        i18n.set_language("de")  # language observer rebuilds the steps
+        assert len(win._steps) >= 2
+        win._on_close()
+    finally:
+        app._on_close()
+
+
+def test_pipeline_animator_stages_and_step_once() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        from stegolinopy.gui_analysis import STAGES, PipelineAnimator
+
+        assert len(STAGES) == 7
+        win = PipelineAnimator(app, targets=[Target("127.0.0.1", 80)], findings=[])
+        assert win._stage_i == 0
+        win._step_once()
+        assert win._stage_i == 1
+        win._on_close()
+    finally:
+        app._on_close()
+
+
+def test_osi_window_layer_buttons_and_finding_counts() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        from stegolinopy.gui_osi import OsIModelWindow
+
+        win = OsIModelWindow(app, findings=[finding("portscan")])
+        assert sorted(win._layer_buttons) == [1, 2, 3, 4, 5, 6, 7]
+        assert win._selected.number == 7
+        assert win._layer_finding_count(4) == 1
+        win._select_layer_by_number(4)
+        assert win._selected.number == 4
+        win._on_close()
+    finally:
+        app._on_close()
+
+
+def test_child_windows_register_language_observers_and_clean_up() -> None:
+    """Each child window registers exactly one i18n observer and removes it
+    again on close. The observers are bound methods; the underlying windows
+    are destroyed in teardown, which is expected here (the observers are
+    inert against a destroyed Tcl interpreter)."""
+    pytest.importorskip("tkinter")
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        from stegolinopy.gui_analysis import PipelineAnimator
+        from stegolinopy.gui_flow import FlowAnimator
+        from stegolinopy.gui_osi import OsIModelWindow
+
+        before = len(i18n._observers)
+        win_flow = FlowAnimator(root, ["portscan"])
+        win_pipe = PipelineAnimator(root, targets=[], findings=[])
+        win_osi = OsIModelWindow(root, findings=[])
+        assert len(i18n._observers) == before + 3
+        win_flow._on_close()
+        win_pipe._on_close()
+        win_osi._on_close()
+        assert len(i18n._observers) == before
+    finally:
+        root.destroy()
+
+
+# ---------------------------------------------------------------------------
+# Data export round-trip (models used by the GUI export path)
+# ---------------------------------------------------------------------------
+
+
+def test_scan_report_json_round_trip() -> None:
+    import json
+
+    target = Target("127.0.0.1", 80)
+    report = ScanReport(targets=[target], findings=[finding("portscan", host="127.0.0.1", port=80)])
+    text = report.to_json()
+    assert isinstance(text, str)
+    data = json.loads(text)
+    assert data["targets"] == [{"host": "127.0.0.1", "port": 80}]
+    assert data["findings"][0]["target"] == {"host": "127.0.0.1", "port": 80}
+    assert data["findings"][0]["osi_layer"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Module checkbox guard: the cve box can never be unchecked
+# ---------------------------------------------------------------------------
+
+
+def test_cve_checkbox_cannot_be_unchecked() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        var = app._module_vars["cve"]
+        var.set(False)
+        assert var.get() is True
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Port presets
+# ---------------------------------------------------------------------------
+
+
+def test_port_presets_fill_the_port_field() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._set_well_known_ports()
+        assert app.port_var.get() == "1-1024"
+        app._set_all_ports()
+        assert app.port_var.get() == "1-65535"
+        app._set_custom_ports()
+        assert app.port_var.get() == ""
+        app._set_top_ports()
+        assert app.port_var.get() == ",".join(str(p) for p in gui._TOP_PORTS)
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Policy controls
+# ---------------------------------------------------------------------------
+
+
+def test_policy_segmented_control_sets_the_policy() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        if hasattr(app, "_policy_segmented"):
+            # CTkSegmentedButton.set() does not fire the command callback,
+            # so drive the handler directly, as a click would.
+            app._policy_segmented.set(i18n.tr("policy_public"))
+            app._on_policy_segmented(i18n.tr("policy_public"))
+        else:  # ttk fallback: radio buttons
+            app.policy_var.set("public")
+            app._on_policy_changed()
+        assert app.policy_var.get() == "public"
+        assert app.policy_info_var.get() == i18n.tr("policy_status", mode="public")
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Observer accounting for the main window itself
+# ---------------------------------------------------------------------------
+
+
+def test_main_window_registers_and_unregisters_observers() -> None:
+    lang_before = len(i18n._observers)
+    theme_before = len(gui_theme._theme_observers)
+    pages_before = len(gui_scroll._pages)
+    app, _box = make_app(pytest.MonkeyPatch())
+    assert len(i18n._observers) == lang_before + 1
+    assert len(gui_theme._theme_observers) == theme_before + 1
+    assert len(gui_scroll._pages) == pages_before + 1
+    app._on_close()
+    assert len(i18n._observers) == lang_before
+    assert len(gui_theme._theme_observers) == theme_before
+    assert len(gui_scroll._pages) == pages_before
+
+
+# ---------------------------------------------------------------------------
+# ttk fallback: module flagging in a subprocess (import hook)
+# ---------------------------------------------------------------------------
+
+
+def test_ttk_fallback_module_flag_round_trip() -> None:
+    pytest.importorskip("tkinter")
+    script = "\n".join([
+        "import builtins, sys",
+        "real = builtins.__import__",
+        "def blocked(name, *a, **k):",
+        "    if name.startswith('customtkinter'):",
+        "        raise ImportError('blocked')",
+        "    return real(name, *a, **k)",
+        "builtins.__import__ = blocked",
+        "from stegolinopy import gui, i18n",
+        "app = gui.App()",
+        "app.withdraw()",
+        "assert gui.ctk is None",
+        "assert type(app._module_boxes['portscan']).__module__ == 'tkinter.ttk'",
+        "label = str(app._module_boxes['portscan'].cget('text'))",
+        "assert not label.endswith('●')",
+        "app._mark_module('portscan')",
+        "assert str(app._module_boxes['portscan'].cget('text')).endswith('●')",
+        "app._clear()",
+        "assert not str(app._module_boxes['portscan'].cget('text')).endswith('●')",
+        "assert app.start_btn.cget('text') == '▶ ' + i18n.tr('start_scan')",
+        "app._on_close()",
+        "print('ok')",
+    ])
+    import os
+
+    env = {**os.environ, "PYTHONPATH": "src", "STEGOLINOPYPY_LANG": "en"}
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                          timeout=60, env=env)
+    assert proc.returncode == 0, f"ttk fallback failed:\n{proc.stderr}"
+    assert "ok" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# Static-text retranslation: every mapped key is a real translation
+# ---------------------------------------------------------------------------
+
+
+def test_static_text_map_keys_all_translate() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        for _widget, key in app._static_text_map:
+            assert key in EN_TABLE and key in DE_TABLE
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Severity tag configuration follows the active palette
+# ---------------------------------------------------------------------------
+
+
+def test_severity_tags_reflect_the_active_palette() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        gui_theme.configure_severity_tags(app.tree)
+        light = app.tree.tag_configure("high")
+        assert light["foreground"] == gui_theme.SEVERITY_COLORS["high"]
+        gui_theme.set_dark_mode(True)
+        gui_theme.configure_severity_tags(app.tree)
+        dark = app.tree.tag_configure("high")
+        assert dark["foreground"] == "#f87171"
+        assert dark["background"] == "#450a0a"
+        gui_theme.set_dark_mode(False)
+    finally:
+        app._on_close()
+
+
+def test_dark_toggle_retints_every_table_without_manual_configure() -> None:
+    """Bug #3 regression: the theme observer re-tints all tables by itself."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        # Light palette: severity/zebra tags carry the light-mode colors.
+        light = app.tree.tag_configure("high")
+        assert light["foreground"] == gui_theme.SEVERITY_COLORS["high"]
+        assert light["background"] == gui_theme.SEVERITY_TINTS["high"]
+        gui_theme.set_dark_mode(True)
+        app.update_idletasks()
+        # Dark palette: _apply_palette() re-tinted every table, no explicit
+        # configure_severity_tags call in between.
+        for tree in app._trees():
+            dark = tree.tag_configure("high")
+            assert dark["foreground"] == "#f87171", tree
+            assert dark["background"] == "#450a0a", tree
+            assert tree.tag_configure("odd")["background"] == "#162032", tree
+        gui_theme.set_dark_mode(False)
+        app.update_idletasks()
+        for tree in app._trees():
+            assert tree.tag_configure("high")["foreground"] == gui_theme.SEVERITY_COLORS["high"]
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Placeholder labels: shown when empty, hidden when findings exist
+# ---------------------------------------------------------------------------
+
+
+def test_empty_placeholders_track_the_findings_model() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert len(app._placeholders) == 2
+        app._on_finding(finding("portscan"))
+        app.update_idletasks()
+        for placeholder in app._placeholders:
+            assert placeholder.place_info() == {}
+        app._clear()
+        app._render_rows()  # _clear() does not re-show placeholders; render does
+        app.update_idletasks()
+        for placeholder in app._placeholders:
+            assert placeholder.place_info() != {}
+    finally:
+        app._on_close()

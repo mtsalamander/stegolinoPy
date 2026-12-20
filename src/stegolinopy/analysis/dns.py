@@ -1,4 +1,5 @@
 """DNS wire-format message parsing (RFC 1035).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Turns a DNS query/response message into a Layer tree with named fields:
@@ -17,7 +18,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

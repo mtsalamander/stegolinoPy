@@ -1,4 +1,5 @@
 """Runtime internationalization (i18n) for stegolinopy: English + German.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     A small, dependency-free translation layer so every user-facing string
@@ -11,7 +12,7 @@ Flow:
     to English, then to the key itself. Templates may use {name} placeholders
     filled via tr("key", name=value). set_language() switches the active
     language and notifies registered observers so open GUI windows re-render.
-    The CLI picks the language from --lang (or STEGOLINOPY_LANG), defaulting to
+    The CLI picks the language from --lang (or STEGOLINOPYPY_LANG), defaulting to
     the system locale when available.
 
 Extending:
@@ -110,11 +111,11 @@ def tr(key: str, **kwargs) -> str:
 
 
 def detect_language() -> str:
-    """Best-effort active language: STEGOLINOPY_LANG env, else system locale.
+    """Best-effort active language: STEGOLINOPYPY_LANG env, else system locale.
 
     Returns a supported language code, defaulting to English.
     """
-    env = os.environ.get("STEGOLINOPY_LANG", "").strip().lower()
+    env = os.environ.get("STEGOLINOPYPY_LANG", "").strip().lower()
     if env:
         base = env.replace("-", "_").split("_")[0]
         if base in SUPPORTED_LANGUAGES:

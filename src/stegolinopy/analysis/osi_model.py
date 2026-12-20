@@ -1,4 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

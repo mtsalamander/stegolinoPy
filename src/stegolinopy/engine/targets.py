@@ -1,4 +1,5 @@
 """Target parsing: hosts, CIDRs, and port lists -> Targets.
+Last updated: 2026-12-20 11:16
 
 What it is for:
     Converts raw user input (hostnames, IPs, CIDR networks, port specs like
@@ -18,7 +19,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from collections.abc import Iterable
 
 from stegolinopy.core.models import Target
 from stegolinopy.engine.restriction import RestrictionPolicy, default_policy
+from stegolinopy.i18n import tr
 
 
 def _parse_port_spec(spec: str) -> list[int]:
@@ -41,12 +43,12 @@ def _parse_port_spec(spec: str) -> list[int]:
             lo_s, hi_s = part.split("-", 1)
             lo, hi = int(lo_s), int(hi_s)
             if not 0 <= lo <= hi <= 65535:
-                raise ValueError(f"invalid port range: {part!r}")
+                raise ValueError(tr("invalid_port_range", spec=part))
             ports.extend(range(lo, hi + 1))
         else:
             port = int(part)
             if not 0 <= port <= 65535:
-                raise ValueError(f"invalid port: {port}")
+                raise ValueError(tr("invalid_port", port=port))
             ports.append(port)
     return ports
 

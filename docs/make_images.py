@@ -1,4 +1,5 @@
 """Generate tutorial images for the stegolinopy docs (Pillow).
+Last updated: 2026-12-19 20:11
 
 What it is for:
     Renders the illustrative pictures used by docs/tutorial.md: the GUI

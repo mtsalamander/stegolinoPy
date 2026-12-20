@@ -1,4 +1,5 @@
 """Tests for DNS message parsing (RFC 1035).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies analysis/dns.py: header decoding, name compression,
@@ -11,7 +12,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import ipaddress

@@ -1,4 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
+Last updated: 2026-12-20 16:08
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -15,7 +16,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -64,12 +65,10 @@ TABLE: dict[str, str] = {
         "and what its port usually carries; double-click to inspect the capture."
     ),
     "scan_cancelled_declined": "Scan cancelled: you declined to scan public addresses.",
-    "scanning_status": "Scanning {targets} targets with {modules} modules...",
     "scan_progress": "Scanned {done}/{total} probes ({pct}%) — ETA ~{eta}s",
     "scan_done": "Scan finished: {done}/{total} probes in {elapsed:.1f}s",
     "self_test_running": "Self-test running...",
     "running_pytest": "Running pytest...",
-    "tests_dir_missing": "Could not locate the tests/ directory for the pytest runner",
     "test_runner_failed": "Test runner failed: {exc}",
     "a_scan_is_running": "A scan is already running",
     "enter_target": "Enter at least one target",
@@ -84,7 +83,6 @@ TABLE: dict[str, str] = {
         "Only continue if you have explicit authorization.\n\n"
         "Proceed?"
     ),
-    "proceed_q": "Proceed?",
     "blocked_by_policy": "Blocked by scan restriction policy ({policy}):\n{reason}",
     "blocked_hint": (
         "Switch the restriction mode (Private only / Public only / Any) or remove the "
@@ -131,6 +129,7 @@ TABLE: dict[str, str] = {
     # --- buttons ---
     "start_scan": "Start Scan",
     "stop": "Stop",
+    "theme": "Dark Mode",
     "self_test": "Self-Test",
     "run_tests": "Run Tests",
     "flow": "Flow",
@@ -157,9 +156,6 @@ TABLE: dict[str, str] = {
     "timeout_label": "Timeout (s):",
     "concurrency_label": "Concurrency:",
     "port_presets": "Port presets:",
-    "findings_per_layer": "Findings per OSI layer (click a layer to filter the table)",
-    "findings_per_osi_layer": "Findings per OSI layer (click a layer to filter the table)",
-    "osi_layer_button": "L{number} {name} ({count})",
     "pytest_not_found": "pytest is not installed or not on PATH",
     "json": "JSON",
     "all_files": "All files",
@@ -203,7 +199,6 @@ TABLE: dict[str, str] = {
     "denied_by_deny_list": "denied by explicit deny list ({net})",
     "not_private_range": "not a private/reserved range (mode='private')",
     "is_private_range": "is a private/reserved range (mode='public')",
-    "target_not_allowed": "target {target!r} is not allowed: {reason}",
     "policy_mode": "mode={mode}",
     # --- reporters ---
     "scanned_summary": "Scanned {targets} targets, {findings} findings",
@@ -331,12 +326,14 @@ TABLE: dict[str, str] = {
     # --- control tooltips ---
     "help.start_scan": "Start the scan (Cmd/Ctrl+Enter)",
     "help.stop": "Cancel the running scan (Esc)",
+    "help.theme": "Switch between the light and dark palette",
     "help.self_test": "Scan a built-in local loopback server end-to-end",
     "help.run_tests": "Run the pytest test suite in a subprocess",
     "help.flow": "Animated protocol dataflow for the selected module",
     "help.pipeline": "Animated analysis pipeline + data explorer",
     "help.osi_model": "ISO/OSI 7-layer teaching window",
     "help.analyze": "Analyze the selected finding (hexdump + layer tree)",
+    "help.export_json": "Export all findings to a JSON file",
     "help.clear": "Clear all findings (Cmd/Ctrl+L)",
     "preset_help_all": "Explain all four port presets",
     # --- finding summaries ---
@@ -358,7 +355,7 @@ TABLE: dict[str, str] = {
     "cve.severity_unknown": "unknown",
     # --- CVE detail messagebox ---
     "cve.dialog.title": "CVE details",
-    "cve.dialog.header": "CVE: {id}",
+    "cve.dialog.no_data": "No CVE data recorded for this finding",
     "cve.dialog.id": "CVE ID",
     "cve.dialog.severity": "Severity",
     "cve.dialog.score": "CVSS base score",
@@ -387,7 +384,6 @@ TABLE: dict[str, str] = {
         "banner, so all versions of {product} are reported. Confirm the actual version "
         "against the NVD references before acting."
     ),
-    "cve.dialog.no_justification": "No CVE data recorded for this finding.",
     # --- flow animator ---
     "flow.title": "stegolinopy - protocol dataflow",
     "flow.tcp_syn": "TCP segment: SYN flag, seq=0",
@@ -425,7 +421,6 @@ TABLE: dict[str, str] = {
     "pipeline.stage.parser": "Parser",
     "pipeline.stage.findings": "Findings",
     "pipeline.stage.gui": "GUI",
-    "pipeline.stage.done": "render rows, hexdump, layer trees, packet framing",
     "pipeline.tokens.targets": "{count} targets: {hosts}",
     "pipeline.tokens.engine": "plan {count} findings under bounded concurrency",
     "pipeline.tokens.modules": "modules: {mods}",
@@ -493,48 +488,9 @@ TABLE: dict[str, str] = {
     "svc.ollama": "Ollama: local LLM API server",
     "svc.db2": "IBM DB2: database listener",
     "svc.unknown": "unknown",
-    "svc.unknown.purpose": "port {port} (unregistered); often a custom or ephemeral service",
-    "svc.https.purpose": "encrypted web traffic",
-    "svc.http-alt.purpose": "common HTTP proxy/dev server",
-    "svc.https-alt.purpose": "common TLS web port",
-    "port_unknown": "port {port} (unregistered)",
-    # --- GUI row help / explainers ---
-    "explain.module": (
-        "Which scan module produced this row — click a module checkbox to learn what that "
-        "probe does."
-    ),
-    "explain.severity": (
-        "How concerning the finding is: info (observation), low/medium/high (increasing "
-        "risk). Currently all findings are informational."
-    ),
-    "explain.osi": (
-        "Where in the ISO/OSI 7-layer model this observation was made: L7 application "
-        "(banner/HTTP/SNMP), L4 transport (open TCP ports), L3 network (ICMP), L2 data link "
-        "(ARP/MAC)."
-    ),
-    "explain.target": "The (host, port) this observation is about.",
-    "explain.capture": (
-        "Bytes captured from the wire for this finding, if the module recorded any; "
-        "double-click to inspect them in the hexdump/layer views."
-    ),
-    "explain.frames": (
-        "Per-direction segment records (client->server / server->client) — a rough view of "
-        "how much data each side sent."
-    ),
-    "explain.summary": "One-line human-readable result, e.g. the HTTP status line or banner.",
     "osi_help_layer": "Layer {number}: {name} — {role}",
-    "osi_help_layer_empty": "Layer {number} — no findings recorded at this layer yet.",
-    "osi_help_layer_summary": (
-        "Layer {number}: {name} — {role}\n\n"
-        "{count} finding(s) observed at this layer so far."
-    ),
-    "osi_help_module_line": "  • {module}: {count} finding(s), e.g. \"{example}\"",
     "osi_window_findings_section": "Last scan run — findings at this layer:",
     "osi_window_finding_line": "  • [{severity}] {module} -> {target}: {summary}",
-    "osi_window_findings_empty": "  (no findings recorded at this layer yet)",
-    "no_findings_at_layer": "No findings at L{number} yet",
-    "showing_layer": "Showing findings at L{number} {name}",
-    "osi_filter_cleared": "OSI filter cleared",
     "sorted_by": "Sorted by {column} ({direction})",
     "sort_forward": "ascending",
     "sort_reverse": "descending",
@@ -565,10 +521,10 @@ TABLE: dict[str, str] = {
     "stats.s2c": "Server -> Client: {size} B",
     "stats.data_fields": "Data fields:",
     "finding_combo_none": "(no findings)",
+    "empty_table_placeholder": "no findings yet — run a scan or click a module checkbox",
     # --- findings-row help block ---
     "finding_row_header": "[{severity}] {module} -> {target}",
     "osi_model_prefix": "OSI model:",
-    "app_name": "Application",
     "app_title": "stegolinopy",
     # --- flow animator step labels ---
     "flow.label.dns_query": "Query A",
@@ -600,8 +556,6 @@ TABLE: dict[str, str] = {
     "flow.dir.client_to_broadcast": "client -> broadcast",
     "flow.dir.host_to_client": "host -> client",
     # --- OSI window / help pane ---
-    "osi_model_col": "OSI Layer",
-    "osi_help_model": "OSI model: {layers}",
     "osi_layer_line": "L{number} {name}",
     "preset_help_line": "{name}: {text}",
     "more_targets": "... ({count} total)",

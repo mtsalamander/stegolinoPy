@@ -24,6 +24,9 @@ dev = [
     "pytest-asyncio>=0.21",
     "ruff>=0.4",
     "mypy>=1.10",
+    "bandit>=1.7",
+    "vulture>=2.10",
+    "pre-commit>=3.5",
     "customtkinter>=5.2",
     # Only needed to regenerate the tutorial images (docs/make_images.py).
     "Pillow>=10.0",
@@ -61,6 +64,10 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "src/stegolinopy/gui*.py" = ["E501"]
 "docs/make_images.py" = ["E501"]
+
+[tool.vulture]
+min_confidence = 80
+paths = ["src/stegolinopy"]
 
 [tool.mypy]
 python_version = "3.10"

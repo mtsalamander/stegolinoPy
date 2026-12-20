@@ -1,5 +1,7 @@
 # Example Usage
 
+Last updated: 2026-12-20 09:45
+
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
 ## Command Line
@@ -22,7 +24,7 @@ stegolinopy 8.8.8.8 -p 53 --scan-range any
 stegolinopy 10.0.0.0/8 -p 22 --scan-range public
 stegolinopy 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 
-# Interface language (default: system locale; STEGOLINOPY_LANG env works too)
+# Interface language (default: system locale; STEGOLINOPYPY_LANG env works too)
 stegolinopy example.com -p 80 --lang de
 ```
 
@@ -46,7 +48,7 @@ stegolinopy-gui
 |---|---|
 | Start Scan | Runs selected modules against the targets in a worker thread |
 | Stop | Cooperative cancellation of the running scan |
-| Scan restriction | Radio row: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
+| Scan restriction | Segmented control: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | Self-Test | Runs all selected modules against a local loopback server |
 | Run Tests | Executes `pytest tests/` and shows the output |
 | Flow | Opens the animated protocol dataflow window |
@@ -59,7 +61,7 @@ The Protocol Findings table's **Capture** column shows how many bytes each findi
 
 ## Interface language (i18n)
 
-English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
+English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
 
 ## Protocol dataflow animation
 

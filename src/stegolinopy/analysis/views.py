@@ -1,4 +1,5 @@
 """Tkinter views for captured bytes: hexdump and layer tree.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The GUI presentation of captured wire bytes: a monospace hexdump pane
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -33,7 +34,8 @@ class HexdumpView(tk.Frame):
         super().__init__(master, **kwargs)
         self._last_data = b""
         self._text = tk.Text(
-            self, font=("Menlo", 10), height=5, wrap="none", state="disabled", bg=gui_theme.BG
+            self, font=("Menlo", 10), width=18, height=5, wrap="none",
+            state="disabled", bg=gui_theme.BG,
         )
         scroll = ttk.Scrollbar(self, orient="vertical", command=self._text.yview)
         self._text.configure(yscrollcommand=scroll.set)
@@ -46,10 +48,6 @@ class HexdumpView(tk.Frame):
         self._text.delete("1.0", "end")
         self._text.insert("1.0", hexdump(data) if data else tr("no_data_captured"))
         self._text.configure(state="disabled")
-
-    def retranslate(self) -> None:
-        """Re-render with the active language (called on language switch)."""
-        self.set_data(self._last_data)
 
 
 class LayerTreeView(tk.Frame):
@@ -73,11 +71,11 @@ class LayerTreeView(tk.Frame):
         self._tree.heading("value", text=tr("value"))
         self._tree.heading("offset", text=tr("offset"))
         self._tree.heading("length", text=tr("length"))
-        self._tree.column("#0", width=200)
-        self._tree.column("name", width=140)
-        self._tree.column("value", width=300)
-        self._tree.column("offset", width=70, anchor="e")
-        self._tree.column("length", width=70, anchor="e")
+        self._tree.column("#0", width=56)
+        self._tree.column("name", width=40)
+        self._tree.column("value", width=90)
+        self._tree.column("offset", width=34, anchor="e")
+        self._tree.column("length", width=34, anchor="e")
 
         scroll = ttk.Scrollbar(self, orient="vertical", command=self._tree.yview)
         self._tree.configure(yscrollcommand=scroll.set)
@@ -106,15 +104,6 @@ class LayerTreeView(tk.Frame):
         if self._last_data:
             root = parse_bytes(self._last_data)
             self._insert_layer("", root)
-
-    def retranslate(self) -> None:
-        """Re-render with the active language (called on language switch)."""
-        self._tree.heading("#0", text=tr(self._heading_key))
-        self._tree.heading("name", text=tr("name"))
-        self._tree.heading("value", text=tr("value"))
-        self._tree.heading("offset", text=tr("offset"))
-        self._tree.heading("length", text=tr("length"))
-        self._render_tree()
 
     def _insert_layer(self, parent: str, layer: Layer) -> str:
         item = self._tree.insert(

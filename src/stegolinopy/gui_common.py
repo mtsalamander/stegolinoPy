@@ -1,4 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -7,7 +8,7 @@ What it is for:
       - set_text(): swap a tk.Text widget's content safely.
       - append_log(): append a line to a scrolled, read-only tk.Text log.
       - ScanActivityCanvas: an always-on-canvas "scan in progress" animation
-        with a dancing stegosaurus, progress bar, and finding counter.
+        with a galloping stegosaurus, progress bar, and finding counter.
 
 Flow:
     An animator constructs a TransportControls in its control frame, points
@@ -19,7 +20,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -72,7 +73,8 @@ class TransportControls(ttk.Frame):
         self._scale.pack(side="left", fill="x", expand=True)
 
         self._status_var = tk.StringVar(value=tr("ready"))
-        ttk.Label(self, textvariable=self._status_var).pack(side="left", padx=(12, 0))
+        self._status_label = ttk.Label(self, textvariable=self._status_var)
+        self._status_label.pack(side="left", padx=(12, 0))
 
         self._on_toggle = on_toggle
         self._on_step = on_step
@@ -85,28 +87,13 @@ class TransportControls(ttk.Frame):
             btn: Any = ctk.CTkButton(
                 self, text=text, command=command, corner_radius=8, height=26,
                 fg_color="#e2e8f0", hover_color="#cbd5e1", text_color=gui_theme.TEXT,
-                border_width=0,
+                border_width=0, width=96,
             )
             btn.pack(side="left", padx=padx)
         else:
             btn = ttk.Button(self, text=text, command=command)
             btn.pack(side="left", padx=padx)
         return btn
-
-    def set_callbacks(self, on_toggle=None, on_step=None, on_reset=None, on_speed=None) -> None:
-        """(Re)wire the button/scale callbacks after construction."""
-        if on_toggle is not None:
-            self._on_toggle = on_toggle
-        if on_step is not None:
-            self._on_step = on_step
-        if on_reset is not None:
-            self._on_reset = on_reset
-        if on_speed is not None:
-            self._on_speed = on_speed
-
-    @property
-    def play_btn(self) -> ttk.Button:
-        return self._play_btn
 
     @property
     def status_var(self) -> tk.StringVar:
@@ -140,55 +127,70 @@ class TransportControls(ttk.Frame):
             self._on_speed(self._speed)
 
 
-# ASCII art frames for the dancing stegosaurus.
-# Each frame is a fixed-width grid; the leg rows shift per frame so the
-# stegosaurus appears to dance while a scan runs. Features: 4 back plates on
-# an arched back, small head with eye (left), short front legs and long hind
-# legs, thagomizer tail spikes (right). The body is drawn with block chars
-# so it reads clearly even on small canvases.
+# ASCII art frames for the galloping stegosaurus.
+# 4 frames form one gallop cycle: the four legs (front pair + hind pair,
+# drawn as two glyphs each so both sides of the body show) alternate between
+# planted (| / _|) and gathered (_/ / (_)), with one flight frame where all
+# four legs leave the ground. Meanwhile the tail (right, ending in the
+# thagomizer spikes ==) changes shape per frame — raised, mid, lowered — so
+# it appears to wag. The body stays fixed: 4 back plates on an arched back,
+# small head with eye (@) on the left. Block chars keep it readable on small
+# canvases.
 _STEGOSAURUS_FRAMES = [
+    # frame 0: front legs planted, hind legs gathered, tail raised
     (
-        "            ##           ##           ##           ##               \n"
-        "           ####         ####         ####         ####               \n"
-        "          ######       ######       ######       ######              \n"
-        "    _____########_____########_____########_____########_____        \n"
-        "   /  @                                            __          __  \n"
-        "   \\___________________                           \\ \\        / /  \n"
-        "       |      |        |      |                     \\ \\______/ /   \n"
-        "      _|      |_      _|      |_                     \\________/    \n"
-        "     (_)      (_)(_)      (_)(_)                           ==     \n"
+        "            ##           ##           ##           ##             \n"
+        "           ####         ####         ####         ####            \n"
+        "          ######       ######       ######       ######           \n"
+        "    _____########_____########_____########_____########_____     \n"
+        "   /  @                                            __          __ \n"
+        "   \\___________________                             \\ \\        / /\n"
+        "       |      |          _/      |_                     \\ \\______ \n"
+        "      _|      |_        (_        (_))                        ==  \n"
     ),
+    # frame 1: front legs gathered, hind legs planted, tail mid
     (
-        "            ##           ##           ##           ##               \n"
-        "           ####         ####         ####         ####               \n"
-        "          ######       ######       ######       ######              \n"
-        "    _____########_____########_____########_____########_____        \n"
-        "   /  @                                            __          __  \n"
-        "   \\___________________                           \\ \\        / /  \n"
-        "       |      |        |      |                     \\ \\______/ /   \n"
-        "      _|      |_      _|      |_                  /\\  \\________/    \n"
-        "     (_)      (_)(_)      (_)(_)                /  \\  \\           \n"
+        "            ##           ##           ##           ##             \n"
+        "           ####         ####         ####         ####            \n"
+        "          ######       ######       ######       ######           \n"
+        "    _____########_____########_____########_____########_____     \n"
+        "   /  @                                            __             \n"
+        "   \\___________________                             \\ \\_______    \n"
+        "       _/      |_          |      |                     \\______/  \n"
+        "      (_        (_))      _|      |_                         ==   \n"
     ),
+    # frame 2: all four legs gathered (flight phase), tail raised
     (
-        "            ##           ##           ##           ##               \n"
-        "           ####         ####         ####         ####               \n"
-        "          ######       ######       ######       ######              \n"
-        "    _____########_____########_____########_____########_____        \n"
-        "   /  @                                            __          __  \n"
-        "   \\___________________                           \\ \\        / /  \n"
-        "       |      |        |      |                     \\ \\______/ /   \n"
-        "      _|      |_      _|      |_                  /  \\  \\________/  \n"
-        "     (_)      (_)(_)      (_)(_)                /    \\  \\          \n"
+        "            ##           ##           ##           ##             \n"
+        "           ####         ####         ####         ####            \n"
+        "          ######       ######       ######       ######           \n"
+        "    _____########_____########_____########_____########_____     \n"
+        "   /  @                                            __          __ \n"
+        "   \\___________________                             \\ \\        / /\n"
+        "       _/      \\_          _/      \\_                  \\ \\______  \n"
+        "      (_)      (_)        (_)      (_)                       ==   \n"
+    ),
+    # frame 3: front legs reaching, hind legs planted, tail mid
+    (
+        "            ##           ##           ##           ##             \n"
+        "           ####         ####         ####         ####            \n"
+        "          ######       ######       ######       ######           \n"
+        "    _____########_____########_____########_____########_____     \n"
+        "   /  @                                            __             \n"
+        "   \\___________________                             \\ \\_______    \n"
+        "       |      \\_          |      |_                     \\______/  \n"
+        "      _|      (_)        _|      (_)                         ==   \n"
     ),
 ]
 
 
 class ScanActivityCanvas(tk.Canvas):
-    """Animated "scan in progress" strip: dancing stegosaurus + progress.
+    """Animated "scan in progress" strip: galloping stegosaurus + progress.
 
     Pure Tk; the owner just calls start()/stop() around a scan and
-    update_counts() when findings arrive. The animation is a 3-frame ASCII
-    stegosaurus that "dances" (legs/plates shift) while a scan runs.
+    update_counts() when findings arrive. The animation is a 4-frame ASCII
+    gallop cycle (legs alternate planted/gathered, tail wags) while a scan
+    runs.
     """
 
     def __init__(self, master, height: int = 120, **kwargs):
@@ -202,7 +204,7 @@ class ScanActivityCanvas(tk.Canvas):
 
     # ------------------------------------------------------------- lifecycle --
     def start(self) -> None:
-        """Begin the dance animation."""
+        """Begin the gallop animation."""
         if self._active:
             return
         self._active = True
@@ -245,12 +247,12 @@ class ScanActivityCanvas(tk.Canvas):
                 16, h // 2 + bob, text=frame, anchor="w",
                 fill="#a5d6a7", font=("Menlo", 9), justify="left",
             )
-            # the stegosaurus introduces itself while it dances
+            # the stegosaurus introduces itself while it gallops
             self.create_text(
                 460, h // 2 + bob, text=tr("stego_intro"), anchor="w",
                 fill="#ffe082", font=("TkDefaultFont", 9, "italic"), justify="left",
             )
-            # little "notes" flying off while it dances
+            # little "notes" flying off while it gallops
             notes = ["~", "*", "~"]
             note_char = notes[self._phase // 20 % len(notes)]
             self.create_text(

@@ -1,4 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
+Last updated: 2026-12-20 13:57
 
 What it is for:
     Two linked views in one window:
@@ -18,11 +19,17 @@ Flow:
       between findings; the packet view and JSON update accordingly.
     - Playback controls come from gui_common.TransportControls.
     - python -m stegolinopy.gui_analysis runs it standalone with demo data.
+
+Look:
+    The stage strip is a dark "pipeline scope": rounded stage cards with a
+    per-stage icon glyph, live token counts under each card, glowing pulse
+    rings on the active stage, and animated tokens (glowing capsules with a
+    comet trail) travelling along the connecting arrows.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ from stegolinopy.analysis.packets import parse_packets
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import Finding, Target
 from stegolinopy.gui_common import TransportControls, append_log, set_text
+from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme
 from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
@@ -62,6 +70,24 @@ _STAGE_TOKEN_KEYS = {
     "findings": "pipeline.tokens.findings",
     "gui": "pipeline.tokens.gui",
 }
+
+# Icon glyph per stage (drawn inside the stage card). Emoji render on macOS
+# Tk; if the platform font lacks them the card label still reads fine.
+_STAGE_ICONS = {
+    "targets": "\U0001f3af",    # 🎯
+    "engine": "\u2699",         # ⚙
+    "modules": "\U0001f9e9",    # 🧩
+    "capture": "\U0001f4e1",    # 📡
+    "parser": "\U0001f9ec",     # 🧬
+    "findings": "\U0001f50d",   # 🔍
+    "gui": "\U0001f5a5",        # 🖥
+}
+
+_DARK_BG = "#0f172a"       # scope background (slate-900)
+_DARK_CARD = "#1e293b"     # stage card fill (slate-800)
+_DARK_BORDER = "#334155"    # card border (slate-700)
+_DARK_TEXT = "#e2e8f0"      # primary text on dark (slate-200)
+_DARK_MUTED = "#64748b"     # muted text on dark (slate-500)
 
 
 def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) -> str:
@@ -89,32 +115,50 @@ def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) ->
         return tr(key, count=len(findings), sev=sev)
     return tr(key)
 
+
 class PipelineAnimator(tk.Toplevel):
     """Toplevel window animating the analysis pipeline as a token flow."""
 
     def __init__(self, master, targets: list[Target] | None = None,
-                 findings: list[Finding] | None = None):
+                  findings: list[Finding] | None = None):
         super().__init__(master)
         apply_theme()
         self.title(tr("pipeline.title"))
-        self.geometry("1020x760")
-        self.minsize(860, 600)
+        # Fullscreen on first display; re-asserted after map for macOS.
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
         self._targets = targets or []
         self._findings = findings or []
         self._playing = False
         self._stage_i = 0
         self._tick_ms = 30
+        # Bumped on reset/close/language-change: pending after() callbacks
+        # carry the generation they were scheduled in and no-op when stale.
+        self._gen = 0
 
         self._build()
         self._reset_pipeline()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
+        # macOS sometimes maps the window smaller than requested on first
+        # display; re-assert the geometry shortly after to guarantee it.
+        self.after(150, self._enforce_geometry)
+
+    def _enforce_geometry(self) -> None:
+        """Re-apply the fullscreen geometry after first map (macOS quirk)."""
+        if not self.winfo_exists():
+            return
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
     # ------------------------------------------------------------------ UI --
     def _build(self) -> None:
-        controls = ttk.Frame(self, padding=(10, 8))
+        page = ScrollablePage(self)
+        page.pack()
+        self._page = page
+        body = page.body
+
+        controls = ttk.Frame(body, padding=(10, 6))
         controls.pack(fill="x")
 
         self._transport = TransportControls(
@@ -123,21 +167,23 @@ class PipelineAnimator(tk.Toplevel):
             on_step=self._step_once,
             on_reset=self._reset_pipeline,
         )
-        self._transport.pack(side="left")
+        self._transport.pack(side="left", fill="x", expand=True)
 
-        canvas_frame = ttk.Frame(self, padding=(10, 0))
+        canvas_frame = ttk.Frame(body, padding=(10, 0))
         canvas_frame.pack(fill="x")
         self._canvas = tk.Canvas(
-            canvas_frame, width=940, height=170, bg=gui_theme.CARD, highlightthickness=0
+            canvas_frame, width=940, height=150, bg=_DARK_BG, highlightthickness=0
         )
         self._canvas.pack(fill="x")
 
-        self._explorer = DataExplorer(self, findings=self._findings, targets=self._targets)
+        self._explorer = DataExplorer(body, findings=self._findings, targets=self._targets)
         self._explorer.pack(fill="both", expand=True, padx=10, pady=(6, 6))
+        page.bind_scrollregion()
 
     # ------------------------------------------------------------- pipeline --
     def _reset_pipeline(self) -> None:
         self._playing = False
+        self._gen += 1
         self._transport.set_playing(False)
         self._stage_i = 0
         self._canvas.delete("all")
@@ -149,7 +195,7 @@ class PipelineAnimator(tk.Toplevel):
         canvas = self._canvas
         canvas.delete("all")
         w = max(canvas.winfo_width(), 600)
-        h = max(canvas.winfo_height(), 140)
+        h = max(canvas.winfo_height(), 120)
         n = len(STAGES)
         labels = [tr(label_key) for _key, label_key, _color in STAGES]
         try:
@@ -158,7 +204,7 @@ class PipelineAnimator(tk.Toplevel):
         except tkinter.TclError:
             widths = [60] * n
         box_w = max(96, max(widths) + 24)
-        box_h = 40
+        box_h = 44
         gap = max(18, (w - 40 - n * box_w) / max(1, n - 1))
         y = h // 2
 
@@ -166,21 +212,37 @@ class PipelineAnimator(tk.Toplevel):
             x0 = 20 + i * (box_w + gap)
             x1 = x0 + box_w
             is_active = i == active
+            # glow ring behind the active card
+            if is_active:
+                canvas.create_rectangle(
+                    x0 - 4, y - box_h // 2 - 4, x1 + 4, y + box_h // 2 + 4,
+                    outline=color, width=2, stipple="gray50",
+                )
             canvas.create_rectangle(
                 x0, y - box_h // 2, x1, y + box_h // 2,
-                fill=color if is_active else "#f1f5f9",
-                outline=color if is_active else "#cbd5e1",
+                fill=color if is_active else _DARK_CARD,
+                outline=color if is_active else _DARK_BORDER,
                 width=2 if is_active else 1,
             )
+            # icon glyph + stage name + live token count
+            icon = _STAGE_ICONS.get(_key, "")
             canvas.create_text(
-                (x0 + x1) // 2, y, text=tr(_label_key),
-                fill="white" if is_active else gui_theme.TEXT_MUTED,
+                (x0 + x1) // 2, y - 8,
+                text=f"{icon} {tr(_label_key)}" if icon else tr(_label_key),
+                fill="white" if is_active else _DARK_TEXT,
                 font=("TkDefaultFont", 10, "bold"),
             )
+            detail = _stage_tokens(_key, self._findings, self._targets)
+            if detail:
+                canvas.create_text(
+                    (x0 + x1) // 2, y + 12, text=detail,
+                    fill="#ffffff" if is_active else _DARK_MUTED,
+                    font=("TkDefaultFont", 8),
+                )
             if i < n - 1:
                 canvas.create_line(
                     x1, y, x0 + box_w + gap - 6, y,
-                    fill="#94a3b8", arrow="last", width=1,
+                    fill=_DARK_BORDER, arrow="last", width=2,
                 )
 
     def _toggle_play(self) -> None:
@@ -193,7 +255,7 @@ class PipelineAnimator(tk.Toplevel):
             self._reset_pipeline()
         self._playing = True
         self._transport.set_playing(True)
-        self._advance()
+        self._advance(self._gen)
 
     def _step_once(self) -> None:
         if self._playing:
@@ -207,7 +269,10 @@ class PipelineAnimator(tk.Toplevel):
         self._playing = False
         self._transport.set_playing(False)
 
-    def _advance(self) -> None:
+    def _advance(self, gen: int | None = None) -> None:
+        # Stale generation: a reset/close happened mid-flight; drop the chain.
+        if gen is not None and gen != self._gen:
+            return
         if not self._playing:
             return
         if self._stage_i >= len(STAGES):
@@ -223,28 +288,28 @@ class PipelineAnimator(tk.Toplevel):
         if self._stage_i >= len(STAGES):
             self._playing = False
         else:
-            self.after(max(120, int(700 / self._transport.speed)), self._advance)
+            self.after(max(120, int(700 / self._transport.speed)),
+                       lambda: self._advance(gen))
 
     def _log_stage(self, key: str, label_key: str) -> None:
         detail = _stage_tokens(key, self._findings, self._targets)
-        self._explorer.log(f"[{tr(label_key)}] {tr(_STAGE_TOKEN_KEYS[key])}")
         if detail:
-            self._explorer.log(f"    -> {detail}")
+            self._explorer.log(f"[{tr(label_key)}] {detail}")
+        else:
+            self._explorer.log(f"[{tr(label_key)}]")
 
     def _on_close(self) -> None:
         self._playing = False
+        self._gen += 1
         remove_language_observer(self._observer)
+        self._page.destroy()
         self.destroy()
 
     def _on_language_changed(self) -> None:
-        """Language switched: redraw the stage boxes and explorer."""
-        self._playing = False
-        self._transport.set_playing(False)
-        self._stage_i = 0
-        self._canvas.delete("all")
-        self._draw_stages(active=-1)
-        self._transport.set_status(tr("pipeline.targets_queued", count=len(self._targets)))
-        self._explorer.set_finding(self._findings[0] if self._findings else None)
+        """Language switched: _reset_pipeline() redraws in the new language."""
+        if not self.winfo_exists():
+            return
+        self._reset_pipeline()
 
 
 class DataExplorer(tk.Frame):
@@ -255,7 +320,6 @@ class DataExplorer(tk.Frame):
         super().__init__(master)
         self._findings = findings or []
         self._targets = targets or []
-        self._finding: Finding | None = None
 
         top = ttk.Frame(self)
         top.pack(fill="x", pady=(0, 4))
@@ -267,9 +331,9 @@ class DataExplorer(tk.Frame):
         if ctk is not None:
             combo: Any = ctk.CTkOptionMenu(
                 top, variable=self._finding_var, values=labels or [tr("finding_combo_none")],
-                command=self._on_finding_selected, width=420, corner_radius=8,
+                command=self._on_finding_selected, width=220, corner_radius=8,
                 fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
-                text_color=gui_theme.TEXT,
+                text_color=gui_theme.TEXT, dynamic_resizing=False,
             )
             combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
             self._finding_combo = combo
@@ -289,7 +353,8 @@ class DataExplorer(tk.Frame):
 
         left = ttk.Frame(paned)
         self._stats = tk.Text(
-            left, font=("Menlo", 11), height=height, wrap="none", state="disabled", bg="#f5f5f5"
+            left, font=("Menlo", 11), width=18, height=height, wrap="none",
+            state="disabled", bg="#f5f5f5",
         )
         stats_scroll = ttk.Scrollbar(left, orient="vertical", command=self._stats.yview)
         self._stats.configure(yscrollcommand=stats_scroll.set)
@@ -301,14 +366,14 @@ class DataExplorer(tk.Frame):
         paned.add(self._hexdump_view, weight=1)
 
         self._tree_view = LayerTreeView(paned, heading="layer_field")
-        paned.add(self._tree_view, weight=1)
+        paned.add(self._tree_view, weight=2)
 
         self._packet_view = LayerTreeView(paned, heading="packet_field")
-        paned.add(self._packet_view, weight=1)
+        paned.add(self._packet_view, weight=2)
 
         json_frame = ttk.Frame(paned)
         self._json = tk.Text(
-            json_frame, font=("Menlo", 11), height=height, wrap="none",
+            json_frame, font=("Menlo", 11), width=18, height=height, wrap="none",
             state="disabled", bg="#f5f5f5",
         )
         json_scroll = ttk.Scrollbar(json_frame, orient="vertical", command=self._json.yview)
@@ -339,7 +404,6 @@ class DataExplorer(tk.Frame):
 
     def set_finding(self, finding: Finding | None) -> None:
         """Render everything retrievable for one finding."""
-        self._finding = finding
         if finding is None:
             set_text(self._stats, tr("no_findings_yet"))
             self._hexdump_view.set_data(b"")
@@ -426,7 +490,10 @@ def main() -> int:
     root.withdraw()
     targets, findings = _demo_data()
     app = PipelineAnimator(root, targets=targets, findings=findings)
-    app.mainloop()
+    # wait_window blocks until the Toplevel is destroyed; a withdrawn root's
+    # mainloop() would never return on its own.
+    app.wait_window(app)
+    root.destroy()
     return 0
 
 

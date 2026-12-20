@@ -1,4 +1,5 @@
 """Deeper application/transport protocol parsers built on the Layer tree.
+Last updated: 2026-12-20 17:42
 
 What it is for:
     Richer protocol understanding on top of the raw Layer/Fr framing from
@@ -16,7 +17,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -108,22 +109,6 @@ _TLS_EXTENSION_CODES: dict[int, str] = {
 _TLS_VERSION_CODES = {b"\x03\x01": "771", b"\x03\x02": "772", b"\x03\x03": "773", b"\x03\x04": "774"}
 
 
-def _varint(data: bytes, offset: int) -> tuple[int, int]:
-    """Decode a QUIC/RFC 9000 variable-length integer; returns (value, next_offset)."""
-    if offset >= len(data):
-        return 0, offset
-    prefix = data[offset] >> 6
-    length = 1 << prefix
-    if offset + length > len(data):
-        # Truncated varint: decode what we have.
-        raw = data[offset:]
-        value = int.from_bytes(raw, "big") & ((1 << (prefix * 8 + 6)) - 1)
-        return value, len(data)
-    raw = data[offset : offset + length]
-    value = int.from_bytes(raw, "big") & ((1 << (prefix * 8 + 6)) - 1)
-    return value, offset + length
-
-
 def _parse_client_hello_body(body: bytes) -> dict[str, Any]:
     """Extract the fingerprint-relevant pieces of a ClientHello body."""
     result: dict[str, Any] = {
@@ -207,7 +192,7 @@ def ja3_fingerprint(client_hello_body: bytes) -> str:
     ciphers = "-".join(f"{c:04X}" for c in info["ciphers"])
     extensions = "-".join(str(e) for e in info["extensions"])
     raw = f"{version},{ciphers},{extensions},,,"
-    return hashlib.md5(raw.encode()).hexdigest()
+    return hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest()  # noqa: S324
 
 
 def ja4_fingerprint(client_hello_body: bytes) -> str:

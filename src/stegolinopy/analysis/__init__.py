@@ -1,4 +1,5 @@
 """Byte-level protocol analysis: capture, parser, GUI views.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The analysis layer: captures genuine wire bytes from live connections
@@ -17,7 +18,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from .certs import parse_certificate_chain

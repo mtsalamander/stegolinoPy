@@ -1,4 +1,5 @@
 """The module contract: ScanModule ABC and ModuleRegistry.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Defines how a scan type plugs into the system: ScanModule is the ABC a
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

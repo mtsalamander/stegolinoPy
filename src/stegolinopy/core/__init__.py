@@ -1,4 +1,5 @@
 """Core contracts: models, module protocol.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The stable foundation every other layer builds on: the dataclasses that
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from .models import Finding, ScanContext, ScanReport, Target

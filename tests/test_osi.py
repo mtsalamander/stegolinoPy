@@ -1,4 +1,5 @@
 """Tests for the ISO/OSI model mapping (analysis/osi_model.py) and Finding.osi_layer().
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies the OSI model data (OSI_LAYERS, LAYER_MAP, layer_of,
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import json

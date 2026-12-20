@@ -1,4 +1,5 @@
 """Runs modules over targets with bounded concurrency and error isolation.
+Last updated: 2026-12-20 12:06
 
 What it is for:
     Executes every (module, target) pair concurrently while guaranteeing that
@@ -15,7 +16,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -24,8 +25,15 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable, Iterable
+from typing import Any
 
-from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
+from stegolinopy.core.models import (
+    DEFAULT_CONCURRENCY,
+    Finding,
+    ScanContext,
+    ScanReport,
+    Target,
+)
 from stegolinopy.core.module import ScanModule
 
 logger = logging.getLogger(__name__)
@@ -46,7 +54,7 @@ class ScanRunner:
     def __init__(
         self,
         modules: Iterable[ScanModule],
-        concurrency: int = 64,
+        concurrency: int = DEFAULT_CONCURRENCY,
         on_progress: ProgressCallback | None = None,
     ) -> None:
         self._modules = list(modules)
@@ -85,7 +93,9 @@ class ScanRunner:
                     )
                     self._report_progress()
                     return result
-                except TimeoutError:
+                except (TimeoutError, asyncio.TimeoutError):
+                    # On Python 3.10 asyncio.TimeoutError is a distinct class
+                    # from the builtin TimeoutError; catch both.
                     logger.debug("timeout: %s -> %s", module.name, target)
                     self._report_progress()
                 except asyncio.CancelledError:
@@ -101,7 +111,7 @@ class ScanRunner:
             for module in self._modules
             for target in targets
         ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        results = await self._gather_cancellable(tasks, ctx)
 
         for result in results:
             if isinstance(result, list):
@@ -110,6 +120,34 @@ class ScanRunner:
         logger.info("scan finished: %d finding(s)", len(report.findings))
         self._report_progress(force=True, final=True)
         return report
+
+    async def _gather_cancellable(
+        self, tasks: list[asyncio.Task[list[Finding]]], ctx: ScanContext
+    ) -> list[Any]:
+        """Gather tasks, cancelling them all as soon as ctx is cancelled.
+
+        A plain asyncio.gather() would keep waiting for every task; here we
+        watch the cancellation flag and cancel the running tasks immediately,
+        so the GUI Stop button actually stops the scan.
+        """
+        loop = asyncio.get_running_loop()
+        watcher: asyncio.Task | None = None
+        try:
+            watcher = loop.create_task(self._cancel_watcher(ctx, tasks))
+            return await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            if watcher is not None and not watcher.done():
+                watcher.cancel()
+
+    async def _cancel_watcher(
+        self, ctx: ScanContext, tasks: list[asyncio.Task[list[Finding]]]
+    ) -> None:
+        """Poll ctx.cancelled and cancel every task once the flag is set."""
+        while not ctx.cancelled:
+            await asyncio.sleep(0.05)
+        for task in tasks:
+            if not task.done():
+                task.cancel()
 
     def _report_progress(self, force: bool = False, final: bool = False) -> None:
         """Notify the progress callback after each completed probe.

@@ -1,4 +1,5 @@
 """ICMP echo (ping) host discovery.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Discovers whether a host is alive by sending an ICMP echo request and
@@ -17,7 +18,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

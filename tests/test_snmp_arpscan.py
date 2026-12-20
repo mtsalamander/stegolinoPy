@@ -1,5 +1,6 @@
-"""Tests for the SNMP client (BER encode/decode) and the snmp/arpscan modules."""
-
+"""Tests for the SNMP client (BER encode/decode) and the snmp/arpscan modules.
+Last updated: 2026-12-19 20:11
+"""
 from __future__ import annotations
 
 import socket

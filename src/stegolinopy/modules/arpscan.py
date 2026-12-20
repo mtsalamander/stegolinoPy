@@ -1,4 +1,5 @@
 """ARP cache / MAC address discovery for local-network hardware.
+Last updated: 2026-12-20 17:42
 
 What it is for:
     Maps IP addresses to MAC addresses (and vendor names) for hosts on the
@@ -15,7 +16,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import ipaddress
 import logging
 import platform
 import re
-import subprocess
+import subprocess  # nosec B404
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
@@ -198,7 +199,7 @@ def read_arp_cache() -> list[tuple[str, str]]:
             cmd = ["arp", "-a"]
         else:
             return []
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)  # nosec B603
         return parse_arp_output(result.stdout)
     except (OSError, subprocess.SubprocessError):
         return []

@@ -1,4 +1,5 @@
 """Built-in scan modules and the default registry.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The module home: one file per scan type (portscan, banner, httpprobe,
@@ -14,7 +15,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from stegolinopy.core.module import ModuleRegistry

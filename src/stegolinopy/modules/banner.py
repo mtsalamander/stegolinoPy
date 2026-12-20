@@ -1,4 +1,5 @@
 """Banner grabbing from open ports (captures banner bytes).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Identifies the service listening on a port by reading the first line the
@@ -16,7 +17,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

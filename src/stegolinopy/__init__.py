@@ -1,4 +1,5 @@
 """Public API of stegolinopy: a modular network scanner (stdlib only).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The package entry point: exposes the pieces external users need
@@ -17,7 +18,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 # Importing the translation modules registers the language tables.

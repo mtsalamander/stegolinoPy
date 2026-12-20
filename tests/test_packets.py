@@ -1,4 +1,5 @@
 """Tests for packet-level header parsing (IPv4/TCP/UDP/ICMP).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies analysis/packets.py: IPv4 header decoding, TCP segment
@@ -12,7 +13,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import ipaddress

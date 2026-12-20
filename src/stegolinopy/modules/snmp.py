@@ -1,4 +1,5 @@
 """SNMP v2c hardware discovery scan module.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Identifies the network hardware behind an IP (router, switch, AP,
@@ -14,7 +15,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

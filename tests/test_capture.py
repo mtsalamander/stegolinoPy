@@ -1,4 +1,5 @@
 """Tests for the WireCapture tee proxy.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies that WireCapture records genuine wire bytes flowing between a
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import asyncio

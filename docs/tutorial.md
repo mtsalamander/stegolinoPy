@@ -1,5 +1,7 @@
 # stegolinopy Tutorial
 
+Last updated: 2026-12-20 10:13
+
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
 > **Private experimentation.** This project exists to explore what Python can do with networking — protocol parsing, async I/O, TLS inspection, GUI visualisation — using only the standard library. It is not a production-grade security tool. Only scan hosts you own or have explicit permission to test.
@@ -15,7 +17,8 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 7. [The analysis pipeline animation + data explorer](#7-the-analysis-pipeline-animation--data-explorer)
 8. [Analyzing captured bytes](#8-analyzing-captured-bytes)
 9. [Writing your own module](#9-writing-your-own-module)
-10. [Where to go next](#10-where-to-go-next)
+10. [Internationalization](#10-internationalization)
+11. [Where to go next](#11-where-to-go-next)
 
 ---
 
@@ -42,8 +45,8 @@ Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in 
 ## 2. Installation
 
 ```bash
-git clone https://github.com/mtsalamander/stegolinoPy.git
-cd stegolinoPy
+git clone https://github.com/mtsalamander/stegolinopy.git
+cd stegolinopy
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
@@ -71,7 +74,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 - `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4/TCP/UDP/ICMP framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), Tkinter views. `analysis/nvd.py` is the NVD CVE API client used by the `cve` module.
 - `output/` — text and JSON report formatters.
 - `gui.py` / `gui_flow.py` / `gui_analysis.py` / `gui_osi.py` — the main window, the dataflow animation, the pipeline animation + data explorer, and the ISO/OSI teaching window.
-- `logging_setup.py` — shared console logging (`STEGOLINOPY_LOG_LEVEL` env override).
+- `logging_setup.py` — shared console logging (`STEGOLINOPYPY_LOG_LEVEL` env override).
 
 Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 9](#9-writing-your-own-module)).
 
@@ -101,7 +104,7 @@ Useful flags:
 | `--deny-range` | CIDR ranges that are never scanned (deny wins over allow/mode) |
 | `--self-test` | Loopback smoke test, no network needed |
 | `--osi-model` | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols, then exit |
-| `--lang` | UI language: `en`, `de` (default: system locale, or `STEGOLINOPY_LANG` env) |
+| `--lang` | UI language: `en`, `de` (default: system locale, or `STEGOLINOPYPY_LANG` env) |
 | `--verbose` | DEBUG logging |
 
 ### Scan restriction policy
@@ -124,8 +127,8 @@ stegolinopy 10.0.0.0/8 -p 22 --scan-range public           # only public ranges
 stegolinopy 192.168.0.0/16 -p 22 --scan-range any --deny-range 192.168.1.50
 ```
 
-The GUI exposes the same policy as a radio row (Private only / Public only /
-Any); any scan that touches a public address asks for confirmation first.
+The GUI exposes the same policy as a segmented control (Private only / Public only /
+Any; radio buttons in the ttk fallback); any scan that touches a public address asks for confirmation first.
 
 ### Interface language
 
@@ -133,7 +136,7 @@ All CLI and GUI text is translated at runtime; English and German ship by defaul
 
 ```bash
 stegolinopy example.com -p 80 --lang de     # German output
-STEGOLINOPY_LANG=de stegolinopy example.com    # env override
+STEGOLINOPYPY_LANG=de stegolinopy example.com    # env override
 ```
 
 Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py` and `translations_de.py` — both tables must stay key-for-key identical; See [section 10](#10-internationalization).
@@ -156,7 +159,7 @@ stegolinopy-gui
 | # | Area | What to try |
 |---|---|---|
 | 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
-| 2 | **Scan restriction** | Radio row: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
+| 2 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | 3 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
 | 4 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 5 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
@@ -164,14 +167,16 @@ stegolinopy-gui
 | 7 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 8 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there |
-| 10 | **Scan animation** | While a scan runs, a dancing ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
+| 10 | **Scan animation** | While a scan runs, a galloping ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
+
+Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 
 Tips:
 
 - The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, and `tlsprobe` carry real wire captures.
 - **Double-click** a row (or select it and press `Analyze`) to open the analysis pane.
 - Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
-- The **dancing stegosaurus** is your scan-in-progress indicator: when it stops dancing, the scan is done.
+- The **galloping stegosaurus** is your scan-in-progress indicator: when it stops galloping, the scan is done.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **Findings per OSI layer** row below the table shows a live count per layer — click a layer button to filter the table to that layer, click again to clear. The **OSI Model** button opens a window that explains each layer.
@@ -285,7 +290,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~430).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (there are ~450).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically.
 

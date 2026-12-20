@@ -1,4 +1,5 @@
 """Tests for the NVD analysis layer (analysis/nvd.py) and the cve scan module.
+Last updated: 2026-12-20 13:04
 
 What it is for:
     Verifies service->CPE product mapping, banner version extraction,
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -465,5 +466,43 @@ def test_cve_window_ignored_for_non_cve() -> None:
         app._show_cve_details(finding)
         after = len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)])
         assert before == after
+    finally:
+        app.destroy()
+
+
+def test_cve_without_nvd_data_shows_help_not_window() -> None:
+    """A CVE finding without NVD hit data must explain via the help pane,
+    not open an empty detail window."""
+    app = _gui_app()
+    try:
+        import tkinter as tk
+
+        finding = Finding(module="cve", target=Target(host="192.168.1.10", port=22),
+                          severity="info", summary="no known product mapping",
+                          data={"port": 22, "service": "unknown"})
+        app._show_cve_details(finding)
+        app.update()
+        assert not [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)], \
+            "an empty CVE window must not be opened"
+        assert app.help_text.get("1.0", "end-1c")
+        assert "no known product mapping" in app.help_text.get("1.0", "end-1c")
+    finally:
+        app.destroy()
+
+
+def test_cve_window_opens_on_row_click() -> None:
+    """Clicking a row in the CVE table must open the detail window."""
+    app = _gui_app()
+    try:
+        app._findings.append(_cve_finding())
+        app._render_rows()
+        app.update_idletasks()
+        items = app.cve_tree.get_children()
+        assert items, "no CVE row was rendered"
+        app.cve_tree.selection_set(items[0])
+        app._on_row_select(None)
+        app.update_idletasks()
+        text = _collect_window_text(app)
+        assert "CVE-2021-44228" in text
     finally:
         app.destroy()

@@ -1,4 +1,5 @@
 """Orchestration: target parsing and the scan runner.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The engine layer: turns user input into Targets (targets.py) and executes
@@ -12,7 +13,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from .restriction import (

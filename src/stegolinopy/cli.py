@@ -1,4 +1,5 @@
 """Command-line interface for stegolinopy.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Non-GUI access to all scan modules: parse targets/ports, run the
@@ -18,7 +19,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import argparse
@@ -27,7 +28,7 @@ import logging
 import sys
 
 from stegolinopy.analysis import osi_table_text
-from stegolinopy.core.models import Finding, ScanContext
+from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
 from stegolinopy.engine.runner import ScanRunner
@@ -43,8 +44,8 @@ def _self_test() -> int:
     """Run all registered modules against a local loopback server."""
 
     async def scenario() -> list[Finding]:
-        async def handle(reader, writer):
-            writer.write(b"STEGOLINOPY-SELFTEST 1.0\r\n")
+        async def handle(_reader, writer):
+            writer.write(b"STEGOLINOPYPY-SELFTEST 1.0\r\n")
             await writer.drain()
             writer.close()
             try:
@@ -75,7 +76,7 @@ def main() -> int:
     parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
     parser.add_argument("--ports", "-p", nargs="*", help=tr("cli_ports_help"))
     parser.add_argument("--timeout", type=float, default=2.0, help=tr("cli_timeout_help"))
-    parser.add_argument("--concurrency", type=int, default=64, help=tr("cli_concurrency_help"))
+    parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, help=tr("cli_concurrency_help"))
     parser.add_argument("--format", choices=["text", "json"], default="text", help=tr("cli_format_help"))
     parser.add_argument("--self-test", action="store_true", help=tr("cli_self_test_help"))
     parser.add_argument(

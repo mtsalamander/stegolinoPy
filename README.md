@@ -1,12 +1,14 @@
 # stegolinopy
 
+Last updated: 2026-12-20 10:13
+
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
 **Status: private experimentation.** This project is a personal sandbox for exploring what can be achieved with Python with respect to networking — protocol parsing, async I/O, raw-socket behaviour, TLS handshake inspection, and GUI visualisation — all with the standard library alone. It is not a hardened security tool, not maintained for production use, and not intended for scanning networks you do not own or have permission to test. Use responsibly and only where you have authorization.
 
 Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`). Install the `gui` extra (`pip install stegolinopy[gui]`) for the modern CustomTkinter look; the GUIs fall back to classic ttk styling when CustomTkinter is not installed.
 
-Bilingual user interface: **English** and **German**. The language is auto-detected from the system locale (or `STEGOLINOPY_LANG` / CLI `--lang`), and the GUI has a language dropdown.
+Bilingual user interface: **English** and **German**. The language is auto-detected from the system locale (or `STEGOLINOPYPY_LANG` / CLI `--lang`), and the GUI has a language dropdown.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![Security Scan](../../actions/workflows/security-scan.yml/badge.svg)](../../actions/workflows/security-scan.yml)
@@ -22,7 +24,7 @@ Bilingual user interface: **English** and **German**. The language is auto-detec
 - **services.py**: Well-known port -> service name/description catalog used to label findings and explain ports in the GUI
 - **i18n.py** / **translations_en.py** / **translations_de.py**: runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables)
 - **output/**: Report formatters (text, JSON)
-- **logging_setup.py**: Console logging setup shared by CLI and GUIs (`STEGOLINOPY_LOG_LEVEL` env override)
+- **logging_setup.py**: Console logging setup shared by CLI and GUIs (`STEGOLINOPYPY_LOG_LEVEL` env override)
 - **gui.py** / **gui_flow.py** / **gui_analysis.py** / **gui_osi.py**: Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window
 - **gui_theme.py** / **gui_common.py**: Shared theme/palette (ttk + optional CustomTkinter) and reusable GUI building blocks
 
@@ -67,7 +69,7 @@ stegolinopy 8.8.8.8 -p 53 --scan-range any          # allow public IPs
 stegolinopy 10.0.0.0/8 -p 22 --scan-range public    # only public ranges allowed
 stegolinopy 0.0.0.0/0 -p 1-1024 --deny-range 192.168.0.0/16  # extra deny list
 
-# Force the UI language (default: system locale; STEGOLINOPY_LANG env works too)
+# Force the UI language (default: system locale; STEGOLINOPYPY_LANG env works too)
 stegolinopy example.com -p 80 --lang de
 ```
 
@@ -85,12 +87,13 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 Features:
 
 - Targets/ports/timeout/concurrency inputs
-- **Scan restriction policy** — radio buttons (Private only / Public only / Any) mirror the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
+- **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports, 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
-- **Dancing stegosaurus** — while a scan runs, an animated ASCII stegosaurus dances next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes
+- **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes
 - **Language dropdown** — switch between English and German at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
+- **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
 - **Self-Test** — runs all selected modules against a local server
 - **Run Tests** — executes `pytest tests/` in-process and shows output
@@ -153,13 +156,13 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **English** (`translations_en.py`) — the fallback table
 - **German** (`translations_de.py`)
 
-Language selection order: CLI `--lang` → `STEGOLINOPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch). `tests/test_i18n.py` enforces that the EN and DE tables stay key-symmetric.
 
 ## Logging
 
-Every entry point (CLI and all GUIs) configures console logging via `stegolinopy/logging_setup.py`. The level defaults to INFO (DEBUG with `--verbose`) and can be overridden with the `STEGOLINOPY_LOG_LEVEL` environment variable (level name or number, e.g. `debug` or `10`).
+Every entry point (CLI and all GUIs) configures console logging via `stegolinopy/logging_setup.py`. The level defaults to INFO (DEBUG with `--verbose`) and can be overridden with the `STEGOLINOPYPY_LOG_LEVEL` environment variable (level name or number, e.g. `debug` or `10`).
 
 ## Built-in Modules
 

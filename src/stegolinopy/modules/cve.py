@@ -1,4 +1,5 @@
 """CVE lookup for services behind open ports (NVD API).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     For every scanned (host, port), identifies the software behind the port
@@ -21,7 +22,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

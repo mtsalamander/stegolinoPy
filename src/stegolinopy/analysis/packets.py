@@ -1,4 +1,5 @@
 """Packet-level protocol header parsing: Ethernet, IPv4, IPv6, TCP, UDP, ICMP.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Adds wire-level structure to the analysis: given a capture, reconstruct
@@ -22,7 +23,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -259,137 +260,6 @@ def parse_tcp_segment(data: bytes) -> Layer:
 
 _TCP_OPTION_NAMES = {0: "EOL", 1: "NOP", 2: "MSS", 3: "WS", 4: "SACK-PERM", 5: "SACK",
                      8: "TS", 14: "ECN", 25: "QR", 34: "MSS-ALT"}
-
-
-class _TcpFlowState:
-    """Per-flow bookkeeping for timing/health analysis across a capture."""
-
-    __slots__ = ("syn_seen", "synack_seen", "last_seq", "retransmissions",
-                 "zero_windows", "max_window", "ts_first", "ts_last")
-
-    def __init__(self) -> None:
-        self.syn_seen = False
-        self.synack_seen = False
-        self.last_seq: int | None = None
-        self.retransmissions = 0
-        self.zero_windows = 0
-        self.max_window = 0
-        self.ts_first: int | None = None
-        self.ts_last: int | None = None
-
-
-def parse_packets_tcp(data: bytes) -> list[Layer]:
-    """Frame IPv4/TCP traffic and add per-flow timing + health layers.
-
-    Returns one "TCP Flow" summary layer per (src, dst, sport, dport) 4-tuple
-    with SYN/SYN-ACK handshake detection, estimated RTT from TCP timestamps
-    (TSval first/last), retransmission counts (repeated seq numbers), zero
-    window events, and the largest window seen.
-    """
-    flows: dict[tuple[str, str, int, int], _TcpFlowState] = {}
-    pos = 0
-    n = len(data)
-    while pos < n:
-        ver_ihl = data[pos]
-        if (ver_ihl >> 4) != 4:
-            pos += 1
-            continue
-        ihl = (ver_ihl & 0x0F) * 4
-        if ihl < 20 or pos + ihl > n:
-            pos += 1
-            continue
-        total_len = struct.unpack("!H", data[pos + 2 : pos + 4])[0]
-        if total_len < ihl or pos + total_len > n:
-            pos += 1
-            continue
-        protocol = data[pos + 9]
-        if protocol == 6:
-            src = str(ipaddress.IPv4Address(data[pos + 12 : pos + 16]))
-            dst = str(ipaddress.IPv4Address(data[pos + 16 : pos + 20]))
-            seg = data[pos + ihl : pos + total_len]
-            if len(seg) >= 20:
-                src_port, dst_port = struct.unpack("!HH", seg[0:4])
-                _track_tcp_flow(flows, (src, dst, src_port, dst_port), seg)
-        pos += total_len
-    layers: list[Layer] = []
-    for _key, state in flows.items():
-        port_a, port_b = _key[2], _key[3]
-        fields = [
-            _field("Flow", f":{port_a} <-> :{port_b}"),
-            _field("SYN", "yes" if state.syn_seen else "no"),
-            _field("SYN-ACK", "yes" if state.synack_seen else "no"),
-            _field("Handshake", "complete" if state.syn_seen and state.synack_seen
-                  else ("SYN only" if state.syn_seen else "not observed")),
-            _field("Retransmissions", str(state.retransmissions)),
-            _field("Zero-window events", str(state.zero_windows)),
-            _field("Max window", str(state.max_window)),
-        ]
-        if state.ts_first is not None and state.ts_last is not None:
-            rtt_ticks = state.ts_last - state.ts_first
-            fields.append(_field("TSval span", f"{rtt_ticks} ticks"))
-        layer = Layer(name="TCP Flow", fields=fields)
-        layers.append(layer)
-    return layers
-
-
-def _track_tcp_flow(flows: dict[tuple[str, str, int, int], _TcpFlowState],
-                    key: tuple[str, str, int, int], seg: bytes) -> None:
-    """Update per-flow state for one TCP segment.
-
-    ``key`` is the (src, dst, src_port, dst_port) 4-tuple from the caller;
-    the flow is keyed by the port pair only so both directions share state.
-    """
-    src_port, dst_port = struct.unpack("!HH", seg[0:4])
-    seq = struct.unpack("!I", seg[4:8])[0]
-    flags = seg[13]
-    window = struct.unpack("!H", seg[14:16])[0]
-    data_offset = (seg[12] >> 4) * 4
-
-    # Key by the port pair only, so both directions of one connection share state.
-    port_key: tuple[str, str, int, int] = (key[0], key[1], min(key[2], key[3]), max(key[2], key[3]))
-    state = flows.get(port_key)
-    if state is None:
-        state = _TcpFlowState()
-        flows[port_key] = state
-
-    if flags & 0x02:  # SYN
-        state.syn_seen = True
-    if flags & 0x12:  # SYN + ACK
-        state.synack_seen = True
-    if flags & 0x10:  # ACK
-        # A repeated sequence number on a segment that carries data (PSH set, or
-        # data offset beyond the header) counts as a retransmission; plain repeated
-        # ACKs at the same seq are normal keepalive/window-probe behaviour.
-        carries_data = bool(flags & 0x08) or len(seg) > data_offset
-        if state.last_seq is not None and seq == state.last_seq and carries_data and not (flags & 0x02):
-            state.retransmissions += 1
-        if state.last_seq is None or seq >= state.last_seq:
-            state.last_seq = seq
-    if flags & 0x10 and window == 0 and not (flags & 0x02):
-        state.zero_windows += 1
-    state.max_window = max(state.max_window, window)
-
-    if data_offset > 20:
-        options = seg[20:data_offset]
-        pos = 0
-        while pos < len(options):
-            kind = options[pos]
-            if kind == 0:
-                break
-            if kind == 1:
-                pos += 1
-                continue
-            if pos + 2 > len(options):
-                break
-            length = options[pos + 1]
-            if length < 2 or pos + length > len(options):
-                break
-            if kind == 8 and length >= 10:
-                tsval = struct.unpack("!I", options[pos + 2 : pos + 6])[0]
-                if state.ts_first is None:
-                    state.ts_first = tsval
-                state.ts_last = tsval
-            pos += length
 
 
 def parse_udp_datagram(data: bytes) -> Layer:

@@ -1,4 +1,5 @@
 """Typed scan result objects: Target, Finding, ScanReport, ScanContext.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     The data model of the whole system, defined once and shared by every
@@ -15,7 +16,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -30,6 +31,10 @@ if TYPE_CHECKING:
     from stegolinopy.analysis.osi_model import OsiLayer
 
 Severity = Literal["info", "low", "medium", "high"]
+
+#: Default number of concurrently in-flight probes. Single source of truth:
+#: the CLI, the GUI, and ScanRunner all derive their defaults from this.
+DEFAULT_CONCURRENCY = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,29 +80,6 @@ class Finding:
         d["osi_layer"] = layer.number if layer else None
         return d
 
-    @classmethod
-    def from_json(cls, d: dict[str, Any]) -> Finding:
-        """Rebuild a Finding from the dict shape produced by to_json().
-
-        Accepts capture as a hex string (or None) and frames as a list of
-        {direction, size} dicts. Unknown keys in `d` are ignored.
-        """
-        capture_hex = d.get("capture")
-        frames = [
-            (str(f.get("direction", "")), int(f.get("size", 0)))
-            for f in d.get("frames", [])
-        ]
-        return cls(
-            module=str(d.get("module", "")),
-            target=Target(host=str(d.get("target", {}).get("host", "")),
-                          port=d.get("target", {}).get("port")),
-            severity=d.get("severity", "info"),
-            summary=str(d.get("summary", "")),
-            data=dict(d.get("data", {})),
-            capture=bytes.fromhex(capture_hex) if capture_hex else None,
-            frames=frames,
-        )
-
     def osi_layer(self) -> OsiLayer | None:
         """The OSI layer this finding was observed at (None for custom modules)."""
         from stegolinopy.analysis.osi_model import osi_layer_for
@@ -135,7 +117,7 @@ class ScanContext:
 
     timeout: float = 2.0
     ssl_context: ssl.SSLContext | None = None
-    concurrency: int = 256
+    concurrency: int = DEFAULT_CONCURRENCY
     _cancelled: bool = False
 
     def get_ssl_context(self) -> ssl.SSLContext:

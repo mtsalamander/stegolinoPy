@@ -1,4 +1,5 @@
 """Byte-level protocol parsing into a Layer tree.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Turns raw captured bytes into a structured, human-inspectable protocol
@@ -14,7 +15,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

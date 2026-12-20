@@ -1,4 +1,5 @@
 """Tests for the deep protocol parsers in analysis/protocols.py.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies JA3/JA4 TLS fingerprints, QUIC long-header parsing, NTP header
@@ -12,7 +13,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import hashlib

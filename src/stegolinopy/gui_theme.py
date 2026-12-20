@@ -1,4 +1,5 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
+Last updated: 2026-12-20 13:57
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
@@ -6,7 +7,8 @@ What it is for:
     front ends from hard-coding colors and gives the UI a consistent,
     modern look: rounded CTk cards and buttons, a light modern palette,
     severity-tinted tree rows, striped tables, and structured section
-    headers.
+    headers. Supports a light/dark palette switch (set_dark_mode) that
+    live-updates every open window.
 
 Flow:
     Each window calls apply_theme() once during construction; it configures
@@ -14,7 +16,10 @@ Flow:
     returns the palette so widgets can reference the same colors. Severity
     colors live here too so the findings table and any future widgets stay
     in sync. Tooltips and the striped-row palette are shared helpers used
-    by the GUI front ends.
+    by the GUI front ends. Widgets that want to react to the palette switch
+    register a callback via add_theme_observer() and re-read gui_theme's
+    palette attributes (module globals are swapped in place, so plain
+    ``gui_theme.TEXT`` references always see the active palette).
 
 Dependency note:
     customtkinter is an optional dependency: when it is not installed the
@@ -24,7 +29,7 @@ Dependency note:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -40,6 +45,10 @@ except ImportError:
     ctk = None
 
 # --- palette -----------------------------------------------------------------
+# Active palette (module globals; swapped in place by set_dark_mode so every
+# `gui_theme.X` reference in any module sees the new values immediately).
+_DARK = False
+
 BG = "#f8fafc"           # window background (cool neutral)
 CARD = "#ffffff"          # card / section background
 BORDER = "#e2e8f0"        # hairline borders (slate-200)
@@ -49,16 +58,87 @@ ACCENT = "#4f46e5"        # indigo-600 primary action
 ACCENT_DARK = "#4338ca"
 ACCENT_TEXT = "#ffffff"
 ACCENT_SOFT = "#eef2ff"   # indigo-50 tinted fills
+ACCENT_2 = "#06b6d4"      # cyan-500 gradient partner
 DANGER = "#e11d48"        # rose-600 destructive
 DANGER_TEXT = "#ffffff"
 CANVAS_BG = "#0f172a"     # dark activity canvas (slate-900)
 ROW_HOVER = "#f1f5f9"     # slate-100 row hover tint
 ROW_SELECTED = "#e0e7ff"  # indigo-100 selected row tint
+ROW_ZEBRA = "#f8fafc"     # slate-50 striped table rows
 SEVERITY_COLORS = {
     "info": "#16a34a",     # green-600
     "low": "#d97706",      # amber-600
     "medium": "#ea580c",   # orange-600
     "high": "#dc2626",     # red-600
+}
+SEVERITY_TINTS = {
+    "info": "#f0fdf4",     # green-50 row tint
+    "low": "#fffbeb",      # amber-50 row tint
+    "medium": "#fff7ed",   # orange-50 row tint
+    "high": "#fef2f2",     # red-50 row tint
+}
+
+#: The dark-mode counterparts of the palette globals above. set_dark_mode()
+#: swaps the module globals between these two dicts; anything reading
+#: gui_theme.X at draw time picks the change up.
+_LIGHT_PALETTE = {
+    "BG": BG,
+    "CARD": CARD,
+    "BORDER": BORDER,
+    "TEXT": TEXT,
+    "TEXT_MUTED": TEXT_MUTED,
+    "ACCENT": ACCENT,
+    "ACCENT_DARK": ACCENT_DARK,
+    "ACCENT_TEXT": ACCENT_TEXT,
+    "ACCENT_SOFT": ACCENT_SOFT,
+    "ACCENT_2": ACCENT_2,
+    "DANGER": DANGER,
+    "DANGER_TEXT": DANGER_TEXT,
+    "CANVAS_BG": CANVAS_BG,
+    "ROW_HOVER": ROW_HOVER,
+    "ROW_SELECTED": ROW_SELECTED,
+    "ROW_ZEBRA": ROW_ZEBRA,
+    "SEVERITY_COLORS": SEVERITY_COLORS,
+    "SEVERITY_TINTS": SEVERITY_TINTS,
+}
+_DARK_PALETTE = {
+    "BG": "#0f172a",           # slate-900 window background
+    "CARD": "#1e293b",         # slate-800 card / section background
+    "BORDER": "#334155",       # slate-700 hairline borders
+    "TEXT": "#e2e8f0",         # slate-200 primary text
+    "TEXT_MUTED": "#94a3b8",   # slate-400 secondary text
+    "ACCENT": "#6366f1",       # indigo-500 primary action
+    "ACCENT_DARK": "#818cf8",  # indigo-400 (lighter = "more accent" on dark)
+    "ACCENT_TEXT": "#ffffff",
+    "ACCENT_SOFT": "#312e81",  # indigo-900 tinted fills
+    "ACCENT_2": "#22d3ee",     # cyan-400 gradient partner
+    "DANGER": "#f43f5e",       # rose-500 destructive
+    "DANGER_TEXT": "#ffffff",
+    "CANVAS_BG": "#020617",    # near-black activity canvas
+    "ROW_HOVER": "#273449",    # slate-800 row hover tint
+    "ROW_SELECTED": "#3730a3", # indigo-800 selected row tint
+    "ROW_ZEBRA": "#162032",    # between slate-800/900 striped rows
+    "SEVERITY_COLORS": {
+        "info": "#4ade80",     # green-400
+        "low": "#fbbf24",      # amber-400
+        "medium": "#fb923c",   # orange-400
+        "high": "#f87171",     # red-400
+    },
+    "SEVERITY_TINTS": {
+        "info": "#052e16",     # green-950 row tint
+        "low": "#451a03",      # amber-950 row tint
+        "medium": "#431407",   # orange-950 row tint
+        "high": "#450a0a",     # red-950 row tint
+    },
+}
+
+#: Live theme observers (windows re-color themselves on the flip).
+_theme_observers: list[Callable[[], None]] = []
+
+#: Palette-independent colors that must not be swapped by set_dark_mode.
+_FIXED_COLORS: dict[str, str] = {
+    "ACCENT_TEXT": "#ffffff",   # white text on accent/danger fills, both modes
+    "DANGER_TEXT": "#ffffff",
 }
 
 _UI_FONTS_READY = False
@@ -81,13 +161,75 @@ def _setup_fonts() -> None:
         tk.Tcl().eval("ttk::style configure . -font {TkDefaultFont 11}")
 
 
+def mix(color_a: str, color_b: str, t: float) -> str:
+    """Linear blend of two #rrggbb colors (t=0 -> a, t=1 -> b)."""
+    a = color_a.lstrip("#")
+    b = color_b.lstrip("#")
+    ca = (int(a[0:2], 16), int(a[2:4], 16), int(a[4:6], 16))
+    cb = (int(b[0:2], 16), int(b[2:4], 16), int(b[4:6], 16))
+    out = [round(ca[i] + (cb[i] - ca[i]) * t) for i in range(3)]
+    return "#{:02x}{:02x}{:02x}".format(*out)
+
+
 def _setup_ctk() -> None:
     """Configure customtkinter once (no-op when the package is absent)."""
     if ctk is None:
         return
     with contextlib.suppress(Exception):
-        ctk.set_appearance_mode("light")
+        ctk.set_appearance_mode("dark" if _DARK else "light")
         ctk.set_default_color_theme("blue")
+
+
+def is_dark() -> bool:
+    """Whether the dark palette is currently active."""
+    return _DARK
+
+
+def set_dark_mode(dark: bool) -> None:
+    """Flip the active palette and re-style every open window.
+
+    Swaps the module globals of this module in place (every ``gui_theme.X``
+    reference picks the new values up), tells customtkinter about the new
+    appearance mode, re-runs apply_theme(), and notifies registered theme
+    observers so live windows can re-color their widgets.
+    """
+    global _DARK, BG, CARD, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_DARK
+    global ACCENT_TEXT, ACCENT_SOFT, ACCENT_2, DANGER, DANGER_TEXT
+    global CANVAS_BG, ROW_HOVER, ROW_SELECTED, ROW_ZEBRA
+    global SEVERITY_COLORS, SEVERITY_TINTS
+    _DARK = dark
+    palette = _DARK_PALETTE if dark else _LIGHT_PALETTE
+    for name in _LIGHT_PALETTE:
+        if name in _FIXED_COLORS:
+            continue
+        globals()[name] = palette[name]
+    _setup_ctk()
+    apply_theme()
+    for observer in list(_theme_observers):
+        with contextlib.suppress(Exception):
+            observer()
+
+
+def add_theme_observer(callback: Callable[[], None]) -> None:
+    """Register a callback fired after every palette flip.
+
+    Observers should be idempotent and must tolerate being destroyed; the
+    dispatcher swallows per-observer exceptions so one dead window cannot
+    break the flip for the others.
+    """
+    if callback not in _theme_observers:
+        _theme_observers.append(callback)
+
+
+def remove_theme_observer(callback: Callable[[], None]) -> None:
+    """Unregister a previously added theme observer."""
+    if callback in _theme_observers:
+        _theme_observers.remove(callback)
+
+
+def toggle_dark_mode() -> None:
+    """Flip between the light and dark palette."""
+    set_dark_mode(not _DARK)
 
 
 def apply_theme() -> ttk.Style:
@@ -121,23 +263,29 @@ def apply_theme() -> ttk.Style:
     )
 
     # --- inputs -----------------------------------------------------------------
-    style.configure("TEntry", fieldbackground="white", bordercolor=BORDER, lightcolor=BORDER,
+    # fieldbackground tracks the card background so entries/comboboxes blend
+    # into their card on both palettes (a hard-coded white would glare on dark).
+    style.configure("TEntry", fieldbackground=CARD, bordercolor=BORDER, lightcolor=BORDER,
                     darkcolor=BORDER, padding=(6, 3))
-    style.configure("TSpinbox", fieldbackground="white", bordercolor=BORDER, padding=(6, 3), arrowcolor=TEXT_MUTED)
-    style.configure("TCombobox", fieldbackground="white", bordercolor=BORDER, padding=(6, 3))
-    style.map("TCombobox", fieldbackground=[("readonly", "white")])
+    style.configure("TSpinbox", fieldbackground=CARD, bordercolor=BORDER, padding=(6, 3), arrowcolor=TEXT_MUTED)
+    style.configure("TCombobox", fieldbackground=CARD, bordercolor=BORDER, padding=(6, 3))
+    style.map("TCombobox", fieldbackground=[("readonly", CARD)])
 
     # --- buttons ------------------------------------------------------------------
     # Flat, pill-ish neutral buttons: no border, subtle tinted fill that darkens on
-    # hover — the standard modern web-app button idiom.
+    # hover — the standard modern web-app button idiom. The neutral fill is
+    # derived from the palette so it works on both light and dark.
+    _neutral = mix(CARD, TEXT_MUTED, 0.08)
+    _neutral_active = mix(CARD, TEXT_MUTED, 0.18)
+    _neutral_pressed = mix(CARD, TEXT_MUTED, 0.28)
     style.configure(
-        "TButton", background="#eef2f6", foreground=TEXT, borderwidth=0,
-        lightcolor="#eef2f6", darkcolor="#eef2f6", focuscolor="none", padding=(8, 4),
+        "TButton", background=_neutral, foreground=TEXT, borderwidth=0,
+        lightcolor=_neutral, darkcolor=_neutral, focuscolor="none", padding=(8, 4),
         font=FONT_BASE,
     )
     style.map(
         "TButton",
-        background=[("active", "#e2e8f0"), ("pressed", "#cbd5e1")],
+        background=[("active", _neutral_active), ("pressed", _neutral_pressed)],
     )
     style.configure(
         "Accent.TButton", background=ACCENT, foreground=ACCENT_TEXT,
@@ -146,14 +294,14 @@ def apply_theme() -> ttk.Style:
     )
     style.map(
         "Accent.TButton",
-        background=[("active", ACCENT_DARK), ("pressed", "#3730a3")],
+        background=[("active", ACCENT_DARK), ("pressed", mix(ACCENT, "#000000", 0.25))],
     )
     style.configure(
         "Danger.TButton", background=DANGER, foreground=DANGER_TEXT,
         borderwidth=0, lightcolor=DANGER, darkcolor=DANGER,
         font=FONT_TITLE, padding=(10, 5),
     )
-    style.map("Danger.TButton", background=[("active", "#be123c")])
+    style.map("Danger.TButton", background=[("active", mix(DANGER, "#000000", 0.25))])
 
     # --- checks / radios ---------------------------------------------------------------
     style.configure("TCheckbutton", background=BG, foreground=TEXT)
@@ -162,26 +310,32 @@ def apply_theme() -> ttk.Style:
     style.map("TRadiobutton", background=[("active", BG)])
 
     # --- tree / table ----------------------------------------------------------------
-    # Clean data table: white body, muted header, hairline border, hover tint.
+    # Clean data table: card body, muted header, hairline border, hover tint.
+    # Row striping + severity row tints come from item tags (see
+    # configure_severity_tags), which paint on Tk 8.6's classic Treeview.
     style.configure(
-        "Treeview", background="white", fieldbackground="white", foreground=TEXT,
-        bordercolor=BORDER, rowheight=22, font=FONT_BASE,
+        "Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
+        bordercolor=BORDER, rowheight=24, font=FONT_BASE,
     )
     style.configure(
-        "Treeview.Heading", background="#f1f5f9", foreground=TEXT_MUTED,
-        bordercolor=BORDER, font=FONT_SMALL, padding=(4, 3),
+        "Treeview.Heading", background=ROW_HOVER, foreground=TEXT_MUTED,
+        bordercolor=BORDER, font=FONT_SMALL, padding=(6, 4),
     )
     style.map(
         "Treeview",
         background=[("selected", ROW_SELECTED)],
         foreground=[("selected", TEXT)],
     )
-    style.map("Treeview.Heading", background=[("active", "#e2e8f0")])
+    style.map("Treeview.Heading", background=[("active", BORDER)])
 
     # --- progress / scale -----------------------------------------------------------------
+    # Indigo -> cyan gradient fill (clam renders the progressbar as a solid
+    # fill from lightcolor/darkcolor; we approximate a gradient with a mid
+    # blend so the bar reads as richer than a flat single color).
     style.configure(
         "Horizontal.TProgressbar", background=ACCENT, bordercolor=BORDER,
-        lightcolor=ACCENT, darkcolor=ACCENT, troughcolor="#e2e8f0",
+        lightcolor=mix(ACCENT, ACCENT_2, 0.35), darkcolor=ACCENT,
+        troughcolor=BORDER,
     )
     style.configure("Horizontal.TScale", background=BG)
 
@@ -202,13 +356,19 @@ class ToolTip:
     Pure Tk: no third-party dependency, no native toolkit quirks. Attaches
     to any widget; the tooltip text is re-read on every hover so callers can
     pass a callable for translations that change at runtime.
+
+    Implementation note: on macOS, borderless ``wm_overrideredirect``
+    Toplevel windows linger in the window server and show up as stray
+    empty "tk" windows. To avoid that, the tooltip is rendered as an
+    overlay *inside* the widget's own window using ``place()``, so no
+    separate top-level window is ever created.
     """
 
     def __init__(self, widget: tk.Widget, text: str | Callable[[], str], delay: int = 550) -> None:
         self._widget = widget
         self._text = text
         self._delay = delay
-        self._tip: tk.Toplevel | None = None
+        self._tip: tk.Label | None = None
         self._after_id: str | None = None
 
         widget.bind("<Enter>", self._schedule, add=True)
@@ -226,16 +386,14 @@ class ToolTip:
         text = self._resolve_text()
         if not text or self._tip is not None:
             return
-        self._tip = tk.Toplevel(self._widget)
-        self._tip.wm_overrideredirect(True)
-        px, py = _pointer_position(self._widget)
-        self._tip.wm_geometry(f"+{px}+{py + 18}")
-        label = tk.Label(
-            self._tip, text=text, justify="left", background="#fffbeb",
+        # Render the tooltip as an overlay inside the widget's own window.
+        self._tip = tk.Label(
+            self._widget, text=text, justify="left", background="#fffbeb" if not _DARK else "#422006",
             foreground=TEXT, relief="flat", borderwidth=1, font=FONT_SMALL,
             wraplength=260,
         )
-        label.pack(padx=8, pady=4)
+        self._tip.place(relx=1.0, rely=1.0, anchor="nw", x=4, y=4)
+        self._tip.lift()
 
     def _hide(self, _event=None) -> None:
         self._cancel()
@@ -249,25 +407,28 @@ class ToolTip:
             self._after_id = None
 
 
-def _pointer_position(widget: tk.Widget) -> tuple[int, int]:
-    """Pointer position, derived from the widget's own window (never a new root)."""
-    try:
-        return widget.winfo_pointerx(), widget.winfo_pointery()
-    except tk.TclError:
-        return 0, 0
-
-
 def add_tooltip(widget: tk.Widget, text: str | Callable[[], str], delay: int = 550) -> ToolTip:
     """Convenience factory: attach a ToolTip to a widget."""
     return ToolTip(widget, text, delay)
 
 
 def configure_severity_tags(tree: ttk.Treeview) -> None:
-    """Configure severity foreground tags on a findings Treeview.
+    """Configure severity tags on a findings Treeview: colored text + tinted row.
 
-    NOTE: ttk Treeview item tags only style text/foreground, not the row
-    background — striping is a theme-level concern (Treeview fieldbackground),
-    so only the severity foreground tag is needed here.
+    Tk 8.6's classic Treeview honors item-tag ``background`` (verified on
+    macOS/Tk 8.6.17): the tag tints the whole row. Severity therefore gets
+    both a colored foreground (severity text) and a soft tinted row
+    background. On a Tk build that ignores tag backgrounds the tag simply
+    has no effect, and the severity text color still conveys the severity.
     """
     for severity, color in SEVERITY_COLORS.items():
-        tree.tag_configure(severity, foreground=color)
+        tint = SEVERITY_TINTS.get(severity)
+        if tint is not None:
+            tree.tag_configure(severity, foreground=color, background=tint)
+        else:
+            tree.tag_configure(severity, foreground=color)
+
+
+def configure_zebra_tag(tree: ttk.Treeview) -> None:
+    """Configure the alternating-row tag (odd rows get a faint slate fill)."""
+    tree.tag_configure("odd", background=ROW_ZEBRA)

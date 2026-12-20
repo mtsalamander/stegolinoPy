@@ -1,9 +1,10 @@
 """Tests for the console logging setup (logging_setup.py).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies setup_logging() configures a console handler on the root
     logger, is idempotent (no duplicate handlers), honours
-    STEGOLINOPY_LOG_LEVEL, and that stegolinopy loggers propagate to it.
+    STEGOLINOPYPY_LOG_LEVEL, and that stegolinopy loggers propagate to it.
 
 Flow:
     Pure-python tests; the root logger is restored after each test so the
@@ -12,7 +13,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import logging
@@ -48,7 +49,7 @@ def test_setup_logging_is_idempotent(_restore_logging) -> None:
 
 
 def test_setup_logging_env_override(monkeypatch, _restore_logging) -> None:
-    monkeypatch.setenv("STEGOLINOPY_LOG_LEVEL", "debug")
+    monkeypatch.setenv("STEGOLINOPYPY_LOG_LEVEL", "debug")
     setup_logging(logging.INFO)
     assert logging.getLogger().level == logging.DEBUG
 

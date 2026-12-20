@@ -1,4 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
+Last updated: 2026-12-20 13:57
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -10,11 +11,17 @@ Flow:
     ServerHello -> Certificate -> ...; ICMP: Echo Request -> Echo Reply).
     FlowAnimator animates them across canvas lanes with play/pause/speed
     controls (gui_common.TransportControls). Launch with: python -m stegolinopy.gui_flow
+
+Look:
+    The canvas is a dark "network scope": glowing lane lines, endpoint
+    nodes with OSI-layer badges, packets drawn as glowing rounded capsules
+    with a fading comet trail, a direction ribbon per lane, and a progress
+    line that fills as steps complete. Clicking a lane logs its first step.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -25,7 +32,9 @@ from tkinter import ttk
 from typing import Any, NamedTuple
 
 from stegolinopy import gui_theme
+from stegolinopy.analysis.osi_model import OSI_LAYERS
 from stegolinopy.gui_common import TransportControls, append_log
+from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme
 from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
@@ -48,15 +57,18 @@ def _dir_label(direction: str) -> str:
     key = _dir_key(direction)
     return tr(key) if key else direction
 
-LAYERS = {
-    "DNS": "#4f46e5",
-    "TCP": "#16a34a",
-    "TLS": "#ea580c",
-    "HTTP": "#9333ea",
-    "ICMP": "#64748b",
-    "APP": "#0891b2",
-    "UDP": "#0d9488",
-    "ARP": "#e11d48",
+
+# Lane color + OSI layer number per protocol family (L7 = application, etc.).
+_LANES: dict[str, tuple[str, int]] = {
+    # lane: (color, OSI layer number)
+    "DNS": ("#818cf8", 7),
+    "TCP": ("#34d399", 4),
+    "TLS": ("#fb923c", 6),
+    "HTTP": ("#c084fc", 7),
+    "ICMP": ("#94a3b8", 3),
+    "APP": ("#22d3ee", 7),
+    "UDP": ("#2dd4bf", 4),
+    "ARP": ("#fb7185", 2),
 }
 
 _CANVAS_W = 940
@@ -66,6 +78,24 @@ _LANE_X0 = 130
 _LANE_X1 = 810
 _LANE_GAP = 46
 _LANE_TOP = 70
+_DARK_BG = "#0f172a"       # scope background (slate-900)
+_DARK_NODE = "#1e293b"     # endpoint node fill (slate-800)
+_DARK_BORDER = "#334155"    # node border (slate-700)
+_DARK_TEXT = "#e2e8f0"      # primary text on dark (slate-200)
+_DARK_MUTED = "#64748b"     # muted text on dark (slate-500)
+_TRAIL_LEN = 6              # comet-trail segments per packet
+
+#: Emoji glyph per protocol lane (drawn in the lane badge).
+_LANE_ICON = {
+    "DNS": "\U0001f50e",   # 🔎
+    "TCP": "\U0001f517",   # 🔗
+    "TLS": "\U0001f512",   # 🔒
+    "HTTP": "\U0001f310",  # 🌐
+    "ICMP": "\U0001f4df",  # 📟
+    "APP": "\U0001f4e6",   # 📦
+    "UDP": "\U0001f4e1",   # 📡
+    "ARP": "\U0001f9ed",   # 🧭
+}
 
 
 class Step(NamedTuple):
@@ -143,6 +173,21 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
     return steps
 
 
+def _osi_badge(lane: str) -> str:
+    """The OSI layer name for a lane (e.g. "TLS" -> "L6 Presentation"), "" if unknown.
+
+    The layer name comes from the translated osi.layer.<n>.name key so the
+    badge follows the UI language; OSI_LAYERS only provides the numbering.
+    """
+    entry = _LANES.get(lane)
+    if entry is None:
+        return ""
+    _color, layer_number = entry
+    if not any(layer.number == layer_number for layer in OSI_LAYERS):
+        return ""
+    return f"L{layer_number} {tr(f'osi.layer.{layer_number}.name')}"
+
+
 class FlowAnimator(tk.Toplevel):
     """Toplevel window animating protocol dataflow between client and server."""
 
@@ -150,15 +195,22 @@ class FlowAnimator(tk.Toplevel):
         super().__init__(master)
         apply_theme()
         self.title(tr("flow.title"))
-        self.geometry("980x680")
-        self.minsize(820, 560)
+        # Fullscreen on first display; re-asserted after map for macOS.
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
         self._module_names = list(module_names) or ["portscan"]
         self._playing = False
         self._steps: list[Step] = []
         self._index = 0
         self._tick_ms = 25
+        # Bumped on reset/close/language-change: pending after() callbacks
+        # carry the generation they were scheduled in and no-op when stale.
+        self._gen = 0
         self._lane_y: dict[str, int] = {}
+        self._lane_ribbon: dict[str, int] = {}
+        self._lane_done = 0
+        self._lane_total = 0
+        self._progress_line: int | None = None
 
         self._build()
         self._module_var.set(
@@ -168,9 +220,23 @@ class FlowAnimator(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
+        # macOS sometimes maps the window smaller than requested on first
+        # display; re-assert the geometry shortly after to guarantee it.
+        self.after(150, self._enforce_geometry)
+
+    def _enforce_geometry(self) -> None:
+        """Re-apply the fullscreen geometry after first map (macOS quirk)."""
+        if not self.winfo_exists():
+            return
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
     def _build(self) -> None:
-        controls = ttk.Frame(self, padding=(10, 8))
+        page = ScrollablePage(self)
+        page.pack()
+        self._page = page
+        body = page.body
+
+        controls = ttk.Frame(body, padding=(10, 6))
         controls.pack(fill="x")
 
         ttk.Label(controls, text=tr("module")).pack(side="left")
@@ -180,7 +246,7 @@ class FlowAnimator(tk.Toplevel):
                 controls, values=self._module_names, variable=self._module_var,
                 command=lambda _v: self._reset(), width=110, corner_radius=8,
                 fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
-                text_color=gui_theme.TEXT,
+                text_color=gui_theme.TEXT, dynamic_resizing=False,
             )
         else:
             combo = ttk.Combobox(
@@ -188,13 +254,12 @@ class FlowAnimator(tk.Toplevel):
             )
             combo.bind("<<ComboboxSelected>>", lambda _e: self._reset())
         combo.pack(side="left", padx=(6, 16))
-        self._module_combo = combo
 
         ttk.Label(controls, text=tr("host")).pack(side="left")
         self._host_var = tk.StringVar(value="127.0.0.1")
         if ctk is not None:
             host_entry: Any = ctk.CTkEntry(
-                controls, textvariable=self._host_var, width=140, corner_radius=8,
+                controls, textvariable=self._host_var, width=110, corner_radius=8,
                 fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
             )
         else:
@@ -205,7 +270,7 @@ class FlowAnimator(tk.Toplevel):
         self._port_var = tk.StringVar(value="443")
         if ctk is not None:
             port_entry: Any = ctk.CTkEntry(
-                controls, textvariable=self._port_var, width=70, corner_radius=8,
+                controls, textvariable=self._port_var, width=56, corner_radius=8,
                 fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
             )
         else:
@@ -218,28 +283,37 @@ class FlowAnimator(tk.Toplevel):
             on_step=self._step_once,
             on_reset=self._reset,
         )
-        self._transport.pack(side="left")
+        self._transport.pack(side="left", fill="x", expand=True)
 
-        canvas_frame = ttk.Frame(self, padding=(10, 0))
+        canvas_frame = ttk.Frame(body, padding=(10, 0))
         canvas_frame.pack(fill="both", expand=True)
         self._canvas = tk.Canvas(
-            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=gui_theme.CARD, highlightthickness=0
+            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=_DARK_BG, highlightthickness=0
         )
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Button-1>", self._on_canvas_click)
 
-        log_frame = ttk.LabelFrame(self, text=tr("protocol_log"), padding=(10, 4))
-        log_frame.pack(fill="x", padx=10, pady=(8, 0))
-        self._log = tk.Text(log_frame, height=8, wrap="none", state="disabled")
+        log_frame = ttk.LabelFrame(body, text=tr("protocol_log"), padding=(10, 4))
+        log_frame.pack(fill="x", padx=10, pady=(6, 8))
+        self._log = tk.Text(
+            log_frame, height=5, wrap="none", state="disabled",
+            bg=_DARK_BG, fg=_DARK_TEXT, insertbackground=_DARK_TEXT,
+            font=gui_theme.FONT_MONO, relief="flat",
+        )
         self._log.pack(side="left", fill="both", expand=True)
         log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self._log.yview)
         self._log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side="right", fill="y")
+        page.bind_scrollregion()
 
     def _reset(self) -> None:
         self._playing = False
+        self._gen += 1
         self._transport.set_playing(False)
         self._index = 0
+        self._lane_done = 0
+        self._lane_total = 0
+        self._progress_line = None
         host = self._host_var.get().strip() or "127.0.0.1"
         port_text = self._port_var.get().strip()
         port = int(port_text) if port_text.isdigit() else None
@@ -255,6 +329,7 @@ class FlowAnimator(tk.Toplevel):
         canvas = self._canvas
         canvas.delete("all")
         self._lane_y.clear()
+        self._lane_ribbon.clear()
 
         lanes: list[str] = []
         for step in self._steps:
@@ -263,35 +338,63 @@ class FlowAnimator(tk.Toplevel):
         if not lanes:
             return
 
+        self._lane_total = len(self._steps)
         y0 = _LANE_TOP
         for i, lane in enumerate(lanes):
             y = y0 + i * _LANE_GAP
             self._lane_y[lane] = y
-            color = LAYERS.get(lane, "#333333")
-            canvas.create_line(_LANE_X0, y, _LANE_X1, y, fill=color, dash=(4, 4), width=1)
+            color, _layer_key = _LANES.get(lane, ("#94a3b8", ""))
+            # glowing lane: wide faint line under a bright hairline
+            canvas.create_line(_LANE_X0, y, _LANE_X1, y, fill=color, dash=(2, 6), width=3, stipple="gray50")
+            canvas.create_line(_LANE_X0, y, _LANE_X1, y, fill=color, dash=(2, 6), width=1)
+            # lane badge: protocol name + OSI layer
+            badge = _osi_badge(lane)
             canvas.create_text(
-                _LANE_X0 + 4, y - 10, anchor="w", text=lane, fill=color, font=("TkDefaultFont", 9, "bold")
+                _LANE_X0 + 4, y - 10, anchor="w",
+                text=f"{_LANE_ICON.get(lane, '')} {lane}".strip(), fill=color,
+                font=("TkDefaultFont", 9, "bold"),
             )
+            if badge:
+                canvas.create_text(
+                    _LANE_X0 + 4, y + 10, anchor="w", text=badge, fill=_DARK_MUTED,
+                    font=("TkDefaultFont", 8),
+                )
+            # direction ribbon: how many steps travel this way, as dots
+            fwd = sum(1 for s in self._steps if s.lane == lane and s.direction == "client->server")
+            rev = sum(1 for s in self._steps if s.lane == lane and s.direction != "client->server")
+            ribbon_y = y + _LANE_GAP // 2
+            for k in range(fwd):
+                canvas.create_oval(_LANE_X1 - 8 - k * 8, ribbon_y - 2, _LANE_X1 - 2 - k * 8, ribbon_y + 2,
+                                  fill=color, outline="", tags=("ribbon",))
+            for k in range(rev):
+                canvas.create_oval(_LANE_X0 + 2 + k * 8, ribbon_y - 2, _LANE_X0 + 8 + k * 8, ribbon_y + 2,
+                                  fill=color, outline="", tags=("ribbon",))
 
         top = y0 - 34
         bottom = y0 + (len(lanes) - 1) * _LANE_GAP + 34
-        canvas.create_rectangle(20, top, 20 + _NODE_W, bottom, fill="#f1f5f9", outline="#cbd5e1")
-        canvas.create_text(
-            20 + _NODE_W // 2, (top + bottom) // 2, text=tr("client"), font=("TkDefaultFont", 11, "bold")
-        )
-        canvas.create_rectangle(
-            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, fill="#f1f5f9", outline="#cbd5e1"
-        )
-        canvas.create_text(
-            _CANVAS_W - 20 - _NODE_W // 2,
-            (top + bottom) // 2,
-            text=tr("server"),
-            font=("TkDefaultFont", 11, "bold"),
+        self._draw_endpoint(20, top, 20 + _NODE_W, bottom, tr("client"), "#818cf8")
+        self._draw_endpoint(
+            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, tr("server"), "#34d399"
         )
 
         target = tr("flow_target", host=host, port=port) if port is not None else host
         canvas.create_text(
-            _CANVAS_W // 2, 18, text=tr("module_target", module=module, target=target), font=("TkDefaultFont", 10)
+            _CANVAS_W // 2, 18, text=tr("module_target", module=module, target=target),
+            fill=_DARK_MUTED, font=("TkDefaultFont", 10),
+        )
+        # progress line under the title: fills as steps complete
+        self._progress_line = canvas.create_line(
+            _CANVAS_W // 2 - 160, 34, _CANVAS_W // 2 + 160, 34, fill=_DARK_BORDER, width=3
+        )
+
+    def _draw_endpoint(self, x0: int, y0: int, x1: int, y1: int, label: str, color: str) -> None:
+        """A rounded endpoint node with a glow ring and the endpoint name."""
+        canvas = self._canvas
+        canvas.create_oval(x0 - 6, y0 - 6, x1 + 6, y1 + 6, outline=color, width=1, stipple="gray25")
+        canvas.create_rectangle(x0, y0, x1, y1, fill=_DARK_NODE, outline=color, width=2)
+        canvas.create_text(
+            (x0 + x1) // 2, (y0 + y1) // 2, text=label, fill=color,
+            font=("TkDefaultFont", 11, "bold"),
         )
 
     def _toggle_play(self) -> None:
@@ -344,34 +447,64 @@ class FlowAnimator(tk.Toplevel):
         if y is None:
             self._finish_step(step)
             return
-        color = LAYERS.get(step.lane, "#333333")
+        color = _LANES.get(step.lane, ("#94a3b8", ""))[0]
         if step.direction == "client->server":
             x0, x1 = _LANE_X0, _LANE_X1
         else:
             x0, x1 = _LANE_X1, _LANE_X0
-        packet = self._canvas.create_oval(x0 - 6, y - 6, x0 + 6, y + 6, fill=color, outline="")
-        label = self._canvas.create_text(x0, y - 16, text=step.label, fill=color)
-        self._animate(packet, label, step, x0, x1, y, 0)
+        # packet: glowing rounded capsule + comet trail + floating label
+        trail = [
+            self._canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline="", stipple="gray50")
+            for x in (x0, x0, x0)
+        ]
+        packet = self._canvas.create_oval(x0 - 7, y - 7, x0 + 7, y + 7, fill=color, outline="white", width=1)
+        label = self._canvas.create_text(x0, y - 16, text=step.label, fill=color, font=("TkDefaultFont", 9, "bold"))
+        self._animate(packet, label, trail, step, x0, x1, y, 0, self._gen)
 
-    def _animate(self, packet, label_id, step: Step, x0, x1, y, t) -> None:
+    def _animate(self, packet, label_id, trail, step: Step, x0, x1, y, t, gen: int) -> None:
+        # Stale generation: a reset/close happened mid-flight; drop the chain.
+        if gen != self._gen:
+            return
         duration = max(1, int(650 / self._transport.speed))
         total = max(1, duration // self._tick_ms)
         t += 1
         frac = min(1.0, t / total)
         x = x0 + (x1 - x0) * frac
-        self._canvas.coords(packet, x - 6, y - 6, x + 6, y + 6)
+        self._canvas.coords(packet, x - 7, y - 7, x + 7, y + 7)
         self._canvas.coords(label_id, x, y - 16)
+        # comet trail: each segment lags one tick behind the previous
+        for i, seg in enumerate(trail):
+            lag = max(0.0, frac - (i + 1) * 0.04)
+            tx = x0 + (x1 - x0) * lag
+            self._canvas.coords(seg, tx - 4, y - 4, tx + 4, y + 4)
         if frac < 1.0:
-            self.after(self._tick_ms, lambda: self._animate(packet, label_id, step, x0, x1, y, t))
+            self.after(self._tick_ms, lambda: self._animate(packet, label_id, trail, step, x0, x1, y, t, gen))
         else:
+            for seg in trail:
+                self._canvas.delete(seg)
             self._canvas.delete(packet)
             self._canvas.delete(label_id)
             self._finish_step(step)
 
     def _finish_step(self, step: Step) -> None:
         self._log_step(step)
+        self._lane_done += 1
+        if self._progress_line is not None and self._lane_total:
+            frac = self._lane_done / self._lane_total
+            canvas = self._canvas
+            x_mid = _CANVAS_W // 2
+            canvas.coords(
+                self._progress_line,
+                x_mid - 160, 34, x_mid - 160 + int(320 * frac), 34,
+            )
         if self._playing:
-            self.after(max(80, int(350 / self._transport.speed)), self._play_next)
+            gen = self._gen
+            self.after(max(80, int(350 / self._transport.speed)),
+                      lambda: self._play_next_if_gen(gen))
+
+    def _play_next_if_gen(self, gen: int) -> None:
+        if gen == self._gen:
+            self._play_next()
 
     def _log_step(self, step: Step) -> None:
         append_log(
@@ -396,24 +529,16 @@ class FlowAnimator(tk.Toplevel):
             append_log(self._log, tr("flow.lane_no_step", lane=lane))
 
     def _on_language_changed(self) -> None:
-        """Language switched: rebuild the steps and redraw in the new language."""
-        self._playing = False
-        self._transport.set_playing(False)
-        host = self._host_var.get().strip() or "127.0.0.1"
-        port_text = self._port_var.get().strip()
-        port = int(port_text) if port_text.isdigit() else None
-        module = self._module_var.get()
-        self._index = 0
-        self._steps = build_steps(module, host, port)
-        self._log.configure(state="normal")
-        self._log.delete("1.0", "end")
-        self._log.configure(state="disabled")
-        self._transport.set_status(tr("steps_queued_module", count=len(self._steps), module=module))
-        self._redraw(host, port, module)
+        """Language switched: _reset() rebuilds steps and redraws translated."""
+        if not self.winfo_exists():
+            return
+        self._reset()
 
     def _on_close(self) -> None:
         self._playing = False
+        self._gen += 1
         remove_language_observer(self._observer)
+        self._page.destroy()
         self.destroy()
 
 
@@ -425,7 +550,10 @@ def main() -> int:
     root = ctk.CTk() if ctk is not None else tk.Tk()
     root.withdraw()
     app = FlowAnimator(root, default_registry().names())
-    app.mainloop()
+    # wait_window blocks until the Toplevel is destroyed; a withdrawn root's
+    # mainloop() would never return on its own.
+    app.wait_window(app)
+    root.destroy()
     return 0
 
 

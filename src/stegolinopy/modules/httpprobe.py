@@ -1,4 +1,5 @@
 """HTTP/HTTPS HEAD probe (captures raw response bytes).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Fetches the HTTP response headers of a target and reports the server
@@ -16,7 +17,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

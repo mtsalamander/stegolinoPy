@@ -1,4 +1,5 @@
 """Tests for X.509 certificate (DER) decoding.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies analysis/certs.py: DER TLV walking, OID decoding, DN
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from stegolinopy.analysis.certs import _read_oid, _read_tlv, parse_certificate_chain

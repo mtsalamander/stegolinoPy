@@ -1,4 +1,5 @@
 """Console logging setup for all stegolinopy entry points (CLI and GUIs).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     One place that configures the root logger so every entry point writes
@@ -10,12 +11,12 @@ Flow:
     setup_logging(level) configures the root logger with a stderr handler
     and forces every stegolinopy.* logger to the given level. Entry points call
     it once at startup: CLI passes DEBUG with --verbose, INFO otherwise;
-    GUIs pass INFO. Level can be overridden with STEGOLINOPY_LOG_LEVEL.
+    GUIs pass INFO. Level can be overridden with STEGOLINOPYPY_LOG_LEVEL.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -39,8 +40,8 @@ _LEVEL_NAMES = {
 
 
 def _level_from_env(default: int) -> int:
-    """STEGOLINOPY_LOG_LEVEL overrides the level (e.g. 'debug', '10')."""
-    raw = os.environ.get("STEGOLINOPY_LOG_LEVEL", "").strip().lower()
+    """STEGOLINOPYPY_LOG_LEVEL overrides the level (e.g. 'debug', '10')."""
+    raw = os.environ.get("STEGOLINOPYPY_LOG_LEVEL", "").strip().lower()
     if not raw:
         return default
     if raw.isdigit():

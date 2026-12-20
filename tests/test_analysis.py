@@ -1,4 +1,5 @@
 """Tests for the protocol parser and hexdump.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies analysis/parser.py: TLS record/handshake parsing, HTTP/SSH
@@ -11,7 +12,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from stegolinopy.analysis.parser import Field, Layer, hexdump, parse_bytes

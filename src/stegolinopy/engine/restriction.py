@@ -1,4 +1,5 @@
 """Scan-target restriction policy: which IP ranges are allowed to be scanned.
+Last updated: 2026-12-20 11:15
 
 What it is for:
     Safety guard for a network scanner. By default only private/reserved
@@ -22,13 +23,15 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass, field
+
+from stegolinopy.i18n import tr
 
 # Ranges considered "private/reserved" for scanning purposes:
 #   - RFC 1918 private (10/8, 172.16/12, 192.168/16)
@@ -92,7 +95,7 @@ class RestrictionPolicy:
 
     def __post_init__(self) -> None:
         if self.mode not in ("private", "public", "any"):
-            raise ValueError(f"unknown restriction mode: {self.mode!r}")
+            raise ValueError(tr("unknown_restriction_mode", mode=self.mode))
         # Tolerate plain strings/CIDRs passed as allow/deny: coerce to networks.
         self.allow = [n if isinstance(n, ipaddress.IPv4Network | ipaddress.IPv6Network)
                       else ipaddress.ip_network(str(n), strict=False) for n in self.allow]
@@ -116,7 +119,7 @@ class RestrictionPolicy:
         # deny wins
         for net in self.deny:
             if _contains(net, addr):
-                raise ScanPolicyError(host, f"denied by explicit deny list ({net})")
+                raise ScanPolicyError(host, tr("denied_by_deny_list", net=net))
         # explicit allow
         for net in self.allow:
             if _contains(net, addr):
@@ -127,11 +130,11 @@ class RestrictionPolicy:
         if self.mode == "private":
             if any(_contains(net, addr) for net in PRIVATE_RANGES):
                 return
-            raise ScanPolicyError(host, "not a private/reserved range (mode='private')")
+            raise ScanPolicyError(host, tr("not_private_range"))
         # mode == "public"
         if not any(_contains(net, addr) for net in PRIVATE_RANGES):
             return
-        raise ScanPolicyError(host, "is a private/reserved range (mode='public')")
+        raise ScanPolicyError(host, tr("is_private_range"))
 
     def describe(self) -> str:
         """Human-readable summary of the policy, for the GUI/log."""

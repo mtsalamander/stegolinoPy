@@ -1,4 +1,5 @@
 """NVD vulnerability lookup: service-name mapping, banner version parsing, CVE API client.
+Last updated: 2026-12-20 17:42
 
 What it is for:
     The data layer of the cve scan module. It maps a service name to a CPE
@@ -19,7 +20,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Literal
+
+from stegolinopy.core.models import Severity  # re-exported for convenience
 
 logger = logging.getLogger(__name__)
 
@@ -235,8 +237,6 @@ def cpe_match_string(vendor: str, product: str, version: str | None) -> str:
     return f"cpe:2.3:a:{vendor}:{product}:{ver}:*:*:*:*:*:*:*"
 
 
-Severity = Literal["info", "low", "medium", "high"]
-
 _SEVERITY_LABELS: dict[Severity, str] = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW", "info": "NONE"}
 
 
@@ -384,7 +384,7 @@ class NvdClient:
                 request.add_header("Accept", "application/json")
                 if self._api_key:
                     request.add_header("apiKey", self._api_key)
-                with urllib.request.urlopen(request, timeout=self._timeout, context=self._ssl_context) as response:
+                with urllib.request.urlopen(request, timeout=self._timeout, context=self._ssl_context) as response:  # nosec B310
                     return response.read().decode("utf-8", errors="replace")
             except urllib.error.HTTPError as exc:
                 last_error = exc

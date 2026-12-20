@@ -1,4 +1,5 @@
 """Raw wire capture via a local tee proxy.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Records the genuine bytes exchanged between a client and a real server
@@ -19,7 +20,7 @@ Used by tlsprobe so its Finding carries the real TLS handshake bytes.
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

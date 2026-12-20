@@ -1,4 +1,5 @@
 """Service catalog: well-known port -> service metadata.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     A single source of truth for "what does this port usually carry", used by
@@ -14,7 +15,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations

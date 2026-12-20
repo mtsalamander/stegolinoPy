@@ -1,4 +1,5 @@
 """Tests for the scan-target restriction policy (engine/restriction.py).
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Verifies that RestrictionPolicy allows/denies the right IP ranges:
@@ -13,7 +14,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 import pytest

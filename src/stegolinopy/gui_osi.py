@@ -1,4 +1,5 @@
 """OSI model window: interactive 7-layer view of stegolinopy's protocols.
+Last updated: 2026-12-20 13:57
 
 What it is for:
     A standalone teaching window: the ISO/OSI model rendered as seven
@@ -16,7 +17,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 from stegolinopy import gui_theme
 from stegolinopy.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
 from stegolinopy.core.models import Finding
+from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme
 from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
@@ -45,6 +47,24 @@ def _layer_role(number: int) -> str:
     return tr(key)
 
 
+#: Emoji glyph per OSI layer number (7 -> 1, top-down).
+_LAYER_ICON = {
+    7: "\U0001f4f1",  # 📱 application: apps & protocols
+    6: "\U0001f510",  # 🔐 presentation: encryption/format
+    5: "\U0001f91d",  # 🤝 session: session control
+    4: "\U0001f69a",  # 🚚 transport: delivery
+    3: "\U0001f310",  # 🌐 network: routing
+    2: "\U0001f517",  # 🔗 data link: frames
+    1: "\U0001f4bf",  # 💿 physical: bits
+}
+
+#: Fill colors for the layer buttons: "idle" (no findings at this layer),
+#: "has findings", "selected". Selected wins over findings; findings win
+#: over idle.
+_BUTTON_FILL_IDLE = "#e2e8f0"      # light slate (current default)
+_BUTTON_FILL_FINDINGS = "#fde68a"  # amber-200: something was found here
+
+
 class OsIModelWindow(tk.Toplevel):
     """Interactive ISO/OSI model explorer."""
 
@@ -52,8 +72,7 @@ class OsIModelWindow(tk.Toplevel):
         super().__init__(master)
         apply_theme()
         self.title(tr("osi_title"))
-        self.geometry("760x560")
-        self.minsize(620, 420)
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
         self._findings: Sequence[Finding] = findings if findings is not None else []
         self._selected: OsiLayer = OSI_LAYERS[0]
 
@@ -63,9 +82,19 @@ class OsIModelWindow(tk.Toplevel):
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        # macOS sometimes maps the window smaller than requested on first
+        # display; re-assert the geometry shortly after to guarantee it.
+        self.after(150, self._enforce_geometry)
+
+    def _enforce_geometry(self) -> None:
+        """Re-apply the fullscreen geometry after first map (macOS quirk)."""
+        if not self.winfo_exists():
+            return
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
     def _on_close(self) -> None:
         remove_language_observer(self._observer)
+        self._page.destroy()
         self.destroy()
 
     def _schedule_refresh(self) -> None:
@@ -75,9 +104,16 @@ class OsIModelWindow(tk.Toplevel):
                 return
         except tk.TclError:
             return
+        self._refresh_button_styles()
         if self._findings:
             self._render_detail(self._selected)
         self.after(500, self._schedule_refresh)
+
+    def _refresh_button_styles(self) -> None:
+        """Re-color the layer buttons to match the current findings set."""
+        selected = self._selected.number
+        for number, btn in self._layer_buttons.items():
+            self._style_layer_button(btn, number, selected)
 
     def _on_language_changed(self) -> None:
         """Language switched: retitle, relabel layer buttons, re-render detail."""
@@ -91,11 +127,17 @@ class OsIModelWindow(tk.Toplevel):
         self._detail_frame.configure(text=tr("osi_what_lives_here"))
         self._tip_label.configure(text=tr("osi_tip"))
         for number, btn in self._layer_buttons.items():
-            btn.configure(text=tr("osi_layer_line", number=number, name=_layer_name(number)))
+            btn.configure(text=tr("osi_layer_line", number=number,
+                                    name=f"{_LAYER_ICON.get(number, '')} {_layer_name(number)}".strip()))
         self._render_detail(self._selected)
 
     def _build(self) -> None:
-        header = ttk.Frame(self, padding=(12, 10, 12, 0))
+        page = ScrollablePage(self)
+        page.pack()
+        self._page = page
+        body = page.body
+
+        header = ttk.Frame(body, padding=(12, 10, 12, 0))
         header.pack(fill="x")
         self._header_label = ttk.Label(
             header,
@@ -104,22 +146,23 @@ class OsIModelWindow(tk.Toplevel):
         )
         self._header_label.pack(fill="x")
 
-        body = ttk.Frame(self, padding=(12, 8))
-        body.pack(fill="both", expand=True)
+        body_frame = ttk.Frame(body, padding=(12, 8))
+        body_frame.pack(fill="both", expand=True)
 
         # Left: layer buttons (7 -> 1, top-down like a textbook)
-        layer_frame = ttk.Frame(body)
+        layer_frame = ttk.Frame(body_frame)
         layer_frame.pack(side="left", fill="y", padx=(0, 10))
         self._layer_buttons: dict[int, Any] = {}
         for layer in OSI_LAYERS:
-            text = tr("osi_layer_line", number=layer.number, name=_layer_name(layer.number))
+            text = tr("osi_layer_line", number=layer.number,
+                      name=f"{_LAYER_ICON.get(layer.number, '')} {_layer_name(layer.number)}".strip())
             if ctk is not None:
                 btn: Any = ctk.CTkButton(
                     layer_frame,
                     text=text,
                     width=220,
                     corner_radius=10,
-                    fg_color="#e2e8f0",
+                    fg_color=_BUTTON_FILL_IDLE,
                     hover_color="#cbd5e1",
                     text_color=gui_theme.TEXT,
                     command=lambda n=layer.number: self._select_layer_by_number(n),
@@ -136,7 +179,7 @@ class OsIModelWindow(tk.Toplevel):
             self._layer_buttons[layer.number] = btn
 
         # Right: entries for the selected layer
-        self._detail_frame = ttk.LabelFrame(body, text=tr("osi_what_lives_here"), padding=(10, 6))
+        self._detail_frame = ttk.LabelFrame(body_frame, text=tr("osi_what_lives_here"), padding=(10, 6))
         self._detail_frame.pack(side="left", fill="both", expand=True)
         self._detail = tk.Text(self._detail_frame, wrap="word", state="disabled", height=20)
         self._detail.pack(side="left", fill="both", expand=True)
@@ -144,7 +187,7 @@ class OsIModelWindow(tk.Toplevel):
         self._detail.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
 
-        footer = ttk.Frame(self, padding=(12, 0, 12, 10))
+        footer = ttk.Frame(body, padding=(12, 0, 12, 10))
         footer.pack(fill="x")
         self._tip_label = ttk.Label(
             footer,
@@ -152,6 +195,7 @@ class OsIModelWindow(tk.Toplevel):
             foreground="#666",
         )
         self._tip_label.pack(fill="x")
+        page.bind_scrollregion()
 
     def _select_layer_by_number(self, number: int) -> None:
         for layer in OSI_LAYERS:
@@ -162,15 +206,29 @@ class OsIModelWindow(tk.Toplevel):
     def _select_layer(self, layer: OsiLayer) -> None:
         self._selected = layer
         for number, btn in self._layer_buttons.items():
-            if ctk is not None:
-                selected = number == layer.number
-                btn.configure(
-                    fg_color=gui_theme.ACCENT if selected else "#e2e8f0",
-                    text_color=gui_theme.ACCENT_TEXT if selected else gui_theme.TEXT,
-                )
-            else:
-                btn.state(["pressed" if number == layer.number else "!pressed"])
+            self._style_layer_button(btn, number, layer.number)
         self._render_detail(layer)
+
+    def _style_layer_button(self, btn: Any, number: int, selected_number: int) -> None:
+        """Color one layer button: idle, findings-tinted, or selected."""
+        has_findings = self._layer_finding_count(number) > 0
+        if ctk is not None:
+            if number == selected_number:
+                fill, fg = gui_theme.ACCENT, gui_theme.ACCENT_TEXT
+            elif has_findings:
+                fill, fg = _BUTTON_FILL_FINDINGS, gui_theme.TEXT
+            else:
+                fill, fg = _BUTTON_FILL_IDLE, gui_theme.TEXT
+            btn.configure(fg_color=fill, text_color=fg)
+        else:
+            btn.state(["pressed" if number == selected_number else "!pressed"])
+
+    def _layer_finding_count(self, number: int) -> int:
+        """How many current findings were observed at one OSI layer."""
+        return sum(
+            1 for f in self._findings
+            if (lay := f.osi_layer()) is not None and lay.number == number
+        )
 
     def _render_detail(self, layer: OsiLayer) -> None:
         entries = [e for e in LAYER_MAP if e.layer == layer.number]
@@ -216,8 +274,11 @@ def main() -> int:
     setup_logging()
     root = ctk.CTk() if ctk is not None else tk.Tk()
     root.withdraw()
-    OsIModelWindow(root)
-    root.mainloop()
+    win = OsIModelWindow(root)
+    # wait_window blocks until the window is destroyed; a withdrawn root's
+    # mainloop() would never return on its own.
+    win.wait_window(win)
+    root.destroy()
     return 0
 
 

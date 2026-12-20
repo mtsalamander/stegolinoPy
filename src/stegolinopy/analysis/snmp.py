@@ -1,4 +1,5 @@
 """SNMP v2c client: BER encode/decode, GET/WALK, device fingerprinting.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Queries network hardware (routers, switches, printers, NAS, APs) over
@@ -15,7 +16,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ GETNEXT = 0xA1
 RESPONSE = 0xA2
 
 # SNMP v2c error status codes (subset)
-NO_SUCH_NAME = 2
 NO_ERROR = 0
 
 
@@ -103,10 +103,6 @@ def _encode_subidentifier(value: int) -> bytes:
     return bytes(out)
 
 
-def encode_null() -> bytes:
-    return b"\x05\x00"
-
-
 def _decode_length(data: bytes, pos: int) -> tuple[int, int]:
     """Return (length, new_pos) for a BER length field starting at pos."""
     if pos >= len(data):
@@ -163,10 +159,6 @@ def decode_integer(data: bytes) -> int:
     if not data:
         return 0
     return int.from_bytes(data, "big", signed=True)
-
-
-def decode_octet_string(data: bytes) -> bytes:
-    return data
 
 
 # ---------------------------------------------------------------------------
@@ -324,11 +316,6 @@ OID_SYS_NAME = "1.3.6.1.2.1.1.5.0"
 OID_SYS_OBJECTID = "1.3.6.1.2.1.1.2.0"
 OID_SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 OID_SYS_SERVICES = "1.3.6.1.2.1.1.7.0"
-OID_IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
-OID_IF_TYPE = "1.3.6.1.2.1.2.2.1.3"
-OID_IF_SPEED = "1.3.6.1.2.1.31.1.1.1.15"
-OID_IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
-OID_DOT11_SS = "1.0.8802.1.1.1.1"  # ieee802dot11 (APs)
 
 
 class SnmpClient:

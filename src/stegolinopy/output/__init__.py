@@ -1,4 +1,5 @@
 """Report formatters.
+Last updated: 2026-12-20 09:45
 
 What it is for:
     Rendering a ScanReport for humans (text) and machines (JSON).
@@ -10,7 +11,7 @@ Flow:
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
 # Project        : stegolinopy
-# Repository     : https://github.com/mtsalamander/stegolinoPy
+# Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
 from .reporters import format_json, format_text
