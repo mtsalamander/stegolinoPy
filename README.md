@@ -91,7 +91,7 @@ Features:
 - **Port presets** — one click fills the ports field with the top well-known ports, 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
-- **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes
+- **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
 - **Language dropdown** — switch between English and German at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
