@@ -54,9 +54,31 @@ _FULLSCREEN_WINDOWS = ("main", "flow", "pipeline", "osi")
 # ---------------------------------------------------------------------------
 
 
+#: Can this environment open a real Tk display? Probed once, per session.
+_HAS_DISPLAY: bool | None = None
+
+
+def _display_available() -> bool:
+    global _HAS_DISPLAY
+    if _HAS_DISPLAY is None:
+        try:
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.withdraw()
+            root.destroy()
+        except Exception:
+            _HAS_DISPLAY = False
+        else:
+            _HAS_DISPLAY = True
+    return bool(_HAS_DISPLAY)
+
+
 @pytest.fixture(autouse=True)
 def _clean_state():
     """Restore the shared UI state between tests and fail on leaks."""
+    if not _display_available():
+        pytest.skip("no display for GUI test")
     lang_before = len(i18n._observers)
     theme_before = len(gui_theme._theme_observers)
     pages_before = len(gui_scroll._pages)
