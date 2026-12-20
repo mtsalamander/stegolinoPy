@@ -156,17 +156,17 @@ def _parse_client_hello_body(body: bytes) -> dict[str, Any]:
                 if sni_pos + 2 + list_len <= len(body):
                     entry = sni_pos + 2
                     if entry < len(body) and body[entry] == 0:
-                        name_len = body[entry + 1]
-                        result["sni"] = body[entry + 2 : entry + 2 + name_len].decode("ascii", errors="replace")
+                        name_len = int.from_bytes(body[entry + 1 : entry + 3], "big")
+                        result["sni"] = body[entry + 3 : entry + 3 + name_len].decode("ascii", errors="replace")
         if ext_type in (16, 43) and ext_len >= 2:  # ALPN / supported_versions
             if ext_type == 16:
                 alpn_len = int.from_bytes(body[pos : pos + 2], "big")
                 p = pos + 2
                 alpn_end = min(len(body), pos + alpn_len)
-                while p + 2 <= alpn_end:
-                    proto_len = body[p + 1]
-                    result["alpn"].append(body[p + 2 : p + 2 + proto_len].decode("ascii", errors="replace"))
-                    p += 2 + proto_len
+                while p < alpn_end:
+                    proto_len = body[p]
+                    result["alpn"].append(body[p + 1 : p + 1 + proto_len].decode("ascii", errors="replace"))
+                    p += 1 + proto_len
             else:
                 versions_len = body[pos]
                 p = pos + 1
