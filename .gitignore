@@ -75,3 +75,8 @@ docs/_build/
 
 # Qwen
 .qwen/
+
+# coverage
+.coverage
+coverage.xml
+htmlcov/
