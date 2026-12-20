@@ -1,5 +1,5 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
-Last updated: 2026-12-20 13:57
+Last updated: 2026-12-20 18:05
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
@@ -8,7 +8,9 @@ What it is for:
     modern look: rounded CTk cards and buttons, a light modern palette,
     severity-tinted tree rows, striped tables, and structured section
     headers. Supports a light/dark palette switch (set_dark_mode) that
-    live-updates every open window.
+    live-updates every open window. The scope colors used by the flow
+    (LANE_COLORS) and pipeline (STAGE_COLORS) visualizations live here
+    too, so they follow the palette as well.
 
 Flow:
     Each window calls apply_theme() once during construction; it configures
@@ -77,6 +79,25 @@ SEVERITY_TINTS = {
     "medium": "#fff7ed",   # orange-50 row tint
     "high": "#fef2f2",     # red-50 row tint
 }
+LANE_COLORS = {
+    "DNS": "#818cf8",      # indigo-400
+    "TCP": "#34d399",      # emerald-400
+    "TLS": "#fb923c",      # orange-400
+    "HTTP": "#c084fc",     # purple-400
+    "ICMP": "#94a3b8",     # slate-400
+    "APP": "#22d3ee",      # cyan-400
+    "UDP": "#2dd4bf",      # teal-400
+    "ARP": "#fb7185",      # rose-400
+}
+STAGE_COLORS = {
+    "targets": "#4f46e5",  # indigo-600
+    "engine": "#16a34a",   # green-600
+    "modules": "#ea580c",  # orange-600
+    "capture": "#9333ea",  # purple-600
+    "parser": "#0891b2",   # cyan-600
+    "findings": "#d97706", # amber-600
+    "gui": "#64748b",      # slate-500
+}
 
 #: The dark-mode counterparts of the palette globals above. set_dark_mode()
 #: swaps the module globals between these two dicts; anything reading
@@ -129,6 +150,25 @@ _DARK_PALETTE = {
         "low": "#451a03",      # amber-950 row tint
         "medium": "#431407",   # orange-950 row tint
         "high": "#450a0a",     # red-950 row tint
+    },
+    "LANE_COLORS": {
+        "DNS": "#a5b4fc",      # indigo-300
+        "TCP": "#6ee7b7",      # emerald-300
+        "TLS": "#fdba74",      # orange-300
+        "HTTP": "#d8b4fe",     # purple-300
+        "ICMP": "#94a3b8",     # slate-400
+        "APP": "#67e8f9",      # cyan-300
+        "UDP": "#5eead4",      # teal-300
+        "ARP": "#fda4af",      # rose-300
+    },
+    "STAGE_COLORS": {
+        "targets": "#6366f1",  # indigo-500
+        "engine": "#4ade80",   # green-400
+        "modules": "#fb923c",  # orange-400
+        "capture": "#a855f7",  # purple-500
+        "parser": "#22d3ee",   # cyan-400
+        "findings": "#fbbf24", # amber-400
+        "gui": "#94a3b8",      # slate-400
     },
 }
 
@@ -196,7 +236,7 @@ def set_dark_mode(dark: bool) -> None:
     global _DARK, BG, CARD, BORDER, TEXT, TEXT_MUTED, ACCENT, ACCENT_DARK
     global ACCENT_TEXT, ACCENT_SOFT, ACCENT_2, DANGER, DANGER_TEXT
     global CANVAS_BG, ROW_HOVER, ROW_SELECTED, ROW_ZEBRA
-    global SEVERITY_COLORS, SEVERITY_TINTS
+    global SEVERITY_COLORS, SEVERITY_TINTS, LANE_COLORS, STAGE_COLORS
     _DARK = dark
     palette = _DARK_PALETTE if dark else _LIGHT_PALETTE
     for name in _LIGHT_PALETTE:

@@ -1,5 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-20 13:57
+Last updated: 2026-12-20 18:05
 
 What it is for:
     Two linked views in one window:
@@ -21,10 +21,13 @@ Flow:
     - python -m stegolinopy.gui_analysis runs it standalone with demo data.
 
 Look:
-    The stage strip is a dark "pipeline scope": rounded stage cards with a
-    per-stage icon glyph, live token counts under each card, glowing pulse
-    rings on the active stage, and animated tokens (glowing capsules with a
-    comet trail) travelling along the connecting arrows.
+    The stage strip is a dark "pipeline scope" in both palettes: rounded
+    stage cards with a per-stage icon glyph, live token counts under each
+    card, glowing pulse rings on the active stage, and animated tokens
+    (glowing capsules with a comet trail) travelling along the connecting
+    arrows. Stage colors come from gui_theme.STAGE_COLORS (palette-aware);
+    everything else reads gui_theme globals, so the window follows the
+    light/dark switch.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -52,13 +55,13 @@ from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 ctk = gui_theme.ctk
 
 STAGES = [
-    ("targets", "pipeline.stage.targets", "#4f46e5"),
-    ("engine", "pipeline.stage.engine", "#16a34a"),
-    ("modules", "pipeline.stage.modules", "#ea580c"),
-    ("capture", "pipeline.stage.capture", "#9333ea"),
-    ("parser", "pipeline.stage.parser", "#0891b2"),
-    ("findings", "pipeline.stage.findings", "#d97706"),
-    ("gui", "pipeline.stage.gui", "#64748b"),
+    ("targets", "pipeline.stage.targets"),
+    ("engine", "pipeline.stage.engine"),
+    ("modules", "pipeline.stage.modules"),
+    ("capture", "pipeline.stage.capture"),
+    ("parser", "pipeline.stage.parser"),
+    ("findings", "pipeline.stage.findings"),
+    ("gui", "pipeline.stage.gui"),
 ]
 
 _STAGE_TOKEN_KEYS = {
@@ -82,12 +85,6 @@ _STAGE_ICONS = {
     "findings": "\U0001f50d",   # 🔍
     "gui": "\U0001f5a5",        # 🖥
 }
-
-_DARK_BG = "#0f172a"       # scope background (slate-900)
-_DARK_CARD = "#1e293b"     # stage card fill (slate-800)
-_DARK_BORDER = "#334155"    # card border (slate-700)
-_DARK_TEXT = "#e2e8f0"      # primary text on dark (slate-200)
-_DARK_MUTED = "#64748b"     # muted text on dark (slate-500)
 
 
 def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) -> str:
@@ -141,6 +138,7 @@ class PipelineAnimator(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
+        gui_theme.add_theme_observer(self._on_theme_changed)
         # macOS sometimes maps the window smaller than requested on first
         # display; re-assert the geometry shortly after to guarantee it.
         self.after(150, self._enforce_geometry)
@@ -172,7 +170,7 @@ class PipelineAnimator(tk.Toplevel):
         canvas_frame = ttk.Frame(body, padding=(10, 0))
         canvas_frame.pack(fill="x")
         self._canvas = tk.Canvas(
-            canvas_frame, width=940, height=150, bg=_DARK_BG, highlightthickness=0
+            canvas_frame, width=940, height=150, bg=gui_theme.CANVAS_BG, highlightthickness=0
         )
         self._canvas.pack(fill="x")
 
@@ -197,7 +195,7 @@ class PipelineAnimator(tk.Toplevel):
         w = max(canvas.winfo_width(), 600)
         h = max(canvas.winfo_height(), 120)
         n = len(STAGES)
-        labels = [tr(label_key) for _key, label_key, _color in STAGES]
+        labels = [tr(label_key) for _key, label_key in STAGES]
         try:
             font = tkinter.font.nametofont("TkDefaultFont")
             widths = [font.measure(text) for text in labels]
@@ -208,7 +206,8 @@ class PipelineAnimator(tk.Toplevel):
         gap = max(18, (w - 40 - n * box_w) / max(1, n - 1))
         y = h // 2
 
-        for i, (_key, _label_key, color) in enumerate(STAGES):
+        for i, (key, _label_key) in enumerate(STAGES):
+            color = gui_theme.STAGE_COLORS.get(key, gui_theme.TEXT_MUTED)
             x0 = 20 + i * (box_w + gap)
             x1 = x0 + box_w
             is_active = i == active
@@ -220,29 +219,29 @@ class PipelineAnimator(tk.Toplevel):
                 )
             canvas.create_rectangle(
                 x0, y - box_h // 2, x1, y + box_h // 2,
-                fill=color if is_active else _DARK_CARD,
-                outline=color if is_active else _DARK_BORDER,
+                fill=color if is_active else gui_theme.CARD,
+                outline=color if is_active else gui_theme.BORDER,
                 width=2 if is_active else 1,
             )
             # icon glyph + stage name + live token count
-            icon = _STAGE_ICONS.get(_key, "")
+            icon = _STAGE_ICONS.get(key, "")
             canvas.create_text(
                 (x0 + x1) // 2, y - 8,
                 text=f"{icon} {tr(_label_key)}" if icon else tr(_label_key),
-                fill="white" if is_active else _DARK_TEXT,
+                fill=gui_theme.ACCENT_TEXT if is_active else gui_theme.TEXT,
                 font=("TkDefaultFont", 10, "bold"),
             )
-            detail = _stage_tokens(_key, self._findings, self._targets)
+            detail = _stage_tokens(key, self._findings, self._targets)
             if detail:
                 canvas.create_text(
                     (x0 + x1) // 2, y + 12, text=detail,
-                    fill="#ffffff" if is_active else _DARK_MUTED,
+                    fill=gui_theme.ACCENT_TEXT if is_active else gui_theme.TEXT_MUTED,
                     font=("TkDefaultFont", 8),
                 )
             if i < n - 1:
                 canvas.create_line(
                     x1, y, x0 + box_w + gap - 6, y,
-                    fill=_DARK_BORDER, arrow="last", width=2,
+                    fill=gui_theme.BORDER, arrow="last", width=2,
                 )
 
     def _toggle_play(self) -> None:
@@ -280,7 +279,7 @@ class PipelineAnimator(tk.Toplevel):
             self._transport.set_playing(False)
             self._transport.set_status(tr("pipeline_complete"))
             return
-        key, label_key, _color = STAGES[self._stage_i]
+        key, label_key = STAGES[self._stage_i]
         self._stage_i += 1
         self._draw_stages(active=self._stage_i - 1)
         self._log_stage(key, label_key)
@@ -302,6 +301,7 @@ class PipelineAnimator(tk.Toplevel):
         self._playing = False
         self._gen += 1
         remove_language_observer(self._observer)
+        gui_theme.remove_theme_observer(self._on_theme_changed)
         self._page.destroy()
         self.destroy()
 
@@ -310,6 +310,19 @@ class PipelineAnimator(tk.Toplevel):
         if not self.winfo_exists():
             return
         self._reset_pipeline()
+
+    def _on_theme_changed(self) -> None:
+        """Theme observer: repaint the stage canvas and explorer panes."""
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:
+            alive = False
+        if not alive:
+            return
+        self._canvas.configure(bg=gui_theme.CANVAS_BG)
+        self._draw_stages(active=self._stage_i - 1 if self._stage_i else -1)
+        self._transport.apply_palette()
+        self._explorer.apply_palette()
 
 
 class DataExplorer(tk.Frame):
@@ -332,8 +345,10 @@ class DataExplorer(tk.Frame):
             combo: Any = ctk.CTkOptionMenu(
                 top, variable=self._finding_var, values=labels or [tr("finding_combo_none")],
                 command=self._on_finding_selected, width=220, corner_radius=8,
-                fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
-                text_color=gui_theme.TEXT, dynamic_resizing=False,
+                fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,
+                button_hover_color=gui_theme.TEXT_MUTED, text_color=gui_theme.TEXT,
+                dropdown_hover_color=gui_theme.ROW_HOVER,
+                dropdown_text_color=gui_theme.TEXT, dynamic_resizing=False,
             )
             combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
             self._finding_combo = combo
@@ -354,7 +369,7 @@ class DataExplorer(tk.Frame):
         left = ttk.Frame(paned)
         self._stats = tk.Text(
             left, font=("Menlo", 11), width=18, height=height, wrap="none",
-            state="disabled", bg="#f5f5f5",
+            state="disabled", bg=gui_theme.CARD, fg=gui_theme.TEXT,
         )
         stats_scroll = ttk.Scrollbar(left, orient="vertical", command=self._stats.yview)
         self._stats.configure(yscrollcommand=stats_scroll.set)
@@ -374,7 +389,7 @@ class DataExplorer(tk.Frame):
         json_frame = ttk.Frame(paned)
         self._json = tk.Text(
             json_frame, font=("Menlo", 11), width=18, height=height, wrap="none",
-            state="disabled", bg="#f5f5f5",
+            state="disabled", bg=gui_theme.CARD, fg=gui_theme.TEXT,
         )
         json_scroll = ttk.Scrollbar(json_frame, orient="vertical", command=self._json.yview)
         self._json.configure(yscrollcommand=json_scroll.set)
@@ -417,6 +432,18 @@ class DataExplorer(tk.Frame):
         self._render_app_tree(finding)
         self._render_packet_tree(finding)
         set_text(self._json, json.dumps(finding.to_json(), indent=2, default=str))
+
+    def apply_palette(self) -> None:
+        """Theme observer: repaint the plain tk panes with the new palette."""
+        for pane in (self._stats, self._json):
+            pane.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT)
+        if ctk is not None and getattr(self, "_finding_combo", None) is not None:
+            self._finding_combo.configure(
+                fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,
+                button_hover_color=gui_theme.TEXT_MUTED, text_color=gui_theme.TEXT,
+                dropdown_hover_color=gui_theme.ROW_HOVER,
+                dropdown_text_color=gui_theme.TEXT,
+            )
 
     # ---------------------------------------------------------------- renders --
     def _render_stats(self, finding: Finding) -> None:

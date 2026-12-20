@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-20 17:42
+Last updated: 2026-12-20 18:05
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -909,30 +909,34 @@ def test_osi_window_layer_buttons_and_finding_counts() -> None:
         app._on_close()
 
 
-def test_child_windows_register_language_observers_and_clean_up() -> None:
-    """Each child window registers exactly one i18n observer and removes it
-    again on close. The observers are bound methods; the underlying windows
-    are destroyed in teardown, which is expected here (the observers are
-    inert against a destroyed Tcl interpreter)."""
+def test_child_windows_register_language_and_theme_observers_and_clean_up() -> None:
+    """Each child window registers exactly one i18n and one theme observer
+    and removes them both again on close. The observers are bound methods;
+    the underlying windows are destroyed in teardown, which is expected here
+    (the observers are inert against a destroyed Tcl interpreter)."""
     pytest.importorskip("tkinter")
     import tkinter as tk
 
     root = tk.Tk()
     root.withdraw()
     try:
+        from stegolinopy import gui_theme
         from stegolinopy.gui_analysis import PipelineAnimator
         from stegolinopy.gui_flow import FlowAnimator
         from stegolinopy.gui_osi import OsIModelWindow
 
         before = len(i18n._observers)
+        theme_before = len(gui_theme._theme_observers)
         win_flow = FlowAnimator(root, ["portscan"])
         win_pipe = PipelineAnimator(root, targets=[], findings=[])
         win_osi = OsIModelWindow(root, findings=[])
         assert len(i18n._observers) == before + 3
+        assert len(gui_theme._theme_observers) == theme_before + 3
         win_flow._on_close()
         win_pipe._on_close()
         win_osi._on_close()
         assert len(i18n._observers) == before
+        assert len(gui_theme._theme_observers) == theme_before
     finally:
         root.destroy()
 

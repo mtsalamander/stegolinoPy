@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-20 13:57
+Last updated: 2026-12-20 18:05
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -13,10 +13,13 @@ Flow:
     controls (gui_common.TransportControls). Launch with: python -m stegolinopy.gui_flow
 
 Look:
-    The canvas is a dark "network scope": glowing lane lines, endpoint
-    nodes with OSI-layer badges, packets drawn as glowing rounded capsules
-    with a fading comet trail, a direction ribbon per lane, and a progress
-    line that fills as steps complete. Clicking a lane logs its first step.
+    The canvas is a dark "network scope" in both palettes: glowing lane
+    lines, endpoint nodes with OSI-layer badges, packets drawn as glowing
+    rounded capsules with a fading comet trail, a direction ribbon per lane,
+    and a progress line that fills as steps complete. Lane colors come from
+    gui_theme.LANE_COLORS (palette-aware); everything else reads gui_theme
+    globals, so the window follows the light/dark switch. Clicking a lane
+    logs its first step.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -58,17 +61,17 @@ def _dir_label(direction: str) -> str:
     return tr(key) if key else direction
 
 
-# Lane color + OSI layer number per protocol family (L7 = application, etc.).
-_LANES: dict[str, tuple[str, int]] = {
-    # lane: (color, OSI layer number)
-    "DNS": ("#818cf8", 7),
-    "TCP": ("#34d399", 4),
-    "TLS": ("#fb923c", 6),
-    "HTTP": ("#c084fc", 7),
-    "ICMP": ("#94a3b8", 3),
-    "APP": ("#22d3ee", 7),
-    "UDP": ("#2dd4bf", 4),
-    "ARP": ("#fb7185", 2),
+# Lane OSI layer number per protocol family (L7 = application, etc.).
+_LANES: dict[str, int] = {
+    # lane: OSI layer number
+    "DNS": 7,
+    "TCP": 4,
+    "TLS": 6,
+    "HTTP": 7,
+    "ICMP": 3,
+    "APP": 7,
+    "UDP": 4,
+    "ARP": 2,
 }
 
 _CANVAS_W = 940
@@ -78,11 +81,6 @@ _LANE_X0 = 130
 _LANE_X1 = 810
 _LANE_GAP = 46
 _LANE_TOP = 70
-_DARK_BG = "#0f172a"       # scope background (slate-900)
-_DARK_NODE = "#1e293b"     # endpoint node fill (slate-800)
-_DARK_BORDER = "#334155"    # node border (slate-700)
-_DARK_TEXT = "#e2e8f0"      # primary text on dark (slate-200)
-_DARK_MUTED = "#64748b"     # muted text on dark (slate-500)
 _TRAIL_LEN = 6              # comet-trail segments per packet
 
 #: Emoji glyph per protocol lane (drawn in the lane badge).
@@ -182,7 +180,7 @@ def _osi_badge(lane: str) -> str:
     entry = _LANES.get(lane)
     if entry is None:
         return ""
-    _color, layer_number = entry
+    layer_number = entry
     if not any(layer.number == layer_number for layer in OSI_LAYERS):
         return ""
     return f"L{layer_number} {tr(f'osi.layer.{layer_number}.name')}"
@@ -220,6 +218,7 @@ class FlowAnimator(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
+        gui_theme.add_theme_observer(self._on_theme_changed)
         # macOS sometimes maps the window smaller than requested on first
         # display; re-assert the geometry shortly after to guarantee it.
         self.after(150, self._enforce_geometry)
@@ -245,8 +244,10 @@ class FlowAnimator(tk.Toplevel):
             combo: Any = ctk.CTkOptionMenu(
                 controls, values=self._module_names, variable=self._module_var,
                 command=lambda _v: self._reset(), width=110, corner_radius=8,
-                fg_color="#e2e8f0", button_color="#cbd5e1", button_hover_color="#94a3b8",
-                text_color=gui_theme.TEXT, dynamic_resizing=False,
+                fg_color=gui_theme.BORDER, button_color=gui_theme.ROW_HOVER,
+                button_hover_color=gui_theme.TEXT_MUTED, text_color=gui_theme.TEXT,
+                dropdown_hover_color=gui_theme.ROW_HOVER,
+                dropdown_text_color=gui_theme.TEXT, dynamic_resizing=False,
             )
         else:
             combo = ttk.Combobox(
@@ -260,7 +261,8 @@ class FlowAnimator(tk.Toplevel):
         if ctk is not None:
             host_entry: Any = ctk.CTkEntry(
                 controls, textvariable=self._host_var, width=110, corner_radius=8,
-                fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
+                fg_color=gui_theme.CARD, border_color=gui_theme.BORDER,
+                text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
             )
         else:
             host_entry = ttk.Entry(controls, textvariable=self._host_var, width=18)
@@ -271,7 +273,8 @@ class FlowAnimator(tk.Toplevel):
         if ctk is not None:
             port_entry: Any = ctk.CTkEntry(
                 controls, textvariable=self._port_var, width=56, corner_radius=8,
-                fg_color="white", border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
+                fg_color=gui_theme.CARD, border_color=gui_theme.BORDER,
+                text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
             )
         else:
             port_entry = ttk.Entry(controls, textvariable=self._port_var, width=8)
@@ -288,7 +291,7 @@ class FlowAnimator(tk.Toplevel):
         canvas_frame = ttk.Frame(body, padding=(10, 0))
         canvas_frame.pack(fill="both", expand=True)
         self._canvas = tk.Canvas(
-            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=_DARK_BG, highlightthickness=0
+            canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=gui_theme.CANVAS_BG, highlightthickness=0
         )
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Button-1>", self._on_canvas_click)
@@ -297,7 +300,7 @@ class FlowAnimator(tk.Toplevel):
         log_frame.pack(fill="x", padx=10, pady=(6, 8))
         self._log = tk.Text(
             log_frame, height=5, wrap="none", state="disabled",
-            bg=_DARK_BG, fg=_DARK_TEXT, insertbackground=_DARK_TEXT,
+            bg=gui_theme.CARD, fg=gui_theme.TEXT, insertbackground=gui_theme.TEXT,
             font=gui_theme.FONT_MONO, relief="flat",
         )
         self._log.pack(side="left", fill="both", expand=True)
@@ -343,7 +346,7 @@ class FlowAnimator(tk.Toplevel):
         for i, lane in enumerate(lanes):
             y = y0 + i * _LANE_GAP
             self._lane_y[lane] = y
-            color, _layer_key = _LANES.get(lane, ("#94a3b8", ""))
+            color = gui_theme.LANE_COLORS.get(lane, gui_theme.TEXT_MUTED)
             # glowing lane: wide faint line under a bright hairline
             canvas.create_line(_LANE_X0, y, _LANE_X1, y, fill=color, dash=(2, 6), width=3, stipple="gray50")
             canvas.create_line(_LANE_X0, y, _LANE_X1, y, fill=color, dash=(2, 6), width=1)
@@ -356,7 +359,7 @@ class FlowAnimator(tk.Toplevel):
             )
             if badge:
                 canvas.create_text(
-                    _LANE_X0 + 4, y + 10, anchor="w", text=badge, fill=_DARK_MUTED,
+                    _LANE_X0 + 4, y + 10, anchor="w", text=badge, fill=gui_theme.TEXT_MUTED,
                     font=("TkDefaultFont", 8),
                 )
             # direction ribbon: how many steps travel this way, as dots
@@ -372,26 +375,27 @@ class FlowAnimator(tk.Toplevel):
 
         top = y0 - 34
         bottom = y0 + (len(lanes) - 1) * _LANE_GAP + 34
-        self._draw_endpoint(20, top, 20 + _NODE_W, bottom, tr("client"), "#818cf8")
+        self._draw_endpoint(20, top, 20 + _NODE_W, bottom, tr("client"), gui_theme.LANE_COLORS["DNS"])
         self._draw_endpoint(
-            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, tr("server"), "#34d399"
+            _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, tr("server"),
+            gui_theme.LANE_COLORS["TCP"]
         )
 
         target = tr("flow_target", host=host, port=port) if port is not None else host
         canvas.create_text(
             _CANVAS_W // 2, 18, text=tr("module_target", module=module, target=target),
-            fill=_DARK_MUTED, font=("TkDefaultFont", 10),
+            fill=gui_theme.TEXT_MUTED, font=("TkDefaultFont", 10),
         )
         # progress line under the title: fills as steps complete
         self._progress_line = canvas.create_line(
-            _CANVAS_W // 2 - 160, 34, _CANVAS_W // 2 + 160, 34, fill=_DARK_BORDER, width=3
+            _CANVAS_W // 2 - 160, 34, _CANVAS_W // 2 + 160, 34, fill=gui_theme.BORDER, width=3
         )
 
     def _draw_endpoint(self, x0: int, y0: int, x1: int, y1: int, label: str, color: str) -> None:
         """A rounded endpoint node with a glow ring and the endpoint name."""
         canvas = self._canvas
         canvas.create_oval(x0 - 6, y0 - 6, x1 + 6, y1 + 6, outline=color, width=1, stipple="gray25")
-        canvas.create_rectangle(x0, y0, x1, y1, fill=_DARK_NODE, outline=color, width=2)
+        canvas.create_rectangle(x0, y0, x1, y1, fill=gui_theme.CARD, outline=color, width=2)
         canvas.create_text(
             (x0 + x1) // 2, (y0 + y1) // 2, text=label, fill=color,
             font=("TkDefaultFont", 11, "bold"),
@@ -447,7 +451,7 @@ class FlowAnimator(tk.Toplevel):
         if y is None:
             self._finish_step(step)
             return
-        color = _LANES.get(step.lane, ("#94a3b8", ""))[0]
+        color = gui_theme.LANE_COLORS.get(step.lane, gui_theme.TEXT_MUTED)
         if step.direction == "client->server":
             x0, x1 = _LANE_X0, _LANE_X1
         else:
@@ -457,7 +461,7 @@ class FlowAnimator(tk.Toplevel):
             self._canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline="", stipple="gray50")
             for x in (x0, x0, x0)
         ]
-        packet = self._canvas.create_oval(x0 - 7, y - 7, x0 + 7, y + 7, fill=color, outline="white", width=1)
+        packet = self._canvas.create_oval(x0 - 7, y - 7, x0 + 7, y + 7, fill=color, outline=gui_theme.ACCENT_TEXT, width=1)
         label = self._canvas.create_text(x0, y - 16, text=step.label, fill=color, font=("TkDefaultFont", 9, "bold"))
         self._animate(packet, label, trail, step, x0, x1, y, 0, self._gen)
 
@@ -534,10 +538,27 @@ class FlowAnimator(tk.Toplevel):
             return
         self._reset()
 
+    def _on_theme_changed(self) -> None:
+        """Theme observer: redraw the canvas/log with the new palette colors."""
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:
+            alive = False
+        if not alive:
+            return
+        host = self._host_var.get().strip() or "127.0.0.1"
+        port_text = self._port_var.get().strip()
+        port = int(port_text) if port_text.isdigit() else None
+        self._redraw(host, port, self._module_var.get())
+        self._log.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT,
+                            insertbackground=gui_theme.TEXT)
+        self._transport.apply_palette()
+
     def _on_close(self) -> None:
         self._playing = False
         self._gen += 1
         remove_language_observer(self._observer)
+        gui_theme.remove_theme_observer(self._on_theme_changed)
         self._page.destroy()
         self.destroy()
 

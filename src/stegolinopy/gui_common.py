@@ -1,5 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-20 18:05
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -62,6 +62,7 @@ class TransportControls(ttk.Frame):
                  **kwargs):
         super().__init__(master, **kwargs)
         self._speed = 1.0
+        self._buttons: list[Any] = []
 
         self._play_btn = self._make_button(tr("play"), self._handle_toggle)
         self._play_btn.pack(side="left")
@@ -86,14 +87,25 @@ class TransportControls(ttk.Frame):
         if ctk is not None:
             btn: Any = ctk.CTkButton(
                 self, text=text, command=command, corner_radius=8, height=26,
-                fg_color="#e2e8f0", hover_color="#cbd5e1", text_color=gui_theme.TEXT,
-                border_width=0, width=96,
+                fg_color=gui_theme.ROW_HOVER, hover_color=gui_theme.TEXT_MUTED,
+                text_color=gui_theme.TEXT, border_width=0, width=96,
             )
             btn.pack(side="left", padx=padx)
+            self._buttons.append(btn)
         else:
             btn = ttk.Button(self, text=text, command=command)
             btn.pack(side="left", padx=padx)
         return btn
+
+    def apply_palette(self) -> None:
+        """Theme observer: repaint the transport buttons (CTk bakes colors)."""
+        if ctk is None:
+            return
+        for btn in self._buttons:
+            btn.configure(
+                fg_color=gui_theme.ROW_HOVER, hover_color=gui_theme.TEXT_MUTED,
+                text_color=gui_theme.TEXT,
+            )
 
     @property
     def status_var(self) -> tk.StringVar:
@@ -239,7 +251,9 @@ class ScanActivityCanvas(tk.Canvas):
         self.delete("all")
         w = max(self.winfo_width(), 400)
         h = max(self.winfo_height(), 40)
-
+        # Scope-fixed colors: the scan-activity canvas stays dark in both
+        # palettes (like the flow/pipeline/OSI scope canvases), so the
+        # dino art uses fixed bright colors that read on the dark bg.
         if self._active:
             frame = _STEGOSAURUS_FRAMES[self._frame]
             bob = (self._phase % 2) * 2  # 0/2 px vertical bounce

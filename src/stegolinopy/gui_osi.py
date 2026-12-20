@@ -1,5 +1,5 @@
 """OSI model window: interactive 7-layer view of stegolinopy's protocols.
-Last updated: 2026-12-20 13:57
+Last updated: 2026-12-20 18:05
 
 What it is for:
     A standalone teaching window: the ISO/OSI model rendered as seven
@@ -60,8 +60,9 @@ _LAYER_ICON = {
 
 #: Fill colors for the layer buttons: "idle" (no findings at this layer),
 #: "has findings", "selected". Selected wins over findings; findings win
-#: over idle.
-_BUTTON_FILL_IDLE = "#e2e8f0"      # light slate (current default)
+#: over idle. Idle uses the palette ROW_HOVER tint so it flips with the
+#: theme; findings/selected use fixed amber/accent so they stay readable
+#: in both palettes.
 _BUTTON_FILL_FINDINGS = "#fde68a"  # amber-200: something was found here
 
 
@@ -81,6 +82,7 @@ class OsIModelWindow(tk.Toplevel):
         self._schedule_refresh()
         self._observer = self._on_language_changed
         add_language_observer(self._observer)
+        gui_theme.add_theme_observer(self._on_theme_changed)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         # macOS sometimes maps the window smaller than requested on first
         # display; re-assert the geometry shortly after to guarantee it.
@@ -94,6 +96,7 @@ class OsIModelWindow(tk.Toplevel):
 
     def _on_close(self) -> None:
         remove_language_observer(self._observer)
+        gui_theme.remove_theme_observer(self._on_theme_changed)
         self._page.destroy()
         self.destroy()
 
@@ -131,6 +134,18 @@ class OsIModelWindow(tk.Toplevel):
                                     name=f"{_LAYER_ICON.get(number, '')} {_layer_name(number)}".strip()))
         self._render_detail(self._selected)
 
+    def _on_theme_changed(self) -> None:
+        """Theme observer: repaint layer buttons, tip label and detail pane."""
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._tip_label.configure(foreground=gui_theme.TEXT_MUTED)
+        self._detail.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED,
+                               insertbackground=gui_theme.TEXT_MUTED)
+        self._refresh_button_styles()
+
     def _build(self) -> None:
         page = ScrollablePage(self)
         page.pack()
@@ -162,8 +177,8 @@ class OsIModelWindow(tk.Toplevel):
                     text=text,
                     width=220,
                     corner_radius=10,
-                    fg_color=_BUTTON_FILL_IDLE,
-                    hover_color="#cbd5e1",
+                    fg_color=gui_theme.ROW_HOVER,
+                    hover_color=gui_theme.TEXT_MUTED,
                     text_color=gui_theme.TEXT,
                     command=lambda n=layer.number: self._select_layer_by_number(n),
                 )
@@ -181,7 +196,9 @@ class OsIModelWindow(tk.Toplevel):
         # Right: entries for the selected layer
         self._detail_frame = ttk.LabelFrame(body_frame, text=tr("osi_what_lives_here"), padding=(10, 6))
         self._detail_frame.pack(side="left", fill="both", expand=True)
-        self._detail = tk.Text(self._detail_frame, wrap="word", state="disabled", height=20)
+        self._detail = tk.Text(self._detail_frame, wrap="word", state="disabled", height=20,
+                               bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED,
+                               insertbackground=gui_theme.TEXT_MUTED)
         self._detail.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(self._detail_frame, orient="vertical", command=self._detail.yview)
         self._detail.configure(yscrollcommand=scroll.set)
@@ -192,7 +209,7 @@ class OsIModelWindow(tk.Toplevel):
         self._tip_label = ttk.Label(
             footer,
             text=tr("osi_tip"),
-            foreground="#666",
+            foreground=gui_theme.TEXT_MUTED,
         )
         self._tip_label.pack(fill="x")
         page.bind_scrollregion()
@@ -218,7 +235,7 @@ class OsIModelWindow(tk.Toplevel):
             elif has_findings:
                 fill, fg = _BUTTON_FILL_FINDINGS, gui_theme.TEXT
             else:
-                fill, fg = _BUTTON_FILL_IDLE, gui_theme.TEXT
+                fill, fg = gui_theme.ROW_HOVER, gui_theme.TEXT
             btn.configure(fg_color=fill, text_color=fg)
         else:
             btn.state(["pressed" if number == selected_number else "!pressed"])
