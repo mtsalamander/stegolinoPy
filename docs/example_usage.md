@@ -1,6 +1,6 @@
 # Example Usage
 
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-24 20:24
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -37,6 +37,19 @@ stegolinopy 192.168.1.1 -p 22,80,443   # cve findings appear alongside portscan/
 ```
 
 Double-click a CVE finding in the GUI for full details (ID, CVSS score, severity, published/modified dates, description, product, version, CPE match string). Services with no CPE entry in the NVD dictionary (telnet, ntp, tftp, …) produce an info finding with a lookup hint; API failures produce an info finding with the error — the module never aborts the scan. The CVE checkbox in the GUI is always on; the module never blocks a scan.
+
+## Host detail modules: rdns, osfingerprint, discovery
+
+Three host-level modules add name/identity dimensions that port and banner findings cannot provide. All three are host-scoped: they report nothing for targets with an explicit port, and silence (no finding) is normal when a host does not answer:
+
+- **rdns** — reverse-resolves every target IP (PTR) and forward-resolves the resulting hostname back to addresses, so both directions are cross-checked. Resolver calls run in worker threads; resolver errors are swallowed.
+- **osfingerprint** — estimates the OS family from two independent signals: the TTL of an ICMP echo reply (initial TTL 64 → Linux/Unix, 128 → Windows, 255 → network device) and OS-revealing banner strings from the well-known service ports (FTP/SSH/Telnet/SMTP/POP3/IMAP/HTTP). Signals vote; the plurality wins. Confidence is `high` when TTL and banners agree, `medium` for a single consistent source, `low` when signals contradict. The TTL probe needs unprivileged ICMP (Linux: yes, macOS as a normal user: no) and degrades gracefully — the capability is checked once per process, not per host.
+- **discovery** — asks each target which local discovery services it offers, with three unprivileged UDP probes run concurrently: SSDP/UPnP (`M-SEARCH *` on UDP/1900 — routers, media servers, IoT devices), mDNS (a DNS PTR query for the target's own reverse name on UDP/5353 — macOS/Avahi hosts answer with their `<hostname>.local`), and NetBIOS node status (NBSTAT, QTYPE 0x0021, on UDP/137 — Windows/Samba hosts answer with their registered name table and MAC address). One finding per service that answers; the raw response bytes are attached as a capture.
+
+```bash
+# Host names, OS guess and discovery services for a whole subnet at once
+stegolinopy 192.168.1.0/24 -p 22,80,443
+```
 
 ## GUI
 

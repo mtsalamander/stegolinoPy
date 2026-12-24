@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-20 16:08
+Last updated: 2026-12-24 17:45
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -155,6 +155,18 @@ TABLE: dict[str, str] = {
     "ports_label": "Ports:",
     "timeout_label": "Timeout (s):",
     "concurrency_label": "Concurrency:",
+    "range_label": "IP range:",
+    "range_from_label": "From:",
+    "range_to_label": "To:",
+    "range_apply": "Apply range",
+    "range_invalid": (
+        "Could not read the IP range: enter two addresses of the same family "
+        "(e.g. 192.168.1.1 and 192.168.1.254)."
+    ),
+    "range_apply_help": (
+        "Converts the From-To IP range into the smallest set of CIDR blocks "
+        "and writes them into the Targets field."
+    ),
     "port_presets": "Port presets:",
     "pytest_not_found": "pytest is not installed or not on PATH",
     "json": "JSON",
@@ -322,6 +334,21 @@ TABLE: dict[str, str] = {
         "detected via their Server header), then queries the NVD CVE database and maps each "
         "hit onto the target. Double-click a CVE finding to see every detail and why it was reported."
     ),
+    "help.rdns": (
+        "What names belong to this IP? Asks DNS for the pointer (PTR) record behind each "
+        "target IP, then the address record behind the resulting hostname, mapping IPs to "
+        "names in both directions. Needs a reachable DNS resolver; never touches the targets."
+    ),
+    "help.osfingerprint": (
+        "Which operating system is the target running? Estimates it from the IP TTL and "
+        "from banner strings of well-known ports (SSH/FTP/SMTP/POP3/IMAP/Telnet/HTTP) and "
+        "guesses the OS family with a confidence level. A heuristic, not a guarantee."
+    ),
+    "help.discovery": (
+        "Which local discovery services does the target offer? Probes SSDP/UPnP (UDP/1900), "
+        "mDNS (UDP/5353) and NetBIOS name service (UDP/137) and reports whatever answers. "
+        "Silence is normal on hosts that run none of these; unanswered probes never block."
+    ),
     "help.custom": "custom module (no built-in explanation)",
     # --- control tooltips ---
     "help.start_scan": "Start the scan (Cmd/Ctrl+Enter)",
@@ -347,6 +374,15 @@ TABLE: dict[str, str] = {
     "summary.snmp_name": "name: {name}",
     "summary.snmp_uptime": "uptime: {uptime:.1f} s",
     "summary.snmp_services": "services: {services}",
+    # --- detail modules (rdns, osfingerprint, discovery) ---
+    "summary.rdns_hostname": "hostname: {hostname}",
+    "summary.rdns_addresses": "addresses: {addresses}",
+    "summary.os_guess": "OS family: {family} (confidence: {confidence}); {evidence}",
+    "summary.os_ttl_evidence": "observed TTL {observed} implies initial TTL {initial} ({family})",
+    "summary.os_banner_evidence": "port {port} banner: {banner}",
+    "summary.discovery_ssdp": "SSDP/UPnP device: {server} (ST: {st})",
+    "summary.discovery_mdns": "mDNS name(s): {names}",
+    "summary.discovery_netbios": "NetBIOS: {count} name(s): {names}",
     # --- CVE lookup module ---
     "summary.cve": "{id} [{severity}, CVSS {score}]: {description}",
     "summary.cve_query": "NVD lookup for {product} {version}: {count} matching CVE(s)",
@@ -356,6 +392,10 @@ TABLE: dict[str, str] = {
     # --- CVE detail messagebox ---
     "cve.dialog.title": "CVE details",
     "cve.dialog.no_data": "No CVE data recorded for this finding",
+    "cve.dialog.no_data_hint": (
+        "The CVE lookup returned no NVD record for this service, so only the "
+        "facts recorded by the scanner itself are shown above."
+    ),
     "cve.dialog.id": "CVE ID",
     "cve.dialog.severity": "Severity",
     "cve.dialog.score": "CVSS base score",
@@ -396,6 +436,14 @@ TABLE: dict[str, str] = {
     "flow.snmp_resp": "SNMP response: varbind OID -> value (sysDescr, sysName, sysObjectID)",
     "flow.arp_req": "ARP request on the local link: broadcast frame asking for an IP's owner",
     "flow.arp_reply": "ARP reply: the host answers with its MAC address (OUI reveals the vendor)",
+    "flow.dns_ptr_query": "DNS query: PTR record for {host}",
+    "flow.dns_ptr_answer": "DNS response: the pointer record reveals the hostname",
+    "flow.discovery_ssdp": "SSDP M-SEARCH: ST ssdp:all (UDP/1900)",
+    "flow.discovery_ssdp_resp": "SSDP response: SERVER, ST and USN headers",
+    "flow.discovery_mdns": "mDNS PTR query for the reverse name (UDP/5353)",
+    "flow.discovery_mdns_resp": "mDNS response: PTR record with the .local name",
+    "flow.discovery_nbns": "NBNS node status request: QTYPE 0x0021 (UDP/137)",
+    "flow.discovery_nbns_resp": "NBNS response: registered name table + MAC address",
     "flow.dns_query": "DNS query: A record for {host}",
     "flow.dns_answer": "DNS response: {host} resolves to an IP address",
     "flow.banner_read": "service banner bytes read from the open port",
@@ -529,6 +577,13 @@ TABLE: dict[str, str] = {
     # --- flow animator step labels ---
     "flow.label.dns_query": "Query A",
     "flow.label.dns_answer": "Answer",
+    "flow.label.dns_ptr_query": "PTR query",
+    "flow.label.ssdp_search": "M-SEARCH",
+    "flow.label.ssdp_response": "200 OK",
+    "flow.label.mdns_query": "PTR query",
+    "flow.label.mdns_response": "PTR answer",
+    "flow.label.nbns_query": "NBSTAT",
+    "flow.label.nbns_response": "name table",
     "flow.label.arp_who_has": "Who has {ip}?",
     "flow.label.arp_is_at": "Is at {mac}",
     "flow.label.snmp_get": "GET (v2c)",

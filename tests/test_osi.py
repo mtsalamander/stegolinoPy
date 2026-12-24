@@ -1,5 +1,5 @@
 """Tests for the ISO/OSI model mapping (analysis/osi_model.py) and Finding.osi_layer().
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-24 20:24
 
 What it is for:
     Verifies the OSI model data (OSI_LAYERS, LAYER_MAP, layer_of,
@@ -33,6 +33,9 @@ _EXPECTED = {
     "snmp": 7,       # SNMP -> Application
     "arpscan": 2,    # ARP/MAC -> Data Link
     "cve": 7,         # CVE lookup over service banners -> Application
+    "rdns": 7,         # DNS PTR/A lookups -> Application
+    "osfingerprint": 3,  # IP TTL heuristic -> Network
+    "discovery": 7,    # SSDP/mDNS/NetBIOS discovery -> Application
 }
 
 

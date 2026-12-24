@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-20 17:42
+Last updated: 2026-12-24 20:24
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -94,6 +94,9 @@ _MODULE_ICON = {
     "snmp": "\U0001f5a5",     # 🖥
     "arpscan": "\U0001f9ed",  # 🧭
     "cve": "\U0001f6e1",      # 🛡
+    "rdns": "\U0001f4c7",     # 📇
+    "osfingerprint": "\U0001f9ec",  # 🧬
+    "discovery": "\U0001f4e1",       # 📡
 }
 
 #: Emoji prefix per tool button, keyed by the tr() label key.
@@ -109,6 +112,7 @@ _TOOL_ICON = {
     "start_scan": "\u25b6",    # ▶
     "stop": "\u23f9",          # ⏹
     "theme": "\U0001f317",     # 🌗 waxing gibbous moon (light/dark toggle)
+    "range_apply": "\U0001f4d0",  # 📐 triangular ruler (IP-range helper)
 }
 
 #: Emoji prefix per port-preset button, keyed by the preset name.
@@ -129,6 +133,9 @@ _MODULE_HELP_KEYS = {
     "snmp": "help.snmp",
     "arpscan": "help.arpscan",
     "cve": "help.cve",
+    "rdns": "help.rdns",
+    "osfingerprint": "help.osfingerprint",
+    "discovery": "help.discovery",
 }
 
 _PRESET_HELP_KEYS = {
@@ -177,6 +184,33 @@ def _column_key(name: str) -> str:
 
 def _preset_help(name: str) -> str:
     return tr(_PRESET_HELP_KEYS[name])
+
+
+def covering_networks(first: str, last: str) -> list[str]:
+    """Smallest set of CIDR blocks that exactly covers [first, last].
+
+    Accepts IPv4 or IPv6 address literals; the endpoints may be given in
+    either order (they are swapped when reversed). Raises ValueError for
+    unparseable or mixed-family input — the GUI turns that into a warning
+    dialog. Pure function, no Tk involved (see tests/test_gui.py).
+    """
+    a = ipaddress.ip_address(first.strip())
+    b = ipaddress.ip_address(last.strip())
+    if a.version != b.version:
+        raise ValueError("mixed address families")
+    lo, hi = sorted((int(a), int(b)))
+    bits = a.max_prefixlen
+    nets: list[str] = []
+    while lo <= hi:
+        # Largest power-of-two block aligned at lo; shrink until it fits.
+        size = (lo & -lo) if lo else (1 << bits)
+        while size > 1 and lo + size - 1 > hi:
+            size >>= 1
+        prefix = bits - (size.bit_length() - 1)
+        addr_cls = ipaddress.IPv4Address if a.version == 4 else ipaddress.IPv6Address
+        nets.append(f"{addr_cls(lo)}/{prefix}")
+        lo += size
+    return nets
 
 
 def _layer_name(number: int) -> str:
@@ -228,6 +262,9 @@ class App(tk.Tk):
         self._module_boxes: dict[str, Any] = {}
         self._flagged_modules: set[str] = set()
         self._findings: list[Finding] = []
+        # Open CVE detail windows keyed by id(finding); value keeps the finding
+        # itself so a reused id (after GC) can never match the wrong window.
+        self._cve_detail_windows: dict[int, tuple[tk.Toplevel, Finding]] = {}
         self._ctx: ScanContext | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._scanning = False
@@ -368,9 +405,45 @@ class App(tk.Tk):
         concurrency_box = ttk.Spinbox(conn, from_=1, to=4096, textvariable=self.concurrency_var, width=5)
         concurrency_box.grid(row=0, column=7, padx=(4, 0))
 
+        # Dedicated IP-range row: two literals -> smallest CIDR cover in Targets.
+        range_row = ttk.Frame(conn, style="Card.TFrame")
+        range_row.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(4, 0))
+        ttk.Label(range_row, text=tr("range_label"), style="CardMuted.TLabel").pack(side="left", padx=(0, 4))
+        ttk.Label(range_row, text=tr("range_from_label"), style="CardMuted.TLabel").pack(side="left", padx=(6, 2))
+        self.range_from_var = tk.StringVar()
+        from_entry: Any
+        if ctk is not None:
+            from_entry = ctk.CTkEntry(
+                range_row, textvariable=self.range_from_var, corner_radius=8, fg_color=gui_theme.CARD,
+                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
+                placeholder_text="192.168.1.1", width=170,
+            )
+        else:
+            from_entry = ttk.Entry(range_row, textvariable=self.range_from_var, width=18)
+        from_entry.pack(side="left")
+        from_entry.bind("<Return>", lambda _e: self._apply_ip_range())
+        ttk.Label(range_row, text="\u2192", style="CardMuted.TLabel").pack(side="left", padx=(8, 2))
+        ttk.Label(range_row, text=tr("range_to_label"), style="CardMuted.TLabel").pack(side="left", padx=(6, 2))
+        self.range_to_var = tk.StringVar()
+        to_entry: Any
+        if ctk is not None:
+            to_entry = ctk.CTkEntry(
+                range_row, textvariable=self.range_to_var, corner_radius=8, fg_color=gui_theme.CARD,
+                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
+                placeholder_text="192.168.1.254", width=170,
+            )
+        else:
+            to_entry = ttk.Entry(range_row, textvariable=self.range_to_var, width=18)
+        to_entry.pack(side="left")
+        to_entry.bind("<Return>", lambda _e: self._apply_ip_range())
+        range_btn = self._make_action_button(
+            range_row, _tool_label("range_apply"), "", self._apply_ip_range, "range_apply_help"
+        )
+        self._static_text_map.append((range_btn, "range_apply"))
+
         # Presets + scan-restriction policy share one compact row.
         control_row = ttk.Frame(conn, style="Card.TFrame")
-        control_row.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(4, 2))
+        control_row.grid(row=2, column=0, columnspan=8, sticky="ew", pady=(4, 2))
         control_row.columnconfigure(1, weight=1)
 
         presets = ttk.Frame(control_row, style="Card.TFrame")
@@ -663,30 +736,57 @@ class App(tk.Tk):
         ]
         self._show_help("\n".join(lines))
 
-    def _find_selected(self) -> Finding | None:
-        """Resolve the currently selected row (either table) back to its finding."""
-        for tree in self._trees():
-            selection = tree.selection()
-            if selection:
-                iid = selection[0]
-                if not iid.startswith("_finding:"):
-                    return None
-                try:
-                    index = int(iid.split(":", 1)[1])
-                except ValueError:
-                    return None
-                if 0 <= index < len(self._findings):
-                    return self._findings[index]
-                return None
+    def _finding_from_tree(self, tree: ttk.Treeview) -> Finding | None:
+        """Resolve one table's current selection back to its finding.
+
+        The two tables keep independent selections, so this per-widget lookup
+        is the unit of truth for click-driven resolution; ``_find_selected``
+        only picks between the tables for callers that have no click event.
+        """
+        selection = tree.selection()
+        if not selection:
+            return None
+        iid = selection[0]
+        if not iid.startswith("_finding:"):
+            return None
+        try:
+            index = int(iid.split(":", 1)[1])
+        except ValueError:
+            return None
+        if 0 <= index < len(self._findings):
+            return self._findings[index]
         return None
+
+    def _find_selected(self) -> Finding | None:
+        """First-table-wins scan of both selections (event-less callers only)."""
+        for tree in self._trees():
+            if tree.selection():
+                return self._finding_from_tree(tree)
+        return None
+
+    def _resolve_clicked(self, event) -> Finding | None:
+        """Resolve the finding a row click refers to.
+
+        Click events carry the clicked widget, so a click always resolves
+        through that table's own selection. The tables hold independent
+        selections, and a first-table-wins lookup would resolve a CVE-row
+        click to a stale main-table selection and open nothing -- the
+        "details are not shown for the found IPs" regression. Programmatic
+        callers pass ``event=None`` (toolbar analyze, tests) and fall back
+        to the first-table-wins scan.
+        """
+        tree = getattr(event, "widget", None)
+        if isinstance(tree, ttk.Treeview):
+            return self._finding_from_tree(tree)
+        return self._find_selected()
 
     def _trees(self) -> tuple[ttk.Treeview, ...]:
         """The findings table plus the CVE table."""
         return (self.tree, self.cve_tree)
 
-    def _on_row_select(self, _event) -> None:
+    def _on_row_select(self, event) -> None:
         """Single-click a row: explain the finding (module + port meaning)."""
-        finding = self._find_selected()
+        finding = self._resolve_clicked(event)
         if finding is None:
             return
         module_help = _module_help(finding.module)
@@ -709,13 +809,27 @@ class App(tk.Tk):
             self._show_cve_details(finding)
 
     def _show_cve_details(self, finding: Finding) -> None:
-        """Non-modal window with every recorded CVE field + applicability justification."""
-        hit = finding.data.get("cve")
-        if not isinstance(hit, dict) or not hit.get("id"):
-            # CVE findings without NVD hit data (no product mapping, lookup
-            # failed, etc.): explain why instead of opening an empty window.
-            self._show_help(tr("cve.dialog.no_data") + f"\n{finding.summary}")
+        """Non-modal window with every recorded CVE field + applicability justification.
+
+        Clicking the same finding again re-focuses its window instead of
+        stacking a duplicate. The window deliberately avoids the ``-topmost``
+        attribute: on macOS/Aqua two transient+topmost Toplevels competing for
+        window-server attention while a findings-table row is selected livelock
+        the Tk event loop (busy CPU, frozen GUI). ``transient`` plus
+        ``lift``/``focus_force`` are enough to bring the window forward.
+        """
+        if finding.module != "cve":
+            # Defensive: callers route by module already; keep the contract
+            # explicit so foreign findings can never open a CVE window.
             return
+        open_entry = self._cve_detail_windows.get(id(finding))
+        if open_entry is not None and open_entry[1] is finding and open_entry[0].winfo_exists():
+            open_entry[0].lift()
+            open_entry[0].focus_force()
+            return
+
+        hit = finding.data.get("cve")
+        hit = hit if isinstance(hit, dict) else {}
         product = str(finding.data.get("product", "") or "-")
         version = str(finding.data.get("version") or "")
         service = describe_port(finding.target.port) if finding.target.port is not None else tr("no_port_target")
@@ -730,29 +844,61 @@ class App(tk.Tk):
         win.minsize(400, 340)
         win.transient(self)
         win.lift()
-        win.attributes("-topmost", True)
-        win.after(500, lambda: win.attributes("-topmost", False))
         win.focus_force()
+        win.protocol("WM_DELETE_WINDOW", lambda: self._forget_cve_window(id(finding), finding, win))
+        self._cve_detail_windows[id(finding)] = (win, finding)
 
         body = ttk.Frame(win, padding=12)
         body.pack(fill="both", expand=True)
         body.columnconfigure(1, weight=1)
 
-        fields = [
-            (tr("cve.dialog.id"), str(hit.get("id", "-"))),
-            (tr("cve.dialog.severity"), str(hit.get("severity") or tr("cve.severity_unknown"))),
-            (tr("cve.dialog.score"), score_text),
-            (tr("cve.dialog.published"), str(hit.get("published", "-"))),
-            (tr("cve.dialog.modified"), str(hit.get("last_modified", "-"))),
-            (tr("cve.dialog.status"), str(hit.get("status", "-"))),
-            (tr("cve.dialog.source"), str(hit.get("source", "-"))),
-            (tr("cve.dialog.description"), str(hit.get("description", "-"))),
-            (tr("cve.dialog.target"), str(finding.target)),
-            (tr("cve.dialog.port"), f"{finding.target.port}: {service}"),
-            (tr("cve.dialog.product"), product),
-            (tr("cve.dialog.version"), version or tr("cve.severity_unknown")),
-            (tr("cve.dialog.cpe"), cpe),
-        ]
+        if hit.get("id"):
+            fields = [
+                (tr("cve.dialog.id"), str(hit.get("id", "-"))),
+                (tr("cve.dialog.severity"), str(hit.get("severity") or tr("cve.severity_unknown"))),
+                (tr("cve.dialog.score"), score_text),
+                (tr("cve.dialog.published"), str(hit.get("published", "-"))),
+                (tr("cve.dialog.modified"), str(hit.get("last_modified", "-"))),
+                (tr("cve.dialog.status"), str(hit.get("status", "-"))),
+                (tr("cve.dialog.source"), str(hit.get("source", "-"))),
+                (tr("cve.dialog.description"), str(hit.get("description", "-"))),
+                (tr("cve.dialog.target"), str(finding.target)),
+                (tr("cve.dialog.port"), f"{finding.target.port}: {service}"),
+                (tr("cve.dialog.product"), product),
+                (tr("cve.dialog.version"), version or tr("cve.severity_unknown")),
+                (tr("cve.dialog.cpe"), cpe),
+            ]
+            if version:
+                notice = tr(
+                    "cve.dialog.justification.text",
+                    target=finding.target.host,
+                    port=finding.target.port,
+                    service=service,
+                    product=product,
+                    version=version,
+                    cpe=cpe,
+                )
+            else:
+                notice = tr(
+                    "cve.dialog.justification.text.noversion",
+                    target=finding.target.host,
+                    port=finding.target.port,
+                    service=service,
+                    product=product,
+                )
+            notice_title = tr("cve.dialog.justification")
+        else:
+            # CVE findings without NVD hit data (no product mapping, lookup
+            # failed, etc.): still open a window so every click gives visible
+            # feedback, showing the recorded facts plus an explanation.
+            fields = [
+                (tr("cve.dialog.target"), str(finding.target)),
+                (tr("cve.dialog.port"), f"{finding.target.port}: {service}"),
+                (tr("summary"), finding.summary),
+            ]
+            notice_title = tr("cve.dialog.no_data")
+            notice = tr("cve.dialog.no_data_hint")
+
         for row, (label, value) in enumerate(fields):
             ttk.Label(body, text=label + ":", style="Muted.TLabel").grid(
                 row=row, column=0, sticky="nw", padx=(0, 8), pady=1
@@ -762,32 +908,21 @@ class App(tk.Tk):
                            wraplength=380)
             val.grid(row=row, column=1, sticky="w", pady=1)
 
-        if version:
-            justification = tr(
-                "cve.dialog.justification.text",
-                target=finding.target.host,
-                port=finding.target.port,
-                service=service,
-                product=product,
-                version=version,
-                cpe=cpe,
-            )
-        else:
-            justification = tr(
-                "cve.dialog.justification.text.noversion",
-                target=finding.target.host,
-                port=finding.target.port,
-                service=service,
-                product=product,
-            )
-        just_frame = ttk.LabelFrame(body, text=tr("cve.dialog.justification"), style="Card.TLabelframe")
-        just_frame.grid(row=len(fields) + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
-        just_frame.columnconfigure(0, weight=1)
-        just_text = tk.Text(just_frame, height=3, wrap="word", state="disabled",
-                            bg=gui_theme.CARD, fg=gui_theme.TEXT, relief="flat",
-                            highlightthickness=0, font=gui_theme.FONT_BASE)
-        just_text.grid(row=0, column=0, sticky="ew", padx=4, pady=4)
-        set_text(just_text, justification)
+        notice_frame = ttk.LabelFrame(body, text=notice_title, style="Card.TLabelframe")
+        notice_frame.grid(row=len(fields) + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        notice_frame.columnconfigure(0, weight=1)
+        notice_text = tk.Text(notice_frame, height=3, wrap="word", state="disabled",
+                              bg=gui_theme.CARD, fg=gui_theme.TEXT, relief="flat",
+                              highlightthickness=0, font=gui_theme.FONT_BASE)
+        notice_text.grid(row=0, column=0, sticky="ew", padx=4, pady=4)
+        set_text(notice_text, notice)
+
+    def _forget_cve_window(self, key: int, finding: Finding, win: tk.Toplevel) -> None:
+        """WM_DELETE_WINDOW handler: drop the registry entry, then close the window."""
+        entry = self._cve_detail_windows.get(key)
+        if entry is not None and entry[1] is finding:
+            del self._cve_detail_windows[key]
+        win.destroy()
 
     def _poll_queue(self) -> None:
         try:
@@ -1068,6 +1203,16 @@ class App(tk.Tk):
             default=messagebox.NO,
         )
 
+    # ----------------------------------------------------------- IP range helper --
+    def _apply_ip_range(self) -> None:
+        """Turn the From/To literals into the smallest CIDR cover in Targets."""
+        try:
+            nets = covering_networks(self.range_from_var.get(), self.range_to_var.get())
+        except ValueError:
+            messagebox.showwarning(tr("app_title"), tr("range_invalid"))
+            return
+        self.host_var.set(",".join(nets))
+
     # ---------------------------------------------------------------- scan flows --
     def _start_scan(self) -> None:
         if self._scanning:
@@ -1268,8 +1413,8 @@ class App(tk.Tk):
             return
         self._on_row_double_click(None)
 
-    def _on_row_double_click(self, _event) -> None:
-        finding = self._find_selected()
+    def _on_row_double_click(self, event=None) -> None:
+        finding = self._resolve_clicked(event)
         if finding is None:
             return
 
@@ -1290,6 +1435,10 @@ class App(tk.Tk):
         for tree in self._trees():
             tree.delete(*tree.get_children())
         self._findings.clear()
+        for win, _finding in list(self._cve_detail_windows.values()):
+            if win.winfo_exists():
+                win.destroy()
+        self._cve_detail_windows.clear()
         self._sort_column = None
         self._sort_reverse = False
         self._unflag_all_modules()

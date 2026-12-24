@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-24 20:24
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -182,6 +182,9 @@ _MODULE_LAYER: dict[str, int] = {
     "snmp": 7,         # SNMP application protocol -> Application
     "arpscan": 2,      # ARP/MAC -> Data Link
     "cve": 7,           # CVE lookup over banners/HTTP -> Application
+    "rdns": 7,          # DNS name resolution (PTR/A) -> Application
+    "osfingerprint": 3, # OS guess from TTL/banner -> Network heuristics
+    "discovery": 7,     # SSDP/mDNS/NetBIOS probes -> Application
 }
 
 

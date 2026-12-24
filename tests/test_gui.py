@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-24 20:24
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -27,10 +27,12 @@ Flow:
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import re
 import subprocess
 import sys
 import tkinter as tk
+import types
 from pathlib import Path
 
 import pytest
@@ -647,15 +649,83 @@ def test_row_selection_writes_help_and_opens_cve_window() -> None:
         app._on_close()
 
 
-def test_cve_finding_without_hit_data_opens_no_window() -> None:
+def test_cve_finding_without_hit_data_still_opens_window() -> None:
+    """Every CVE row click must give visible feedback, even when the NVD
+    lookup returned nothing: a window opens with the recorded facts plus
+    an explanation (the old silent help-pane-only path read as 'nothing
+    happens')."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         app._on_finding(finding("cve", data={}))
         app.update_idletasks()
         app.cve_tree.selection_set(app.cve_tree.get_children()[0])
         app._on_row_select(None)
-        assert toplevels(app) == []
-        assert i18n.tr("cve.dialog.no_data") in app.help_text.get("1.0", "end-1c")
+        tops = toplevels(app)
+        assert len(tops) == 1, "a CVE finding without hit data must still open a window"
+        assert tops[0].title() == i18n.tr("cve.dialog.title")
+        texts: list[str] = []
+
+        def walk(widget) -> None:
+            for child in widget.winfo_children():
+                if isinstance(child, tk.Text):
+                    texts.append(child.get("1.0", "end-1c"))
+                walk(child)
+
+        walk(tops[0])
+        assert any(i18n.tr("cve.dialog.no_data_hint") in t for t in texts)
+        # The help pane still gets the standard finding header on selection.
+        assert i18n.tr("finding_row_header", severity="info", module="cve",
+                       target=app._findings[0].target) in app.help_text.get("1.0", "end-1c")
+    finally:
+        app._on_close()
+
+
+def test_cve_row_click_with_stale_main_selection_still_opens_window() -> None:
+    """User sequence: click a main-table row, then click a CVE row.
+
+    Each table keeps its own selection, so the main table still holds a
+    stale selection when the CVE row is clicked. The click must resolve
+    through the clicked table -- a first-table-wins lookup would resolve
+    the CVE click to the stale main-table finding and open nothing (the
+    "details are not shown for the found IPs" regression).
+    """
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", summary="ssh ok"))
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5,
+                                                      "status": "Analyzed"}}))
+        app.update_idletasks()
+        app.tree.selection_set("_finding:0")
+        # The stale main selection must survive into the CVE click: no
+        # re-render happens between two user clicks in the real GUI.
+        assert app.tree.selection() == ("_finding:0",)
+        app.cve_tree.selection_set(app.cve_tree.get_children()[0])
+        app.update()  # delivers the queued <<TreeviewSelect>> (widget=cve_tree)
+        tops = toplevels(app)
+        assert len(tops) == 1, "a stale main-table selection must not shadow a CVE-row click"
+        assert tops[0].title() == i18n.tr("cve.dialog.title")
+        assert i18n.tr("finding_row_header", severity="info", module="cve",
+                       target=app._findings[1].target) in app.help_text.get("1.0", "end-1c")
+        tops[0].destroy()
+    finally:
+        app._on_close()
+
+
+def test_cve_double_click_with_stale_main_selection_still_opens_window() -> None:
+    """Same shadowing trap via double-click: resolve through the clicked widget."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", summary="ssh ok"))
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5,
+                                                      "status": "Analyzed"}}))
+        app.update_idletasks()
+        app.tree.selection_set("_finding:0")
+        app.cve_tree.selection_set(app.cve_tree.get_children()[0])
+        app._on_row_double_click(types.SimpleNamespace(widget=app.cve_tree))
+        tops = toplevels(app)
+        assert len(tops) == 1
+        assert tops[0].title() == i18n.tr("cve.dialog.title")
+        tops[0].destroy()
     finally:
         app._on_close()
 
@@ -1152,5 +1222,85 @@ def test_empty_placeholders_track_the_findings_model() -> None:
         app.update_idletasks()
         for placeholder in app._placeholders:
             assert placeholder.place_info() != {}
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# IP-range helper: covering_networks() + the From/To fields
+# ---------------------------------------------------------------------------
+
+
+def _blocks(nets: list[str]) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """Parsed networks, ordered by their first address."""
+    return sorted(
+        (ipaddress.ip_network(spec) for spec in nets),
+        key=lambda net: int(net.network_address),
+    )
+
+
+@pytest.mark.parametrize(
+    "first,last",
+    [
+        ("10.0.0.7", "10.0.0.7"),          # single host
+        ("10.0.0.0", "10.0.0.255"),        # aligned /24
+        ("192.168.1.1", "192.168.1.254"), # unaligned, the classic case
+        ("192.168.1.254", "192.168.1.1"), # reversed -> auto-swapped
+        ("0.0.0.0", "255.255.255.255"),   # the whole IPv4 space
+        ("::1", "::4"),                     # IPv6
+        ("::", "::"),                        # IPv6 unspecified
+        ("fd00::1", "fd00::ff"),            # IPv6 ULA tail
+    ],
+)
+def test_covering_networks_is_an_exact_cover(first: str, last: str) -> None:
+    """The blocks tile [first, last] exactly: no gaps, no overlap, aligned."""
+    nets = gui.covering_networks(first, last)
+    lo = min(int(ipaddress.ip_address(first)), int(ipaddress.ip_address(last)))
+    hi = max(int(ipaddress.ip_address(first)), int(ipaddress.ip_address(last)))
+    cursor = lo
+    for net in _blocks(nets):
+        assert int(net.network_address) == cursor, "a gap or overlap between blocks"
+        assert cursor % net.num_addresses == 0, "block is not aligned"
+        cursor = int(net.broadcast_address) + 1
+    assert cursor == hi + 1, "the cover does not end at the last address"
+
+
+def test_covering_networks_known_decompositions() -> None:
+    assert gui.covering_networks("10.0.0.7", "10.0.0.7") == ["10.0.0.7/32"]
+    assert gui.covering_networks("10.0.0.0", "10.0.0.255") == ["10.0.0.0/24"]
+    assert gui.covering_networks("0.0.0.0", "255.255.255.255") == ["0.0.0.0/0"]
+    assert gui.covering_networks("192.168.1.1", "192.168.1.7") == [
+        "192.168.1.1/32", "192.168.1.2/31", "192.168.1.4/30",
+    ]
+    assert gui.covering_networks("::1", "::4") == ["::1/128", "::2/127", "::4/128"]
+
+
+@pytest.mark.parametrize(
+    "first,last",
+    [
+        ("nope", "10.0.0.1"),
+        ("", ""),
+        ("10.0.0.1", "::1"),        # mixed families
+        ("10.0.0.1", "10.0.0.256"),  # not an address
+    ],
+)
+def test_covering_networks_rejects_bad_input(first: str, last: str) -> None:
+    with pytest.raises(ValueError):
+        gui.covering_networks(first, last)
+
+
+def test_apply_ip_range_fills_targets_and_warns_on_garbage() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app.range_from_var.set("192.168.1.1")
+        app.range_to_var.set("192.168.1.7")
+        app._apply_ip_range()
+        assert app.host_var.get() == "192.168.1.1/32,192.168.1.2/31,192.168.1.4/30"
+        assert box.calls == []  # success is silent: the Targets field shows it
+        app.range_from_var.set("not-an-ip")
+        app._apply_ip_range()
+        assert box.calls[-1][0] == "warning"
+        assert box.calls[-1][2] == i18n.tr("range_invalid")
+        assert app.host_var.get() == "192.168.1.1/32,192.168.1.2/31,192.168.1.4/30"
     finally:
         app._on_close()

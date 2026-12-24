@@ -1,5 +1,5 @@
 """Tests for the NVD analysis layer (analysis/nvd.py) and the cve scan module.
-Last updated: 2026-12-20 13:04
+Last updated: 2026-12-24 19:37
 
 What it is for:
     Verifies service->CPE product mapping, banner version extraction,
@@ -470,9 +470,9 @@ def test_cve_window_ignored_for_non_cve() -> None:
         app.destroy()
 
 
-def test_cve_without_nvd_data_shows_help_not_window() -> None:
-    """A CVE finding without NVD hit data must explain via the help pane,
-    not open an empty detail window."""
+def test_cve_without_nvd_data_still_opens_window() -> None:
+    """A CVE finding without NVD hit data still opens a window: every click
+    must give visible feedback (recorded facts + an explanation), never silence."""
     app = _gui_app()
     try:
         import tkinter as tk
@@ -482,10 +482,60 @@ def test_cve_without_nvd_data_shows_help_not_window() -> None:
                           data={"port": 22, "service": "unknown"})
         app._show_cve_details(finding)
         app.update()
-        assert not [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)], \
-            "an empty CVE window must not be opened"
-        assert app.help_text.get("1.0", "end-1c")
-        assert "no known product mapping" in app.help_text.get("1.0", "end-1c")
+        tops = [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+        assert len(tops) == 1, "a CVE finding must always give visible click feedback"
+        text = _collect_window_text(app)
+        assert "no known product mapping" in text
+        assert ("no NVD record" in text) or ("NVD-Datensatz" in text)
+    finally:
+        app.destroy()
+
+
+def test_cve_window_not_stacked_on_repeat_clicks() -> None:
+    """The double-click path routes twice (TreeviewSelect -> _on_row_select,
+    then Double-1 -> _on_row_double_click); repeat clicks must re-focus the
+    one window instead of stacking duplicates (which livelocked macOS/Aqua)."""
+    app = _gui_app()
+    try:
+        import tkinter as tk
+
+        finding = _cve_finding()
+        app._findings.append(finding)
+        app._render_rows()
+        app.update_idletasks()
+        items = app.cve_tree.get_children()
+        assert items, "no CVE row was rendered"
+        app.cve_tree.selection_set(items[0])
+        app._on_row_select(None)
+        app._on_row_double_click(None)
+        app._show_cve_details(finding)
+        app.update()
+        assert len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]) == 1
+    finally:
+        app.destroy()
+
+
+def test_cve_window_reopens_after_close_and_clear() -> None:
+    """After WM_DELETE the registry forgets the window, so the next click opens
+    a fresh one; _clear() closes leftover windows and drops the registry."""
+    app = _gui_app()
+    try:
+        import tkinter as tk
+
+        finding = _cve_finding()
+        app._show_cve_details(finding)
+        app.update()
+        tops = [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+        assert len(tops) == 1
+        app._forget_cve_window(id(finding), finding, tops[0])
+        assert not [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+        app._show_cve_details(finding)
+        app.update()
+        assert len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]) == 1
+        app._clear()
+        app.update()
+        assert not [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+        assert not app._cve_detail_windows
     finally:
         app.destroy()
 

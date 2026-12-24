@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-24 20:24
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -137,6 +137,32 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
         return [
             Step("ARP", "client->broadcast", tr("flow.label.arp_who_has", ip="<ip>"), tr("flow.arp_req")),
             Step("ARP", "host->client", tr("flow.label.arp_is_at", mac="<mac>"), tr("flow.arp_reply")),
+        ]
+    if module_name == "rdns":
+        if _is_ip(host):
+            return [
+                Step("DNS", "client->server", tr("flow.label.dns_ptr_query"), tr("flow.dns_ptr_query", host=host)),
+                Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_ptr_answer")),
+            ]
+        return [
+            Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dns_query", host=host)),
+            Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_answer", host=host)),
+        ]
+    if module_name == "osfingerprint":
+        return [
+            Step("ICMP", "client->server", tr("flow.label.icmp_echo_request"), tr("flow.icmp_req")),
+            Step("ICMP", "server->client", tr("flow.label.icmp_echo_reply"), tr("flow.icmp_reply")),
+            Step("APP", "server->client", tr("flow.label.banner"), tr("flow.banner_read")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "discovery":
+        return [
+            Step("UDP", "client->server", tr("flow.label.ssdp_search"), tr("flow.discovery_ssdp")),
+            Step("UDP", "server->client", tr("flow.label.ssdp_response"), tr("flow.discovery_ssdp_resp")),
+            Step("UDP", "client->server", tr("flow.label.mdns_query"), tr("flow.discovery_mdns")),
+            Step("UDP", "server->client", tr("flow.label.mdns_response"), tr("flow.discovery_mdns_resp")),
+            Step("UDP", "client->server", tr("flow.label.nbns_query"), tr("flow.discovery_nbns")),
+            Step("UDP", "server->client", tr("flow.label.nbns_response"), tr("flow.discovery_nbns_resp")),
         ]
 
     steps: list[Step] = []

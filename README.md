@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-20 10:13
+Last updated: 2026-12-24 20:24
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -89,6 +89,7 @@ Features:
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports, 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
+- **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
 - **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
@@ -174,6 +175,9 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 - **snmp**: SNMP v2c hardware discovery (queries MIB-2 sysDescr/sysName/sysObjectID on routers/switches/APs/printers, classifies the device)
 - **arpscan**: ARP cache / MAC discovery (maps local-link IPs to hardware addresses with OUI vendor lookup)
 - **cve**: NVD CVE lookup for the software behind each open port (identifies product/version from the banner, queries the NVD API 2.0, maps CVSS severities onto findings)
+- **rdns**: Reverse/forward DNS resolution (PTR record behind each target IP, plus the A records behind the resulting hostname — both directions cross-checked)
+- **osfingerprint**: OS family estimation (IP TTL heuristic — initial TTL 64/128/255 — combined with OS-revealing service banners; degrades gracefully without ICMP privileges)
+- **discovery**: Local discovery services (SSDP/UPnP M-SEARCH on UDP/1900, mDNS PTR query on UDP/5353, NetBIOS node-status on UDP/137 — one finding per service that answers)
 
 ## ISO/OSI model
 

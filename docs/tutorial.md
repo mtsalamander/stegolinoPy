@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-20 10:13
+Last updated: 2026-12-24 20:24
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -26,7 +26,7 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 
 stegolinopy is a modular network scanner built on the Python standard library — zero runtime
 dependencies for the scanner itself; the GUIs use the optional `customtkinter` extra for a
-modern look and fall back to classic ttk styling when it is not installed. It ships eight
+modern look and fall back to classic ttk styling when it is not installed. It ships eleven
 built-in scan modules:
 
 | Module | What it does | Captures wire bytes? |
@@ -39,6 +39,9 @@ built-in scan modules:
 | `snmp` | SNMP v2c hardware discovery (sysDescr/sysName/sysObjectID, device classification) | yes |
 | `arpscan` | ARP cache → MAC discovery with OUI vendor lookup | no |
 | `cve` | NVD CVE lookup for the software behind each open port (port/banner → CPE product/version → NVD API) | no |
+| `rdns` | Reverse (PTR) + forward DNS resolution of every target, both directions cross-checked | no |
+| `osfingerprint` | OS family guess from IP TTL (initial TTL 64/128/255) + OS-revealing service banners | no |
+| `discovery` | SSDP/UPnP (UDP/1900), mDNS PTR (UDP/5353) and NetBIOS name service (UDP/137) probes | yes |
 
 Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in the GUI.
 
@@ -159,15 +162,16 @@ stegolinopy-gui
 | # | Area | What to try |
 |---|---|---|
 | 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
-| 2 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 3 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
-| 4 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 5 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
-| 6 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
-| 7 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
-| 8 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
-| 9 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there |
-| 10 | **Scan animation** | While a scan runs, a galloping ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
+| 2 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
+| 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
+| 4 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
+| 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
+| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
+| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
+| 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
+| 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
+| 10 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there |
+| 11 | **Scan animation** | While a scan runs, a galloping ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
 
 Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 
