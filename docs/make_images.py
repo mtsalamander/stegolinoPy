@@ -1,5 +1,5 @@
 """Generate tutorial images for the stegolinopy docs (Pillow).
-Last updated: 2026-12-19 20:11
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Renders the illustrative pictures used by docs/tutorial.md: the GUI
@@ -19,7 +19,6 @@ FG = "#cdd6f4"
 ACCENT = "#89b4fa"
 GREEN = "#a6e3a1"
 ORANGE = "#fab387"
-RED = "#f38ba8"
 GRAY = "#585b70"
 PANEL = "#313244"
 
@@ -27,7 +26,8 @@ PANEL = "#313244"
 def font(size, bold=False):
     path = MENLO
     try:
-        return ImageFont.truetype(path, size)
+        # Menlo.ttc is a collection: face 0 is Regular, face 1 is Bold.
+        return ImageFont.truetype(path, size, index=1 if bold else 0)
     except OSError:
         return ImageFont.load_default()
 

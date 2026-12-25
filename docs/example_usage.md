@@ -1,6 +1,6 @@
 # Example Usage
 
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -35,6 +35,8 @@ The `cve` module identifies the software behind each scanned port (from the serv
 ```bash
 stegolinopy 192.168.1.1 -p 22,80,443   # cve findings appear alongside portscan/banner
 ```
+
+To lift the unauthenticated rate limit, set an [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the environment (`export NVD_API_KEY=...`); the client picks it up automatically and sends it with every request.
 
 Double-click a CVE finding in the GUI for full details (ID, CVSS score, severity, published/modified dates, description, product, version, CPE match string). Services with no CPE entry in the NVD dictionary (telnet, ntp, tftp, …) produce an info finding with a lookup hint; API failures produce an info finding with the error — the module never aborts the scan. The CVE checkbox in the GUI is always on; the module never blocks a scan.
 

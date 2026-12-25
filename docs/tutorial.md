@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -164,7 +164,7 @@ stegolinopy-gui
 | 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
 | 2 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
 | 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 4 | **Port presets** | One click fills the ports field: **Top ports** (54 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
+| 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
 | 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
 | 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
@@ -184,7 +184,7 @@ Tips:
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **Findings per OSI layer** row below the table shows a live count per layer — click a layer button to filter the table to that layer, click again to clear. The **OSI Model** button opens a window that explains each layer.
-- **Run Tests** executes `pytest tests/` in-process and shows the output — the test suite uses real local servers, no mocks.
+- **Run Tests** executes `pytest tests/` as a subprocess and shows the output — the test suite uses real local servers, no mocks.
 
 ## 6. The protocol dataflow animation
 

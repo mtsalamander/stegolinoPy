@@ -42,6 +42,9 @@ jobs:
           NP_TARGETS: ${{ github.event.inputs.targets || '127.0.0.1' }}
           NP_PORTS: ${{ github.event.inputs.ports || '22,80,443' }}
         run: |
+          # The input is documented as comma-separated; the CLI takes hosts as
+          # separate positional arguments, so normalize commas to spaces first.
+          NP_TARGETS="${NP_TARGETS//,/ }"
           python -m stegolinopy.cli $NP_TARGETS -p $NP_PORTS \
             --format json --timeout 3 --concurrency 16 \
             > scan-results.json

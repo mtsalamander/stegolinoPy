@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -78,6 +78,16 @@ against accidentally probing the internet. `--scan-range {private,public,any}` s
 the mode and `--allow-range`/`--deny-range` add explicit CIDR exceptions (deny wins).
 Blocked targets exit with code 2 and a clear error message.
 
+The `cve` module queries the public NVD API 2.0 and throttles itself to the
+unauthenticated rate limit (5 requests/30 s). For faster bulk scans, set an
+[NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the
+environment and the client will use it automatically:
+
+```bash
+export NVD_API_KEY=your-key-here
+stegolinopy 192.168.1.0/24 -p 80,443
+```
+
 ### GUI
 
 ```bash
@@ -97,7 +107,7 @@ Features:
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
 - **Self-Test** — runs all selected modules against a local server
-- **Run Tests** — executes `pytest tests/` in-process and shows output
+- **Run Tests** — executes `pytest tests/` as a subprocess and shows output
 - **Flow** — animated client/server protocol dataflow window (click a lane to explain the step)
 - **Pipeline** — analysis-pipeline animation + data explorer (see below)
 - **OSI model** — the 7-layer model with every protocol stegolinopy speaks mapped onto it (see "ISO/OSI model" below)
