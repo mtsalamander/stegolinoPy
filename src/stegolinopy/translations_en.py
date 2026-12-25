@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-24 17:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -34,7 +34,6 @@ TABLE: dict[str, str] = {
     "steps_queued_module": "{count} steps queued for module '{module}'",
     "cleared": "Cleared",
     "findings_count": "{count} findings",
-    "scanning": "Scanning...",
     "nothing_to_export": "Nothing to export",
     "exported": "Exported {count} findings to {path}",
     "select_finding_first": "Select a finding first",
@@ -211,7 +210,6 @@ TABLE: dict[str, str] = {
     "denied_by_deny_list": "denied by explicit deny list ({net})",
     "not_private_range": "not a private/reserved range (mode='private')",
     "is_private_range": "is a private/reserved range (mode='public')",
-    "policy_mode": "mode={mode}",
     # --- reporters ---
     "scanned_summary": "Scanned {targets} targets, {findings} findings",
     # --- OSI model ---

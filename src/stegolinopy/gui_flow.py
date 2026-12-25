@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -401,10 +401,10 @@ class FlowAnimator(tk.Toplevel):
 
         top = y0 - 34
         bottom = y0 + (len(lanes) - 1) * _LANE_GAP + 34
-        self._draw_endpoint(20, top, 20 + _NODE_W, bottom, tr("client"), gui_theme.LANE_COLORS["DNS"])
+        self._draw_endpoint(20, top, 20 + _NODE_W, bottom, tr("client"), gui_theme.LANE_COLORS.get("DNS", gui_theme.TEXT_MUTED))
         self._draw_endpoint(
             _CANVAS_W - 20 - _NODE_W, top, _CANVAS_W - 20, bottom, tr("server"),
-            gui_theme.LANE_COLORS["TCP"]
+            gui_theme.LANE_COLORS.get("TCP", gui_theme.TEXT_MUTED)
         )
 
         target = tr("flow_target", host=host, port=port) if port is not None else host

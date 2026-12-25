@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -52,6 +52,7 @@ from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext, ScanReport, Target
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, is_private, parse_targets
 from stegolinopy.engine.runner import ScanRunner
+from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
 from stegolinopy.gui_common import ScanActivityCanvas, set_text
 from stegolinopy.gui_flow import FlowAnimator
@@ -1375,30 +1376,8 @@ class App(tk.Tk):
             self._queue.put(("error", tr("test_runner_failed", error=exc)))
 
     def _self_test_worker(self) -> None:
-        async def scenario() -> list[Finding]:
-            async def handle(reader, writer):
-                writer.write(b"STEGOLINOPY-SELFTEST 1.0\r\n")
-                await writer.drain()
-                writer.close()
-                try:
-                    await writer.wait_closed()
-                except Exception:
-                    logger.debug("self-test server connection closed early", exc_info=True)
-
-            server = await asyncio.start_server(handle, "127.0.0.1", 0)
-            port = server.sockets[0].getsockname()[1]
-            try:
-                targets = parse_targets(["127.0.0.1"], [str(port)])
-                modules = self._selected_modules() or self._registry.all()
-                runner = ScanRunner(modules, concurrency=8)
-                report = await runner.run(targets, ctx=ScanContext(timeout=2.0))
-                return report.findings
-            finally:
-                server.close()
-                await server.wait_closed()
-
         try:
-            findings = asyncio.run(scenario())
+            findings = asyncio.run(run_selftest(self._selected_modules() or self._registry.all()))
             for finding in findings:
                 self._queue.put(("finding", finding))
             self._queue.put(("done", len(findings)))

@@ -1,5 +1,5 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Non-GUI access to all scan modules: parse targets/ports, run the
@@ -28,10 +28,11 @@ import logging
 import sys
 
 from stegolinopy.analysis import osi_table_text
-from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext
+from stegolinopy.core.models import DEFAULT_CONCURRENCY, ScanContext
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
 from stegolinopy.engine.runner import ScanRunner
+from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.i18n import SUPPORTED_LANGUAGES, detect_language, set_language, tr
 from stegolinopy.logging_setup import setup_logging
 from stegolinopy.modules import default_registry
@@ -42,29 +43,7 @@ logger = logging.getLogger(__name__)
 
 def _self_test() -> int:
     """Run all registered modules against a local loopback server."""
-
-    async def scenario() -> list[Finding]:
-        async def handle(_reader, writer):
-            writer.write(b"STEGOLINOPYPY-SELFTEST 1.0\r\n")
-            await writer.drain()
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                logger.debug("self-test server connection closed early", exc_info=True)
-
-        server = await asyncio.start_server(handle, "127.0.0.1", 0)
-        port = server.sockets[0].getsockname()[1]
-        try:
-            targets = parse_targets(["127.0.0.1"], [str(port)])
-            runner = ScanRunner(default_registry().all(), concurrency=8)
-            report = await runner.run(targets, ctx=ScanContext(timeout=2.0))
-            return report.findings
-        finally:
-            server.close()
-            await server.wait_closed()
-
-    findings = asyncio.run(scenario())
+    findings = asyncio.run(run_selftest(default_registry().all()))
     print(tr("self_test_ok", count=len(findings)))
     for f in findings:
         print(f"  [{f.severity}] {f.module}: {f.summary}")
@@ -103,7 +82,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--lang",
-        choices=SUPPORTED_LANGUAGES,
+        choices=tuple(SUPPORTED_LANGUAGES),
         default=None,
         help=tr("cli_lang_help"),
     )

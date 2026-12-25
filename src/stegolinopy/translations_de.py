@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-24 17:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -31,7 +31,6 @@ TABLE: dict[str, str] = {
     "steps_queued_module": "{count} Schritte für Modul '{module}' in der Warteschlange",
     "cleared": "Gelöscht",
     "findings_count": "{count} Findings",
-    "scanning": "Scanning...",
     "nothing_to_export": "Nichts zu exportieren",
     "exported": "{count} Findings nach {path} exportiert",
     "select_finding_first": "Bitte zuerst ein Finding auswählen",
@@ -197,7 +196,6 @@ TABLE: dict[str, str] = {
     "denied_by_deny_list": "durch explizite Deny-Liste blockiert ({net})",
     "not_private_range": "kein privater/reservierter Bereich (Modus 'private')",
     "is_private_range": "ist ein privater/reservierter Bereich (Modus 'public')",
-    "policy_mode": "Modus={mode}",
     # --- reporters ---
     "scanned_summary": "{targets} Ziel(e) gescannt, {findings} Findings",
     # --- OSI model ---
