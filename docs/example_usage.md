@@ -1,10 +1,30 @@
-# Example Usage
+# Example Usage — Reference
 
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 10:40
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
-## Command Line
+This is the exhaustive reference: every CLI flag, exit code, environment variable, module, and public API. For a guided, illustrated walkthrough see the [tutorial](tutorial.md); for the big picture see the [README](../README.md).
+
+## Contents
+
+- [Command line](#command-line) — flags, exit codes, environment variables
+- [Scan restriction policy](#scan-restriction-policy)
+- [Built-in modules](#built-in-modules)
+- [CVE lookup module](#cve-lookup-module)
+- [Host detail modules: rdns, osfingerprint, discovery](#host-detail-modules-rdns-osfingerprint-discovery)
+- [GUI](#gui)
+- [Interface language (i18n)](#interface-language-i18n)
+- [Protocol dataflow animation](#protocol-dataflow-animation)
+- [Analysis pipeline animation + data explorer](#analysis-pipeline-animation--data-explorer)
+- [Python API](#python-api)
+- [Analyzing captured bytes](#analyzing-captured-bytes)
+- [Raw wire capture](#raw-wire-capture)
+- [Writing a custom module](#writing-a-custom-module)
+- [Output formats](#output-formats)
+- [Recipes](#recipes)
+
+## Command line
 
 ```bash
 # Scan common ports on a host
@@ -26,7 +46,78 @@ stegolinopy 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 
 # Interface language (default: system locale; STEGOLINOPYPY_LANG env works too)
 stegolinopy example.com -p 80 --lang de
+
+# Loopback smoke test (no network needed)
+stegolinopy --self-test
+
+# Print the ISO/OSI mapping of stegolinopy's protocols and exit
+stegolinopy --osi-model
 ```
+
+### All flags
+
+| Flag | Short | Default | Meaning |
+|---|---|---|---|
+| `hosts` | (positional) | — | Hostnames, IPs, or CIDRs; `nargs="*"` |
+| `--ports` | `-p` | — | Port spec: individual (`80 443`), comma list (`80,443`), range (`1-1024`), any mix. Omit for host-scoped modules only |
+| `--timeout` | — | `2.0` | Per-connection timeout, seconds (float) |
+| `--concurrency` | — | `64` | Max concurrent in-flight probes (`DEFAULT_CONCURRENCY` is the single source of truth) |
+| `--format` | — | `text` | `text` or `json` |
+| `--scan-range` | — | `private` | Restriction mode: `private` / `public` / `any` |
+| `--allow-range` | — | — | Comma-separated CIDRs allowed even in `private` mode |
+| `--deny-range` | — | — | Comma-separated CIDRs never scanned (deny > allow > mode) |
+| `--self-test` | — | off | Scan local loopback fixtures with every registered module |
+| `--osi-model` | — | off | Print the 7-layer mapping table, exit 0 |
+| `--lang` | — | system locale | UI language (`en`, `de`) |
+| `--verbose` | `-v` | off | DEBUG logging |
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success — scan completed, `--self-test`, or `--osi-model` |
+| `1` | No targets parsed, or an unexpected error (message on stderr) |
+| `2` | Target blocked by the restriction policy, or invalid CIDR list |
+| `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `STEGOLINOPYPY_LANG` | Force UI language; CLI `--lang` takes precedence |
+| `STEGOLINOPYPY_LOG_LEVEL` | Logging level by name (`debug`) or number (`10`); overrides the `--verbose` default |
+| `NVD_API_KEY` | NVD API 2.0 key; lifts the CVE rate limit (~5 → ~50 requests/30 s). Never logged |
+| `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button locate the repo from an installed package |
+
+## Scan restriction policy
+
+Default mode `private` permits only private/reserved ranges (RFC 1918, loopback `127/8` + `::1`, link-local `169.254/16` + `fe80::/10`, CGNAT `100.64/10`, documentation nets `192.0.2/24` / `198.51.100/24` / `203.0.113/24`, multicast/reserved `224/4` / `240/4` / `ff00::/8`, IPv6 ULA `fc00::/7`). Hostnames are always allowed in private mode — they may resolve anywhere, and the GUI warns about that. Blocked targets abort with exit code 2:
+
+```bash
+$ stegolinopy 8.8.8.8 -p 53
+Blocked by scan restriction policy (mode=private):
+target '8.8.8.8' is not allowed: not a private/reserved range (mode='private')
+```
+
+Evaluation order per target: **deny list → allow list → mode**. The GUI mirrors this as a segmented control (Private only / Public only / Any) and asks for confirmation before every scan that touches a public address.
+
+## Built-in modules
+
+| Module | Scope | What it does | Captures? | Notes |
+|---|---|---|---|---|
+| `portscan` | host:port | TCP connect scan | no | Classifies open/closed/filtered by connect behaviour + timeout |
+| `banner` | host:port | Banner grabbing | yes | Bounded line reads (`core.netio.read_line_bounded`) |
+| `httpprobe` | host:port | HTTP/HTTPS HEAD probe | yes | Parses status line + headers with byte offsets |
+| `icmp` | host | ICMP echo discovery | no | Raw socket; needs root/`CAP_NET_RAW` on Linux, unavailable for normal users on macOS — degrades gracefully |
+| `tlsprobe` | host:port | TLS certificate inspection | yes | Captures the real handshake via tee proxy; no privileges needed |
+| `snmp` | host:port | SNMP v2c discovery | yes | MIB-2 sysDescr/sysName/sysObjectID; classifies routers/switches/APs/printers |
+| `arpscan` | host | ARP cache → MAC | no | OUI vendor lookup for the hardware address |
+| `cve` | host:port | NVD CVE lookup | no | See [next section](#cve-lookup-module); never blocks a scan |
+| `rdns` | host | Reverse + forward DNS | no | PTR behind each IP, then A records behind the name — cross-checked; resolver errors swallowed |
+| `osfingerprint` | host | OS family estimate | no | TTL heuristic (64/128/255) + OS-revealing banners; signals vote, plurality wins; confidence high/medium/low |
+| `discovery` | host | SSDP/UPnP, mDNS, NetBIOS | yes | Three unprivileged UDP probes run concurrently; one finding per answering service |
+
+Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer.
 
 ## CVE lookup module
 
@@ -56,13 +147,13 @@ stegolinopy 192.168.1.0/24 -p 22,80,443
 ## GUI
 
 ```bash
-stegolinopy-gui
+stegolinopy-gui        # or: python -m stegolinopy.gui
 ```
 
 | Button | What it does |
 |---|---|
-| Start Scan | Runs selected modules against the targets in a worker thread |
-| Stop | Cooperative cancellation of the running scan |
+| Start Scan | Runs selected modules against the targets in a worker thread (`Cmd/Ctrl+Enter`) |
+| Stop | Cooperative cancellation of the running scan (`Esc`) |
 | Scan restriction | Segmented control: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | Self-Test | Runs all selected modules against a local loopback server |
 | Run Tests | Executes `pytest tests/` and shows the output |
@@ -71,12 +162,15 @@ stegolinopy-gui
 | OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and stegolinopy components, plus the findings from the last scan run at the selected layer) |
 | Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
+| Language dropdown | Switches EN/DE at runtime; all open windows re-render immediately |
 
-The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table. The **Findings per OSI layer** row (one button per layer L1-L7) shows live per-layer counts; click a layer button to filter the table to that layer, click again to clear. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree.
+Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
+
+The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The **Findings per OSI layer** row (one button per layer L1-L7) shows live per-layer counts; click a layer button to filter the table to that layer, click again to clear. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
 
 ## Interface language (i18n)
 
-English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table and registering it (see the tutorial, section 10).
+English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (451 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -96,24 +190,39 @@ Tokens animate through the real pipeline stages (Targets → Engine → Modules 
 
 ## Python API
 
+### Scanning
+
+The package root exposes the scanner (`stegolinopy.__all__`): `parse_targets`, `ScanRunner`, `default_registry`, `format_text`, `format_json`.
+
 ```python
 import asyncio
-from stegolinopy import parse_targets, ScanRunner, default_registry, format_text
+from stegolinopy import parse_targets, ScanRunner, default_registry, format_text, format_json
 from stegolinopy.core.models import ScanContext
 
 async def scan():
-    targets = parse_targets(["example.com"], ["80", "443"])
+    targets = parse_targets(["example.com"], ["80", "443"])   # hosts, CIDRs, port specs
     registry = default_registry()
     runner = ScanRunner(registry.all(), concurrency=64)
     ctx = ScanContext(timeout=2.0)
 
     report = await runner.run(targets, ctx=ctx)
     print(format_text(report))
+    print(format_json(report))          # same data, machine-readable
 
 asyncio.run(scan())
 ```
 
-## Analyzing captured bytes
+Useful pieces beyond the root exports:
+
+- `stegolinopy.engine.RestrictionPolicy` / `ScanPolicyError` — the scan-restriction policy (`parse_targets` accepts `policy=`)
+- `stegolinopy.engine.restriction.parse_cidr_list()` — parse `--allow-range`/`--deny-range` style strings
+- `stegolinopy.engine.selftest.run_selftest(modules)` — the loopback smoke test
+- `stegolinopy.core.module.ScanModule` / `ModuleRegistry` — the module contract (`register`, `get`, `names`, `all`)
+- `stegolinopy.core.netio.read_line_bounded()` / `sanitize_header_value()` — safe I/O helpers for custom modules
+- `stegolinopy.services.lookup(port)` / `describe_port(port)` / `TOP_PORTS` / `SERVICE_CATALOG` — the port catalog
+- `stegolinopy.i18n.tr()` / `set_language()` / `detect_language()` — translation access
+
+### Analyzing captured bytes
 
 ```python
 from stegolinopy.analysis import parse_bytes, parse_frames, parse_packets, hexdump
@@ -131,6 +240,8 @@ for pkt in parse_packets(data):    # IPv4/TCP/UDP/ICMP framing layers
 
 The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats. `parse_packets()` adds wire-level framing on top: it scans the capture for IPv4 datagram boundaries and decodes each header plus its transport layer (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code) with well-known port names.
 
+Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
+
 ## Raw wire capture
 
 `tlsprobe` captures the genuine TLS handshake bytes by tunneling the connection through a local tee proxy:
@@ -145,7 +256,7 @@ wire = capture.stop()              # bytes that flowed through the proxy
 frames = capture.frames()          # per-segment (direction, size) records
 ```
 
-## Writing a Custom Module
+## Writing a custom module
 
 ```python
 from stegolinopy.core.module import ScanModule
@@ -157,10 +268,48 @@ class MyModule(ScanModule):
     async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
         if target.port is None:
             return []
+        ctx.check()               # cooperative cancellation in loops
         # ... scan logic ...
         return [Finding(module=self.name, target=target,
                         severity="info", summary="found something",
                         data={"extra": 1})]
 ```
 
-Register it in `src/stegolinopy/modules/__init__.py` inside `default_registry()`. The GUI module checkboxes update automatically.
+Register it in `src/stegolinopy/modules/__init__.py` inside `default_registry()`. The GUI module checkboxes update automatically. Attach a `capture` + `frames` to a finding and the analysis pane renders it for free; keep `data` JSON-serializable and `severity` within `info`/`low`/`medium`/`high`.
+
+## Output formats
+
+**Text** (CLI default): a summary line, then one line per finding:
+
+```
+Scanned 3 targets, 5 findings
+
+[info] portscan: port 22 is open (ssh) (192.168.1.1:22) [L4 Transport]
+[info] banner: banner: SSH-2.0-OpenSSH_8.9 (192.168.1.1:22) [L7 Application]
+```
+
+**JSON** (`--format json`, GUI Export JSON): `{"targets": [{"host", "port"}], "findings": [...]}` where each finding serializes as:
+
+```json
+{"module": "tlsprobe", "target": {"host": "...", "port": 443}, "severity": "info",
+ "summary": "...", "data": {}, "capture": "1603030001...", 
+ "frames": [{"direction": "c2s", "size": 621}], "osi_layer": 7}
+```
+
+`capture` is hex-encoded (or `null`), `frames` is a list of `{direction, size}` objects, `osi_layer` is the layer number or `null`.
+
+## Recipes
+
+```bash
+# Which hosts in the subnet answer at all? (host-scoped modules only)
+stegolinopy 192.168.1.0/24 --format json | jq -r '.findings[].target.host' | sort -u
+
+# Count findings per module
+stegolinopy 192.168.1.0/24 -p 22,80,443 --format json | jq -r '.findings[].module' | sort | uniq -c
+
+# Only high/medium severity findings
+stegolinopy example.com -p 1-1024 --format json | jq '.findings[] | select(.severity=="high" or .severity=="medium")'
+
+# German output for screenshots/docs
+STEGOLINOPYPY_LANG=de stegolinopy 127.0.0.1 -p 22
+```

@@ -1,10 +1,12 @@
 # stegolinopy
 
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 10:40
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
-**Status: private experimentation.** This project is a personal sandbox for exploring what can be achieved with Python with respect to networking — protocol parsing, async I/O, raw-socket behaviour, TLS handshake inspection, and GUI visualisation — all with the standard library alone. It is not a hardened security tool, not maintained for production use, and not intended for scanning networks you do not own or have permission to test. Use responsibly and only where you have authorization.
+## Scope
+
+This little project is a personal sandbox for exploring what can be achieved with Python with respect to networking — protocol parsing, async I/O, raw-socket behaviour, TLS handshake inspection, and GUI visualisation — all with the standard library alone. It is not a hardened security tool, not maintained for production use, and not intended for scanning networks you do not own or have permission to test. Use responsibly and only where you have authorization.
 
 Zero runtime dependencies: Python stdlib only (`asyncio`, `socket`, `ssl`, `ipaddress`, `tkinter`). Install the `gui` extra (`pip install stegolinopy[gui]`) for the modern CustomTkinter look; the GUIs fall back to classic ttk styling when CustomTkinter is not installed.
 
@@ -14,39 +16,71 @@ Bilingual user interface: **English** and **German**. The language is auto-detec
 [![Security Scan](../../actions/workflows/security-scan.yml/badge.svg)](../../actions/workflows/security-scan.yml)
 [![Network Scan](../../actions/workflows/network-scan.yml/badge.svg)](../../actions/workflows/network-scan.yml)
 
+## Contents
+
+- [Architecture](#architecture)
+- [Data model](#data-model)
+- [Installation](#installation)
+- [CLI usage](#cli-usage)
+- [Exit codes](#exit-codes)
+- [Environment variables](#environment-variables)
+- [Scan restriction policy](#scan-restriction-policy)
+- [GUI](#gui)
+- [Python API](#python-api)
+- [Internationalization](#internationalization)
+- [Logging](#logging)
+- [Built-in modules](#built-in-modules)
+- [ISO/OSI model](#isoosi-model)
+- [Raw wire capture](#raw-wire-capture)
+- [Byte-level protocol analysis](#byte-level-protocol-analysis)
+- [Adding custom modules](#adding-custom-modules)
+- [Testing & development](#testing--development)
+- [GitHub Actions](#github-actions)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
+
 ## Architecture
 
-- **core/**: Stable contracts (models, module protocol, scan context)
-- **engine/**: Orchestration (target parsing, runner)
-- **modules/**: Each scan type is an independent module
-- **analysis/**: Raw wire capture (tee proxy) and byte-level protocol parsing (IPv4/IPv6/TCP/UDP/ICMP framing, DNS, X.509 DER, TLS fingerprints, QUIC, NTP, entropy)
-- **analysis/nvd.py**: NVD CVE API client for the `cve` module (service->CPE mapping, banner version parsing, throttled stdlib-urllib client)
-- **services.py**: Well-known port -> service name/description catalog used to label findings and explain ports in the GUI
-- **i18n.py** / **translations_en.py** / **translations_de.py**: runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables)
-- **output/**: Report formatters (text, JSON)
-- **logging_setup.py**: Console logging setup shared by CLI and GUIs (`STEGOLINOPYPY_LOG_LEVEL` env override)
-- **gui.py** / **gui_flow.py** / **gui_analysis.py** / **gui_osi.py**: Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window
-- **gui_theme.py** / **gui_common.py**: Shared theme/palette (ttk + optional CustomTkinter) and reusable GUI building blocks
+The design principle: **stable contracts in `core/`, everything else plugs into them.** Adding a new scan type = one new file in `modules/`, registered in `modules/__init__.py`. No core changes needed.
 
-Adding a new scan type = one new file in `modules/`, registered in `modules/__init__.py`. No core changes needed.
+| Area | Files | Responsibility |
+|---|---|---|
+| **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads / header sanitisation for module authors |
+| **engine/** | `targets.py`, `runner.py`, `restriction.py`, `selftest.py` | Orchestration: target/ports/CIDR parsing, bounded-concurrency scan runner with cooperative cancellation, scan-restriction policy, loopback self-test |
+| **modules/** | one file per scan type | Each scan type is an independent module (11 built-in, see [Built-in modules](#built-in-modules)) |
+| **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, Tkinter hexdump/layer-tree views |
+| **output/** | `reporters.py` | Report formatters (human-readable text, JSON) |
+| **GUI** | `gui.py`, `gui_flow.py`, `gui_analysis.py`, `gui_osi.py` | Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window |
+| **GUI support** | `gui_theme.py`, `gui_common.py`, `gui_scroll.py` | Shared theme/palette (ttk + optional CustomTkinter), reusable GUI building blocks, scrollable page container |
+| **i18n** | `i18n.py`, `translations_en.py`, `translations_de.py` | Runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables) |
+| **services** | `services.py` | Well-known port → service name/description catalog used to label findings and explain ports in the GUI |
+| **misc** | `cli.py`, `logging_setup.py` | Console entry point, shared console logging setup (`STEGOLINOPYPY_LOG_LEVEL` env override) |
+
+## Data model
+
+Four dataclasses define everything that flows through the system (`src/stegolinopy/core/models.py`):
+
+- **`Target`** — frozen `(host, port | None)` pair produced by `parse_targets()`. `port=None` means host-scoped (used by `rdns`, `osfingerprint`, `discovery`, `arpscan`, `icmp`).
+- **`Finding`** — one observation: `module`, `target`, `severity`, `summary`, JSON-serializable `data` dict, optional `capture` (raw wire bytes) and `frames` (per-segment `(direction, size)` records). `to_json()` hex-encodes the capture and adds the OSI layer number.
+- **`ScanReport`** — aggregates `targets` + `findings` for a run; `to_json()` for export.
+- **`ScanContext`** — per-run shared state: `timeout`, `ssl_context`, `concurrency`, cooperative cancellation (`cancel()` / `check()` — modules call `check()` in loops and raise `CancelledError`).
+
+Severity is a four-level scale used consistently by every module: `info` → `low` → `medium` → `high`.
 
 ## Installation
 
-```bash
-pip install .
-```
-
-Or from source:
+Requires Python **3.10+**.
 
 ```bash
-pip install -e .
+pip install .            # from a checkout
+pip install -e .         # editable, from source
+pip install "stegolinopy[gui]"   # with the CustomTkinter look
+pip install "stegolinopy[dev]"   # + pytest, ruff, mypy, bandit, vulture, pre-commit, Pillow
 ```
 
-## Usage
+Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`. The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi` or via the main GUI's **OSI Model** button.
 
-Full illustrated guide: [docs/tutorial.md](docs/tutorial.md) · Reference: [docs/example_usage.md](docs/example_usage.md)
-
-### Command line
+## CLI usage
 
 ```bash
 # Scan single host
@@ -73,22 +107,64 @@ stegolinopy 0.0.0.0/0 -p 1-1024 --deny-range 192.168.0.0/16  # extra deny list
 stegolinopy example.com -p 80 --lang de
 ```
 
-By default stegolinopy refuses to scan public (non-private) addresses — a safety guard
-against accidentally probing the internet. `--scan-range {private,public,any}` selects
-the mode and `--allow-range`/`--deny-range` add explicit CIDR exceptions (deny wins).
-Blocked targets exit with code 2 and a clear error message.
+### All flags
 
-The `cve` module queries the public NVD API 2.0 and throttles itself to the
-unauthenticated rate limit (5 requests/30 s). For faster bulk scans, set an
-[NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the
-environment and the client will use it automatically:
+| Flag | Default | Meaning |
+|---|---|---|
+| `hosts` (positional) | — | Hostnames, IPs, or CIDRs to scan (`nargs="*"`) |
+| `-p, --ports` | — | Ports: individual (`80 443`), lists (`80,443`), ranges (`1-1024`); omit for host-scoped modules only |
+| `--timeout` | `2.0` | Per-connection timeout in seconds |
+| `--concurrency` | `64` | Max concurrent in-flight probes (single source of truth: `DEFAULT_CONCURRENCY`) |
+| `--format` | `text` | `text` or `json` |
+| `--self-test` | off | Loopback smoke test: spins up local servers, scans them with every registered module, no network needed |
+| `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols/components, then exit |
+| `-v, --verbose` | off | DEBUG logging |
+| `--scan-range` | `private` | Restriction mode: `private`, `public`, or `any` |
+| `--allow-range` | — | Comma-separated CIDRs that may be scanned even in `private` mode |
+| `--deny-range` | — | Comma-separated CIDRs that are never scanned (deny wins over allow wins over mode) |
+| `--lang` | system locale | UI language: `en`, `de` |
+
+Text output is a summary line (`Scanned N targets, M findings`) followed by one `[severity] module: summary (target) [L# Layer]` line per finding. JSON output serializes each finding's capture as hex and frames as objects:
+
+```json
+{"module": "tlsprobe", "severity": "info", "summary": "...", "target": {"host": "...", "port": 443},
+ "data": {}, "capture": "1603030001...", "frames": [{"direction": "c2s", "size": 621}], "osi_layer": 7}
+```
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success (scan completed, `--self-test`, `--osi-model`) |
+| `1` | No targets parsed, or an unexpected error (message on stderr) |
+| `2` | A target was blocked by the restriction policy, or an invalid CIDR list was passed |
+| `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `STEGOLINOPYPY_LANG` | Force the UI language (overridden by CLI `--lang`; default otherwise: system locale → English) |
+| `STEGOLINOPYPY_LOG_LEVEL` | Logging level: name (`debug`, `info`, ...) or number (`10`, `20`, ...); overrides the `--verbose` default |
+| `NVD_API_KEY` | API key for the NVD CVE API 2.0; lifts the unauthenticated rate limit from ~5 requests/30 s to ~50 requests/30 s. Never logged, never echoed in errors |
+| `STEGOLINOPYPY_PROJECT_ROOT` | Used by the GUI's **Run Tests** button to locate the repository when running from an installed package |
+
+### CVE module & NVD rate limits
+
+The `cve` module queries the public NVD API 2.0 and throttles itself to the unauthenticated rate limit (~5 requests/30 s). For faster bulk scans, set an [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the environment and the client will use it automatically:
 
 ```bash
 export NVD_API_KEY=your-key-here
 stegolinopy 192.168.1.0/24 -p 80,443
 ```
 
-### GUI
+## Scan restriction policy
+
+By default stegolinopy refuses to scan public (non-private) addresses — a safety guard against accidentally probing the internet. `--scan-range {private,public,any}` selects the mode and `--allow-range`/`--deny-range` add explicit CIDR exceptions (deny wins over allow wins over mode). Blocked targets exit with code 2 and a clear error message.
+
+In `private` mode, "private/reserved" means (see `PRIVATE_RANGES` in `engine/restriction.py`): RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`), carrier-grade NAT (`100.64/10`), documentation/test nets (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`), multicast/reserved (`224/4`, `240/4`, `ff00::/8`), and IPv6 unique-local (`fc00::/7`). Hostnames are always allowed in private mode (they may resolve anywhere — the GUI warns about this).
+
+## GUI
 
 ```bash
 stegolinopy-gui        # or: python -m stegolinopy.gui
@@ -98,14 +174,14 @@ Features:
 
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
-- **Port presets** — one click fills the ports field with the top well-known ports, 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
+- **Port presets** — one click fills the ports field with the top well-known ports (55 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
 - **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
 - **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
 - **Language dropdown** — switch between English and German at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
-- **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread
+- **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`
 - **Self-Test** — runs all selected modules against a local server
 - **Run Tests** — executes `pytest tests/` as a subprocess and shows output
 - **Flow** — animated client/server protocol dataflow window (click a lane to explain the step)
@@ -119,7 +195,7 @@ Features:
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — one button per layer (L1-L7) shows a live count of findings observed there; click one to filter the table to that layer, click again to clear.
 
-Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`); `portscan` only checks liveness.
+Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`); `portscan` and `icmp` only check liveness.
 
 ### Protocol dataflow animation
 
@@ -140,9 +216,11 @@ Two linked views in one window:
 - **Pipeline animation** — tokens travel through the real pipeline stages (Targets -> Engine -> Modules -> Capture -> Parser -> Findings -> GUI) with per-stage detail logging.
 - **Data explorer** — for the selected finding: capture stats, hexdump, the application-layer tree (TLS/HTTP/SSH/raw via `parse_bytes`, X.509 certificates via `parse_certificate_chain`), the **packet-level framing** (IPv4/IPv6/TCP/UDP/ICMP headers via `parse_packets`, DNS on port 53), the TCP frame summary, and the Finding JSON. A finding combobox switches between all results.
 
-The GUI's **Pipeline** button opens it with the current scan's targets/findings.
+The GUI's **Pipeline** button opens it with the current scan's targets/findings; the standalone command runs it with demo data.
 
-### Python API
+## Python API
+
+The package root exposes the scanner without reaching into subpackages (`stegolinopy.__all__`): `parse_targets`, `ScanRunner`, `default_registry`, `format_text`, `format_json`.
 
 ```python
 import asyncio
@@ -160,6 +238,8 @@ async def scan():
 asyncio.run(scan())
 ```
 
+`parse_targets(hosts, ports, policy=...)` accepts hostnames, bare IPs, and CIDRs; port specs support individual ports, comma lists, and ranges. The `ScanRunner` fans targets out to modules with bounded concurrency and honours cooperative cancellation via `ScanContext`. Everything in `stegolinopy.analysis` is importable as a pure parsing toolkit (no Tkinter needed — the Tkinter-backed views are lazy-loaded via PEP 562).
+
 ## Internationalization
 
 All user-facing strings (CLI messages, GUI labels, report output) go through `stegolinopy.i18n.tr(key, **kwargs)`. Two languages ship out of the box:
@@ -167,27 +247,31 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **English** (`translations_en.py`) — the fallback table
 - **German** (`translations_de.py`)
 
-Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+Both tables are key-symmetric (451 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
-Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch). `tests/test_i18n.py` enforces that the EN and DE tables stay key-symmetric.
+Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 
 ## Logging
 
 Every entry point (CLI and all GUIs) configures console logging via `stegolinopy/logging_setup.py`. The level defaults to INFO (DEBUG with `--verbose`) and can be overridden with the `STEGOLINOPYPY_LOG_LEVEL` environment variable (level name or number, e.g. `debug` or `10`).
 
-## Built-in Modules
+## Built-in modules
 
-- **portscan**: TCP connect port scanner (liveness only, no capture)
-- **banner**: Banner grabbing from open ports (captures banner bytes)
-- **httpprobe**: HTTP/HTTPS HEAD request probe (captures raw response)
-- **icmp**: ICMP echo (ping) host discovery (raw socket; degrades gracefully without privileges)
-- **tlsprobe**: TLS certificate inspection (captures the real handshake via tee proxy)
-- **snmp**: SNMP v2c hardware discovery (queries MIB-2 sysDescr/sysName/sysObjectID on routers/switches/APs/printers, classifies the device)
-- **arpscan**: ARP cache / MAC discovery (maps local-link IPs to hardware addresses with OUI vendor lookup)
-- **cve**: NVD CVE lookup for the software behind each open port (identifies product/version from the banner, queries the NVD API 2.0, maps CVSS severities onto findings)
-- **rdns**: Reverse/forward DNS resolution (PTR record behind each target IP, plus the A records behind the resulting hostname — both directions cross-checked)
-- **osfingerprint**: OS family estimation (IP TTL heuristic — initial TTL 64/128/255 — combined with OS-revealing service banners; degrades gracefully without ICMP privileges)
-- **discovery**: Local discovery services (SSDP/UPnP M-SEARCH on UDP/1900, mDNS PTR query on UDP/5353, NetBIOS node-status on UDP/137 — one finding per service that answers)
+| Module | Scope | What it does | Captures wire bytes? |
+|---|---|---|---|
+| **portscan** | host:port | TCP connect port scanner (open / closed / filtered) | no |
+| **banner** | host:port | Banner grabbing from open ports | yes |
+| **httpprobe** | host:port | HTTP/HTTPS HEAD request probe | yes |
+| **icmp** | host | ICMP echo (ping) host discovery (raw socket; degrades gracefully without privileges) | no |
+| **tlsprobe** | host:port | TLS certificate inspection via tee-proxy capture | yes |
+| **snmp** | host:port | SNMP v2c hardware discovery (queries MIB-2 sysDescr/sysName/sysObjectID on routers/switches/APs/printers, classifies the device) | yes |
+| **arpscan** | host | ARP cache / MAC discovery (maps local-link IPs to hardware addresses with OUI vendor lookup) | no |
+| **cve** | host:port | NVD CVE lookup for the software behind each open port (service→CPE mapping, banner version parsing, queries NVD API 2.0) | no |
+| **rdns** | host | Reverse/forward DNS resolution (PTR record behind each target IP, plus the A records behind the resulting hostname — both directions cross-checked) | no |
+| **osfingerprint** | host | OS family estimation (IP TTL heuristic — initial TTL 64/128/255 — combined with OS-revealing service banners) | no |
+| **discovery** | host | Local discovery services (SSDP/UPnP M-SEARCH on UDP/1900, mDNS PTR query on UDP/5353, NetBIOS node-status on UDP/137) | yes |
+
+Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer. The GUI's module checkboxes are generated from the registry automatically.
 
 ## ISO/OSI model
 
@@ -197,6 +281,7 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 - the findings table's **OSI Layer** column (e.g. `L4 Transport`, `L2 Data Link`)
 - the CLI text report (`[L7 Application]` suffix per finding line)
 - the JSON export (`osi_layer` field per finding)
+- `stegolinopy --osi-model` prints the full mapping as text
 
 ## Raw wire capture
 
@@ -232,9 +317,9 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 - **HTTP/2**: `detect_http2_preface()` + `parse_http2_frames()` frame the binary protocol after the 24-byte preface
 - **Entropy**: `payload_entropy()` (Shannon bits/byte) and `classify_entropy()` (text/structured/compressed/encrypted) for any captured payload
 
-`stegolinopy.services` is the port catalog: `lookup(port)` returns the service name/description/purpose for a port, `describe_port(port)` renders a one-line explanation used by the GUI, and `TOP_PORTS`/`SERVICE_CATALOG` back the GUI's port presets.
+`stegolinopy.services` is the port catalog: `lookup(port)` returns the service name/description/purpose for a port, `describe_port(port)` renders a one-line explanation used by the GUI, and `TOP_PORTS` (55 entries)/`SERVICE_CATALOG` (56 entries) back the GUI's port presets.
 
-## Adding Custom Modules
+## Adding custom modules
 
 1. Create a new file in `src/stegolinopy/modules/`:
 
@@ -264,19 +349,37 @@ def default_registry() -> ModuleRegistry:
 
 The GUI module checkboxes are generated from the registry automatically.
 
-## Testing
+## Testing & development
 
 ```bash
-pytest tests/
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pre-commit install        # optional: run ruff/mypy/bandit/vulture on commit
+pytest tests/             # real local servers (loopback TCP/TLS/HTTP fixtures), no mocks
 ```
 
-Tests use real local servers (loopback TCP/TLS/HTTP fixtures), no mocks. TLS fixtures generate a self-signed cert with the system `openssl`.
+Quality gates (all enforced in CI and by the pre-commit hooks):
+
+- **ruff** — lint + import sorting (rules: pycodestyle, pyflakes, pyupgrade, flake8-bugbear/simplify/comprehensions, isort)
+- **mypy** — static typing (`check_untyped_defs`, strict-ish settings)
+- **bandit** — SAST; `# nosec` comments only where justified (e.g. `subprocess` in the GUI's Run Tests button)
+- **vulture** — dead-code detection (min confidence 80)
+- **coverage** — `fail_under = 65` (branch coverage); TLS fixtures generate a self-signed cert with the system `openssl`
+- GUI tests need a display; on headless Ubuntu CI they run under `xvfb-run`
 
 ## GitHub Actions
 
-- **CI** (`.github/workflows/ci.yml`): runs the test suite on every push/PR across Python 3.10–3.14 on Ubuntu and macOS; builds and validates the package (sdist/wheel).
-- **Security Scan** (`.github/workflows/security-scan.yml`): weekly bandit SAST, pip-audit dependency CVE check, and CodeQL analysis.
-- **Network Scan** (`.github/workflows/network-scan.yml`): weekly scheduled stegolinopy scan (and manual dispatch with custom targets/ports); uploads results as an artifact.
+- **CI** (`.github/workflows/ci.yml`): on every push to `main`/PR — ruff + mypy + vulture, bandit, the full test suite on Python 3.10–3.14 across Ubuntu and macOS (with xvfb for GUI tests on Linux), plus an sdist/wheel build validated with `twine check`.
+- **Security Scan** (`.github/workflows/security-scan.yml`): weekly (Mondays) — bandit SAST, pip-audit dependency CVE check, and CodeQL analysis; reports uploaded as artifacts.
+- **Network Scan** (`.github/workflows/network-scan.yml`): weekly (Mondays) scheduled stegolinopy scan, plus manual dispatch with custom `targets`/`ports` inputs; runs the loopback self-test and uploads results as an artifact.
+
+## Troubleshooting
+
+- **`icmp` finds nothing / "raw socket unavailable"** — raw ICMP sockets need privileges (Linux: root or `CAP_NET_RAW`; macOS: normal users cannot open them). The module degrades gracefully: it logs a debug line and moves on rather than failing the scan. `portscan`/`rdns`/`discovery` need no privileges.
+- **GUI won't start: no Tcl/Tk** — `tkinter` ships with the official Python installers but is a separate OS package on some Linux distros (e.g. `apt install python3-tk`). The CLI and the pure parsing toolkit work without Tkinter (the analysis views are lazy-loaded).
+- **CVE module reports nothing** — vendor names in the service→CPE mapping must match the NVD CPE dictionary exactly (OpenSSH is listed under `openbsd`, not `openssh`), and services without a CPE entry (telnet, ntp, tftp, ...) produce an info finding with a lookup hint instead. API failures never abort the scan.
+- **Scans of public IPs blocked** — that's the default restriction policy working as designed; see [Scan restriction policy](#scan-restriction-policy).
+- **NVD lookups are slow** — the unauthenticated rate limit is ~5 requests/30 s; set `NVD_API_KEY` to lift it.
 
 ## License
 
