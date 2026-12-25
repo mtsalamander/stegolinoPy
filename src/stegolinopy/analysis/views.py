@@ -1,5 +1,5 @@
 """Tkinter views for captured bytes: hexdump and layer tree.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 17:12
 
 What it is for:
     The GUI presentation of captured wire bytes: a monospace hexdump pane
@@ -62,7 +62,8 @@ class LayerTreeView(tk.Frame):
         self._last_frames: list[tuple[str, int]] | None = None
         self._last_layers: list[Layer] | None = None
         self._tree = ttk.Treeview(
-            self, columns=("name", "value", "offset", "length"), show="tree headings"
+            self, columns=("name", "value", "offset", "length"), show="tree headings",
+            height=6,
         )
         self._tree.heading("#0", text=tr(self._heading_key))
         self._tree.heading("name", text=tr("name"))
