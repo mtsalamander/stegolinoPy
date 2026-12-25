@@ -1,5 +1,5 @@
 """Local discovery services probe: SSDP/UPnP, mDNS, NetBIOS name service.
-Last updated: 2026-12-24 16:00
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Asks each target host which local discovery services it offers, using
@@ -109,25 +109,70 @@ def _mangle_name(name: str) -> bytes:
     return bytes(out)
 
 
+def _skip_dns_name(data: bytes, pos: int) -> int:
+    """Return the offset just past a DNS name field (question or RR name).
+
+    DNS names are a sequence of length-prefixed labels ending in a root
+    label (0x00); a length byte with the 0xC0 mask is a compression
+    pointer (RFC 1035 §4.1.4) and occupies two bytes. NBNS uses
+    first-level-encoded names, but the label framing is identical.
+    """
+    while pos < len(data):
+        length = data[pos]
+        if length & 0xC0:
+            return pos + 2  # compression pointer
+        if length == 0:
+            return pos + 1  # root label terminates the name
+        pos += 1 + length
+    raise ValueError("NBNS response ends inside a DNS name")
+
+
 def parse_nbns_response(data: bytes, expect_trn_id: int) -> tuple[list[dict[str, object]], str]:
     """Parse an NBNS name-service response into (names, mac).
 
-    Each name entry is 18 bytes: 15 ASCII name characters + service code +
-    a 2-byte flags field whose low byte's 0x80 bit marks group names (the
-    nbtscan convention). Raises ValueError on malformed input.
+    The packet is walked structurally (RFC 1035): the question section is
+    skipped label by label, then each answer RR's fixed header (type,
+    class, ttl, rdlength) is consumed, so the first RR's RDATA is found
+    however the responder framed the names. Each name entry inside the
+    RDATA is 18 bytes: 15 ASCII name characters + service code + a
+    2-byte flags field whose 0x80 bit marks group names (the nbtscan
+    convention). Raises ValueError on malformed input.
     """
-    if len(data) < 57:
-        raise ValueError("NBNS response shorter than header")
-    trn_id = struct.unpack("!H", data[0:2])[0]
+    if len(data) < 12:
+        raise ValueError("NBNS response shorter than DNS header (12 bytes)")
+    trn_id, _flags, qdcount, ancount, _nscount, _arcount = struct.unpack("!HHHHHH", data[:12])
     if trn_id != expect_trn_id:
         raise ValueError(f"NBNS transaction ID mismatch: 0x{trn_id:04x} != 0x{expect_trn_id:04x}")
-    num_names = data[56]
+
+    pos = 12
+    for _ in range(qdcount):
+        pos = _skip_dns_name(data, pos)
+        pos += 4  # QTYPE + QCLASS
+        if pos > len(data):
+            raise ValueError("NBNS response ends inside the question section")
+
+    rdata = b""
+    for i in range(ancount):
+        pos = _skip_dns_name(data, pos)
+        if pos + 10 > len(data):
+            raise ValueError("NBNS response ends inside an answer RR header")
+        _rtype, _rclass, _ttl, rdlength = struct.unpack("!HHIH", data[pos : pos + 10])
+        pos += 10
+        if i == 0:
+            rdata = data[pos : pos + rdlength]
+        pos += rdlength
+        if pos > len(data):
+            raise ValueError("NBNS response ends inside an answer RDATA")
+
     names: list[dict[str, object]] = []
-    pos = 57
+    if not rdata:
+        return names, ""
+    num_names = rdata[0]
+    pos = 1  # skip the num_names byte inside the RDATA
     for _ in range(num_names):
-        if pos + 18 > len(data):
+        if pos + 18 > len(rdata):
             break
-        entry = data[pos : pos + 18]
+        entry = rdata[pos : pos + 18]
         pos += 18
         name = entry[0:15].decode("ascii", errors="replace").rstrip()
         if not name:
@@ -143,8 +188,8 @@ def parse_nbns_response(data: bytes, expect_trn_id: int) -> tuple[list[dict[str,
             }
         )
     mac = ""
-    if pos + 6 <= len(data):
-        mac = ":".join(f"{b:02x}" for b in data[pos : pos + 6])
+    if pos + 6 <= len(rdata):
+        mac = ":".join(f"{b:02x}" for b in rdata[pos : pos + 6])
     return names, mac
 
 

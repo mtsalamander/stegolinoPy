@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-20 12:11
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -17,7 +17,9 @@ Flow:
 # ------------------------------------------------------------------------------
 
 import asyncio
+import socket
 import ssl
+import struct
 import time
 from dataclasses import FrozenInstanceError
 
@@ -29,33 +31,12 @@ from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.targets import parse_targets
 from stegolinopy.modules.banner import BannerGrabModule
 from stegolinopy.modules.httpprobe import HttpProbeModule
-from stegolinopy.modules.icmp import IcmpPingModule, _checksum
+from stegolinopy.modules.icmp import IcmpPingModule, _checksum, _raw_reply_matches
 from stegolinopy.modules.portscan import PortScanModule
 from stegolinopy.modules.tlsprobe import TlsProbeModule
 from stegolinopy.output.reporters import format_json, format_text
 
 from .conftest import LOOPBACK
-
-TLSv12_VERSION = b"\x03\x03"
-TLSv13_VERSION = b"\x03\x04"
-
-
-def _tls_record(content_type: int, version: bytes, payload: bytes) -> bytes:
-    return bytes([content_type]) + version + len(payload).to_bytes(2, "big") + payload
-
-
-def _tls_handshake_msg(msg_type: int, body: bytes) -> bytes:
-    return bytes([msg_type]) + len(body).to_bytes(3, "big") + body
-
-
-def _client_hello() -> bytes:
-    body = b"\x03\x03" + bytes(32) + b"\x00\x00\x00\x00"
-    return _tls_handshake_msg(1, body)
-
-
-def _server_hello() -> bytes:
-    body = TLSv12_VERSION + bytes(32) + b"\x00"
-    return _tls_handshake_msg(2, body)
 
 
 class TestTarget:
@@ -399,6 +380,60 @@ class TestIcmpChecksum:
         data = b"\x01\x02\x03"
         result = _checksum(data)
         assert isinstance(result, int)
+
+
+class TestIcmpRawReplyMatching:
+    """Raw-socket receive validation (modules/icmp._raw_reply_matches).
+
+    A SOCK_RAW/IPPROTO_ICMP socket delivers the FULL IP packet (IPv4 header
+    + ICMP), so the ICMP type sits at data[ihl], not data[0]. These tests
+    build synthetic raw packets and verify the ident / source-address /
+    type checks that keep unrelated host traffic from counting as our reply.
+    """
+
+    @staticmethod
+    def _raw_echo_reply(ident: int, src_ip: str = "127.0.0.1", icmp_type: int = 0,
+                        ihl_words: int = 5) -> bytes:
+        ip_header = bytearray(ihl_words * 4)
+        ip_header[0] = 0x40 | ihl_words  # IPv4, IHL in 32-bit words
+        ip_header[9] = socket.IPPROTO_ICMP
+        ip_header[12:16] = socket.inet_aton(src_ip)
+        icmp_header = struct.pack("!BBHHH", icmp_type, 0, 0, ident, 1)
+        return bytes(ip_header) + icmp_header + bytes(8)
+
+    def test_matching_reply_accepted(self):
+        assert _raw_reply_matches(self._raw_echo_reply(0x1234), 0x1234, "127.0.0.1") is True
+
+    def test_wrong_ident_rejected(self):
+        assert _raw_reply_matches(self._raw_echo_reply(0x9999), 0x1234, "127.0.0.1") is False
+
+    def test_wrong_source_address_rejected(self):
+        packet = self._raw_echo_reply(0x1234, src_ip="10.0.0.1")
+        assert _raw_reply_matches(packet, 0x1234, "127.0.0.1") is False
+
+    def test_source_check_optional_when_unresolvable(self):
+        packet = self._raw_echo_reply(0x1234, src_ip="10.0.0.1")
+        assert _raw_reply_matches(packet, 0x1234, None) is True
+
+    def test_non_echo_reply_type_rejected(self):
+        # type 8 = echo request: must never count as our echo reply.
+        packet = self._raw_echo_reply(0x1234, icmp_type=8)
+        assert _raw_reply_matches(packet, 0x1234, "127.0.0.1") is False
+
+    def test_short_packet_rejected(self):
+        assert _raw_reply_matches(b"\x45" + bytes(10), 0x1234, None) is False
+
+    def test_ihl_beyond_packet_rejected(self):
+        # IHL claims 15 words (60-byte header) but the packet is shorter.
+        packet = bytearray(self._raw_echo_reply(0x1234))
+        packet[0] = 0x4F
+        assert _raw_reply_matches(bytes(packet), 0x1234, None) is False
+
+    def test_ip_options_ihl_offset_honored(self):
+        # IHL=6 words (24-byte header with options): the ICMP type must be
+        # read at offset 24, not at the fixed 20.
+        packet = self._raw_echo_reply(0x1234, ihl_words=6)
+        assert _raw_reply_matches(packet, 0x1234, "127.0.0.1") is True
 
 
 class TestScanRunner:

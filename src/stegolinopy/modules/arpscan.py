@@ -1,5 +1,5 @@
 """ARP cache / MAC address discovery for local-network hardware.
-Last updated: 2026-12-20 17:42
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Maps IP addresses to MAC addresses (and vendor names) for hosts on the
@@ -21,6 +21,7 @@ Flow:
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import platform
@@ -68,7 +69,7 @@ _OUI_VENDORS: dict[str, str] = {
     "24:0a:c4": "Espressif",
     "24:6f:28": "Espressif",
     "24:62:ab": "Espressif",
-        "00:12:37": "IEEE 802.3 (various)",
+    "00:12:37": "IEEE 802.3 (various)",
     "00:90:4c": "Ericsson",
     "00:e0:4c": "Toshiba",
     "e0:d2:b1": "ASRock Robotics",
@@ -104,7 +105,7 @@ _OUI_VENDORS: dict[str, str] = {
     "00:21:cc": "Murata",
     "00:22:60": "Fatpixel",
     "00:22:a6": "Vizic",
-        "34:23:ba": "SanJet",
+    "34:23:ba": "SanJet",
     "88:53:d4": "Apple",
     "8c:29:37": "Apple",
     "90:b1:34": "Apple",
@@ -129,7 +130,7 @@ _OUI_VENDORS: dict[str, str] = {
     "d8:1d:72": "Apple",
     "d8:96:95": "Apple",
     "d8:9e:61": "Apple",
-        "e0:5f:b9": "Apple",
+    "e0:5f:b9": "Apple",
     "e0:ac:cb": "Apple",
     "e0:b9:a5": "Apple",
     "e4:25:e9": "Apple",
@@ -137,20 +138,20 @@ _OUI_VENDORS: dict[str, str] = {
     "e4:c6:3b": "Apple",
     "e4:e0:c5": "Apple",
     "e8:80:2e": "Apple",
-        "f0:9e:63": "Apple",
+    "f0:9e:63": "Apple",
     "f0:db:e2": "Apple",
     "f0:f7:b3": "Apple",
-        "00:0a:27": "Apple",
+    "00:0a:27": "Apple",
     "00:0a:95": "Apple",
     "00:0d:93": "Apple",
     "00:11:24": "Apple",
     "00:14:51": "Apple",
     "00:16:cb": "Apple",
-        "00:1b:63": "Apple",
+    "00:1b:63": "Apple",
     "00:1c:b3": "Apple",
     "00:1d:4f": "Apple",
     "00:1e:52": "Apple",
-        "00:21:e9": "Apple",
+    "00:21:e9": "Apple",
     "00:22:a0": "Apple",
     "00:23:12": "Apple",
     "00:23:32": "Apple",
@@ -158,7 +159,7 @@ _OUI_VENDORS: dict[str, str] = {
     "00:24:36": "Apple",
     "00:25:4b": "Apple",
     "00:25:bc": "Apple",
-        "00:26:4a": "Apple",
+    "00:26:4a": "Apple",
     "00:26:b0": "Apple",
     "00:26:bb": "Apple",
 }
@@ -177,7 +178,9 @@ def parse_arp_output(text: str) -> list[tuple[str, str]]:
         if not mac_match:
             continue
         mac = mac_match.group(0).lower().replace("-", ":")
-        mac = ":".join(mac.split(":")) if ":" not in mac else ":".join(p.zfill(2) for p in mac.split(":"))
+        # The regex guarantees at least two separator characters, all of
+        # which are now colons; normalise each group to two digits.
+        mac = ":".join(p.zfill(2) for p in mac.split(":"))
         # Prefer an IPv4 address that appears before the MAC (the usual
         # "?(1.2.3.4) at aa:bb:..." layout); fall back to any IPv4 on the line.
         before = line[: mac_match.start()]
@@ -225,12 +228,29 @@ class ArpScanModule(ScanModule):
 
     name = "arpscan"
 
+    def __init__(self) -> None:
+        self._cache: list[tuple[str, str]] | None = None
+
+    async def _arp_cache(self) -> list[tuple[str, str]]:
+        """The OS ARP cache, read once and memoised for this instance.
+
+        read_arp_cache() shells out to `arp -a`/`ip neigh` (blocking, up to
+        5 s): running it directly on the event loop would stall the whole
+        scan by that amount per target, and re-shelling once per target in a
+        sweep would repeat identical work. The snapshot is taken on first
+        use; construct a fresh module to re-read the cache.
+        """
+        if self._cache is None:
+            self._cache = await asyncio.to_thread(read_arp_cache)
+        return self._cache
+
     async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
         findings: list[Finding] = []
+        ctx.check()
         if not is_local_link(target.host):
             return findings  # ARP only resolves local-link neighbours
 
-        cache = read_arp_cache()
+        cache = await self._arp_cache()
         for ip, mac in cache:
             if ip == target.host:
                 vendor = lookup_vendor(mac)

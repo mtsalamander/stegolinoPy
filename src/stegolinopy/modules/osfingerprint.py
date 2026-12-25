@@ -1,5 +1,5 @@
 """Operating-system fingerprinting: IP TTL heuristic + banner patterns.
-Last updated: 2026-12-24 16:00
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Guesses the OS family running on a target host from two independent
@@ -30,6 +30,7 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -40,6 +41,7 @@ import time
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
 from stegolinopy.i18n import tr
+from stegolinopy.modules.icmp import build_echo_request
 
 logger = logging.getLogger(__name__)
 
@@ -99,25 +101,16 @@ def _open_ping_socket() -> socket.socket | None:
     except OSError:
         pass
     try:
-        return socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+        # Without this option the kernel never attaches the IP_RECVTTL
+        # control message to receives, so _ttl_from_cmsg() could not see
+        # the reply's TTL — the whole point of the unprivileged path on
+        # Linux. Platforms without the option simply degrade to TTL -1.
+        with contextlib.suppress(OSError):
+            sock.setsockopt(socket.IPPROTO_IP, _IP_RECVTTL, 1)
+        return sock
     except OSError:
         return None
-
-
-def _echo_request(ident: int, seq: int = 0) -> bytes:
-    """Build an ICMP echo request packet (RFC 1071 checksum)."""
-    payload = struct.pack("!d", time.time()) + bytes(56)
-    header = struct.pack("!BBHHH", 8, 0, 0, ident, seq)
-    total = 0
-    data = header + payload
-    if len(data) % 2:
-        data += b"\x00"
-    for i in range(0, len(data), 2):
-        total += (data[i] << 8) | data[i + 1]
-    total = (total >> 16) + (total & 0xFFFF)
-    total += total >> 16
-    chk = ~total & 0xFFFF
-    return struct.pack("!BBHHH", 8, 0, socket.htons(chk), ident, seq) + payload
 
 
 def _probe_ttl_once(host: str, timeout: float, ident: int) -> int | None:
@@ -128,7 +121,7 @@ def _probe_ttl_once(host: str, timeout: float, ident: int) -> int | None:
     try:
         sock.settimeout(timeout)
         try:
-            sock.sendto(_echo_request(ident), (host, 0))
+            sock.sendto(build_echo_request(ident, 0), (host, 0))
         except OSError:
             return None
         deadline = time.monotonic() + timeout
@@ -142,7 +135,7 @@ def _probe_ttl_once(host: str, timeout: float, ident: int) -> int | None:
                     data = sock.recv(65535)
                     ttl = _ttl_from_raw(data, ident)
                 else:
-                    data, ancdata, _flags, _addr = sock.recvmsg(65535, socket.CMSG_SPACE(4))
+                    _data, ancdata, _flags, _addr = sock.recvmsg(65535, socket.CMSG_SPACE(4))
                     ttl = _ttl_from_cmsg(ancdata)
                     if ttl is None:
                         # No TTL cmsg on this platform: a reply arrived, but the

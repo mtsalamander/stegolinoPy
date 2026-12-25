@@ -1,5 +1,5 @@
 """HTTP/HTTPS HEAD probe (captures raw response bytes).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Fetches the HTTP response headers of a target and reports the server
@@ -27,6 +27,7 @@ import logging
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import read_line_bounded, sanitize_header_value
 
 logger = logging.getLogger(__name__)
 
@@ -50,14 +51,16 @@ class HttpProbeModule(ScanModule):
                 timeout=ctx.timeout,
             )
             try:
-                request = f"HEAD / HTTP/1.1\r\nHost: {target.host}\r\n\r\n"
+                request = f"HEAD / HTTP/1.1\r\nHost: {sanitize_header_value(target.host)}\r\n\r\n"
                 writer.write(request.encode())
                 await writer.drain()
 
                 chunks: list[bytes] = []
                 headers: list[str] = []
                 for _ in range(_MAX_HEADERS):
-                    line = await asyncio.wait_for(reader.readline(), timeout=ctx.timeout)
+                    # Bounded read: a hostile server streaming data without
+                    # newlines must not be able to exhaust memory.
+                    line = await read_line_bounded(reader, ctx.timeout)
                     if not line:
                         break
                     chunks.append(line)
@@ -70,6 +73,10 @@ class HttpProbeModule(ScanModule):
                 raw = b"".join(chunks)
             finally:
                 writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    logger.debug("httpprobe writer close failed", exc_info=True)
 
             if raw:
                 status_line = headers[0] if headers else ""

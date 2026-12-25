@@ -1,5 +1,5 @@
 """CVE lookup for services behind open ports (NVD API).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     For every scanned (host, port), identifies the software behind the port
@@ -41,6 +41,7 @@ from stegolinopy.analysis.nvd import (
 )
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import read_line_bounded, sanitize_header_value
 from stegolinopy.i18n import tr
 from stegolinopy.services import lookup
 
@@ -50,20 +51,25 @@ logger = logging.getLogger(__name__)
 # convention). Any other port is probed with a plain banner read.
 _HTTP_PORTS = (80, 443, 8080, 8443)
 
-# Ports where the first read line looks like an HTTP status line: send a HEAD
-# request instead of reading a banner, so the Server header (product+version)
-# is available for the CVE lookup. Covers non-standard HTTP ports, which a
-# fixed port list cannot know about.
+
 def _looks_like_http(line: str) -> bool:
+    """True when a banner line is an HTTP status line ("HTTP/1.1 ...").
+
+    Used to recognise HTTP services on non-standard ports (which a fixed
+    port list cannot know about); _probe() then follows up with a HEAD
+    request so the Server header (product+version) reaches the CVE lookup.
+    """
     return line.strip().upper().startswith("HTTP/")
+
 
 # Maximum header lines read from an HTTP response.
 _MAX_HEADERS = 16
 
-# The NVD free API throttles to ~5 requests per 30 s; consecutive lookups are
-# separated by several seconds (NvdClient default 6.5 s). A scan timeout below
-# that would kill the module mid-throttle and drop every CVE finding, so the
-# lookup is bounded by a floor timeout independent of ctx.timeout.
+# The NVD free API throttles to ~5 requests per 30 s (the sliding-window
+# limiter in analysis/nvd.py), so a sweep over many ports spends most of its
+# time waiting for rate-limit slots. ctx.timeout alone could therefore be too
+# small to ever complete a lookup; the CVE module declares this value as its
+# timeout_floor so the runner always grants at least this much per target.
 _NVD_LOOKUP_TIMEOUT = 15.0
 
 
@@ -80,10 +86,9 @@ class CveScanModule(ScanModule):
 
     name = "cve"
 
-    # The NVD free API throttles to ~5 requests per 30 s; consecutive lookups
-    # are separated by several seconds (NvdClient default 6.5 s). A scan
-    # timeout below that would cut the module off mid-throttle and drop every
-    # CVE finding, so the module declares a floor the runner honours.
+    # The NVD free API throttles to ~5 requests per 30 s (see
+    # analysis/nvd.py); a sweep over many ports is rate-limit-bound, so the
+    # module declares a floor the runner honours (engine/runner.py).
     timeout_floor = _NVD_LOOKUP_TIMEOUT
 
     def __init__(self, client: NvdClient | None = None) -> None:
@@ -131,14 +136,20 @@ class CveScanModule(ScanModule):
                 "cve: NVD lookup for %s %s %s returned %d hit(s)",
                 vendor, product_name, version or "*", len(hits),
             )
-        except CveLookupError as exc:
-            logger.warning("cve: NVD lookup failed for %s: %s", target, exc)
+        except (CveLookupError, asyncio.TimeoutError) as exc:
+            # TimeoutError is caught as well: when the rate-limited API is
+            # slower than the module budget, report it like any other lookup
+            # failure instead of letting the runner drop every finding. (The
+            # orphaned to_thread worker cannot be cancelled — stdlib threads
+            # run to completion — but NvdClient's own timeouts bound it.)
+            reason = str(exc) or "timeout"
+            logger.warning("cve: NVD lookup failed for %s: %s", target, reason)
             findings.append(
                 Finding(
                     module=self.name,
                     target=target,
                     severity="info",
-                    summary=tr("summary.cve_lookup_failed", error=exc),
+                    summary=tr("summary.cve_lookup_failed", error=reason),
                     data={
                         "port": target.port,
                         "service": service.name,
@@ -207,17 +218,17 @@ class CveScanModule(ScanModule):
                 if target.port in _HTTP_PORTS:
                     request = (
                         f"HEAD / HTTP/1.1\r\n"
-                        f"Host: {target.host}\r\n"
+                        f"Host: {sanitize_header_value(target.host)}\r\n"
                         f"User-Agent: stegolinopy\r\n"
                         f"\r\n"
                     )
                     writer.write(request.encode())
                     await writer.drain()
-                    return await self._read_http_headers(reader)
+                    return await self._read_http_headers(reader, ctx.timeout)
                 # Unknown port: peek at the first line. An HTTP status line
                 # means this is really an HTTP service on a non-standard
                 # port, so follow up with a HEAD request for the headers.
-                line = await asyncio.wait_for(reader.readline(), timeout=ctx.timeout)
+                line = await read_line_bounded(reader, ctx.timeout)
                 text = line.decode("utf-8", errors="replace").strip()
                 if _looks_like_http(text):
                     return await self._http_head(reader, writer, target, ctx)
@@ -228,14 +239,20 @@ class CveScanModule(ScanModule):
             logger.debug("cve probe failed on %s", target, exc_info=True)
             return ""
 
-    async def _read_http_headers(self, reader) -> str:
-        """Read up to _MAX_HEADERS header lines from a just-sent HEAD request."""
+    async def _read_http_headers(self, reader: asyncio.StreamReader, timeout: float) -> str:
+        """Read up to _MAX_HEADERS header lines from a just-sent HEAD request.
+
+        Every line read is bounded in time (`timeout`, derived from the
+        caller's ScanContext) and in volume (core/netio.read_line_bounded):
+        a hostile server must not be able to stream unbounded data into
+        memory or outrun the module's budget.
+        """
         lines: list[str] = []
-        ctx_timeout = 5.0
         for _ in range(_MAX_HEADERS):
             try:
-                line = await asyncio.wait_for(reader.readline(), timeout=ctx_timeout)
-            except (asyncio.TimeoutError, Exception):
+                line = await read_line_bounded(reader, timeout)
+            except Exception:
+                # Timeout or connection error: report the headers read so far.
                 break
             if not line:
                 break
@@ -245,18 +262,24 @@ class CveScanModule(ScanModule):
             lines.append(text)
         return "\n".join(lines)
 
-    async def _http_head(self, reader, writer, target: Target, ctx: ScanContext) -> str:
+    async def _http_head(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        target: Target,
+        ctx: ScanContext,
+    ) -> str:
         """Send a HEAD request on an already-connected HTTP socket and read headers."""
         try:
             request = (
                 f"HEAD / HTTP/1.1\r\n"
-                f"Host: {target.host}\r\n"
+                f"Host: {sanitize_header_value(target.host)}\r\n"
                 f"User-Agent: stegolinopy\r\n"
                 f"\r\n"
             )
             writer.write(request.encode())
             await writer.drain()
-            return await self._read_http_headers(reader)
+            return await self._read_http_headers(reader, ctx.timeout)
         except Exception:
             logger.debug("HEAD follow-up failed on %s", target, exc_info=True)
             return ""

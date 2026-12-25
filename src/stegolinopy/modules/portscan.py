@@ -1,5 +1,5 @@
 """TCP connect port scanner.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Determines whether TCP ports on a target are open (accepting connections).
@@ -11,7 +11,7 @@ What it is for:
 Flow:
     1. Target has no port -> nothing to do, return [].
     2. For each port, open a TCP connection with a connect timeout from the
-       shared ScanContext, bounded by ctx.concurrency (default 256).
+       shared ScanContext, bounded by ctx.concurrency (default 64).
     3. Connection succeeds -> emit one Finding with state "open", labelled
        with the service catalog name for that port (if known).
        Timeout/refused/unreachable -> emit nothing (port considered closed).
@@ -46,7 +46,7 @@ class PortScanModule(ScanModule):
 
         ctx.check()
         # Bound in-flight connections so a 65535-port sweep stays sane.
-        concurrency = max(1, getattr(ctx, "concurrency", 256))
+        concurrency = max(1, ctx.concurrency)
         semaphore = asyncio.Semaphore(concurrency)
 
         async def probe(port: int) -> Finding | None:

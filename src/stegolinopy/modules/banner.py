@@ -1,5 +1,5 @@
 """Banner grabbing from open ports (captures banner bytes).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Identifies the service listening on a port by reading the first line the
@@ -27,6 +27,7 @@ import logging
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import read_line_bounded
 from stegolinopy.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,9 @@ class BannerGrabModule(ScanModule):
                 asyncio.open_connection(target.host, target.port), timeout=ctx.timeout
             )
             try:
-                banner = await asyncio.wait_for(reader.readline(), timeout=ctx.timeout)
+                # Bounded read: readline() would buffer without limit if the
+                # peer never sends a newline (see core/netio.py).
+                banner = await read_line_bounded(reader, ctx.timeout)
                 if banner:
                     text = banner.decode("utf-8", errors="replace").strip()
                     logger.info("banner: %s -> %r", target, text[:80])
@@ -62,6 +65,10 @@ class BannerGrabModule(ScanModule):
                     ]
             finally:
                 writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    logger.debug("banner writer close failed", exc_info=True)
         except Exception:
             logger.debug("banner module failed on %s", target, exc_info=True)
 

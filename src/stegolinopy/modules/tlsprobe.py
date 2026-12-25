@@ -1,5 +1,5 @@
 """TLS certificate inspection with real wire capture.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Connects to a TLS service, completes the handshake, and reports the
@@ -79,6 +79,9 @@ class TlsProbeModule(ScanModule):
                     cipher[0] if cipher else "?",
                 )
 
+                # Best effort: give the capture pump threads a moment to flush
+                # before snapshotting. Under heavy load the capture may still
+                # be incomplete — the finding remains valid without it.
                 await asyncio.sleep(0.05)
                 wire = capture.data()
                 frames = capture.frames()
@@ -106,6 +109,10 @@ class TlsProbeModule(ScanModule):
                 ]
             finally:
                 writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    logger.debug("tlsprobe writer close failed", exc_info=True)
         except Exception:
             logger.debug("tlsprobe module failed on %s", target, exc_info=True)
         finally:

@@ -1,5 +1,5 @@
 """Reverse DNS (PTR) and forward resolution for scan targets.
-Last updated: 2026-12-24 15:50
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Maps every target IP to the DNS name that belongs to it, in both
@@ -46,6 +46,14 @@ logger = logging.getLogger(__name__)
 #: see the sibling modules' identical constant).
 _PROBE_TIMEOUT_FACTOR = 0.8
 
+#: Process-wide cap on concurrently pending resolver calls. A black-holing
+#: system resolver would otherwise leak one daemon thread per target
+#: forever (a /16 sweep against a dead resolver = thousands of blocked
+#: threads); with the cap, at most this many calls can hang and the rest
+#: are skipped (silence) instead of accumulating threads without bound.
+_MAX_PENDING_RESOLVERS = 64
+_resolver_slots = threading.BoundedSemaphore(_MAX_PENDING_RESOLVERS)
+
 
 def _resolve_in_daemon(
     resolve: Callable[[], tuple[str, list[str]]], deadline: float
@@ -55,12 +63,23 @@ def _resolve_in_daemon(
     Returns the resolver's result when it finishes in time, otherwise the
     empty result. The worker thread is a daemon, so a resolver that hangs
     forever cannot delay interpreter shutdown; its late result is dropped.
+
+    A slot from _resolver_slots is held for the duration of the call, so
+    the number of calls that may hang at once stays bounded even against a
+    resolver that never answers; when no slot is free by the deadline the
+    lookup is skipped.
     """
+    if not _resolver_slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        logger.debug("rdns: resolver slot backlog; skipping lookup")
+        return ("", [])
     box: dict[str, tuple[str, list[str]]] = {}
 
     def worker() -> None:
-        with contextlib.suppress(Exception):  # resolver errors are swallowed
-            box["result"] = resolve()
+        try:
+            with contextlib.suppress(Exception):  # resolver errors are swallowed
+                box["result"] = resolve()
+        finally:
+            _resolver_slots.release()
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()

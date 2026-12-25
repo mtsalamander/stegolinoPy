@@ -1,5 +1,5 @@
 """Tests for the detail modules: rdns, osfingerprint and discovery.
-Last updated: 2026-12-24 12:00
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
@@ -299,7 +299,13 @@ def test_build_nbns_query_format() -> None:
 
 
 def _build_nbns_response(trn_id: int) -> bytes:
-    """Synthetic NBNS name-service response in the nbtscan wire layout."""
+    """Synthetic NBNS name-service response, structurally valid per RFC 1035.
+
+    Layout: DNS header (ancount=1), the echoed question (mangled '*'
+    name + QTYPE/QCLASS), then one answer RR — NAME (echoed question
+    name), TYPE, CLASS, TTL, RDLENGTH — followed by the RDATA: a
+    num_names byte, the 18-byte name entries, and the station MAC.
+    """
 
     def entry(name: bytes, code: int, flags: int) -> bytes:
         # 18-byte entry: 15 ASCII name bytes + service code + 2 flag bytes.
@@ -311,12 +317,13 @@ def _build_nbns_response(trn_id: int) -> bytes:
     entries += entry(b"TESTHOST       ", 0x00, 0x0000)  # unique name
     entries += entry(b"TESTGROUP      ", 0x00, 0x8000)  # group name
     entries += entry(b"__MSBROWSE__   ", 0x1B, 0x8000)  # group (master browser)
-    header = struct.pack("!HHHHHH", trn_id, 0x8010, 1, 0, 0, 0)
-    header += b"\x20" + _mangle_name("*") + b"\x00"  # echoed question
-    header += struct.pack("!HHIH", 0x0021, 0x0001, 0, len(entries))
-    header += bytes([3])  # number_of_names at offset 56
-    footer = bytes([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]) + bytes(44)  # MAC + padding
-    return header + entries + footer
+    rdata = bytes([len(entries) // 18]) + entries + bytes([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF])
+    qname = b"\x20" + _mangle_name("*") + b"\x00"  # first-level-encoded '*'
+    header = struct.pack("!HHHHHH", trn_id, 0x8010, 1, 1, 0, 0)
+    header += qname + struct.pack("!HH", 0x0021, 0x0001)  # question section
+    header += qname  # answer RR NAME (echoed, as every DNS server does)
+    header += struct.pack("!HHIH", 0x0021, 0x0001, 0, len(rdata))
+    return header + rdata
 
 
 def test_parse_nbns_response_roundtrip() -> None:
@@ -330,13 +337,25 @@ def test_parse_nbns_response_roundtrip() -> None:
     assert by_name["__MSBROWSE__"]["service"] == "domain master browser"
 
 
+def test_parse_nbns_response_compressed_rr_name() -> None:
+    # Responders may compress the answer RR name to a pointer (0xC00C);
+    # the structural walk must handle that framing like any other.
+    data = bytearray(_build_nbns_response(0x1234))
+    question_end = 12 + 34 + 4  # DNS header + question name + QTYPE/QCLASS
+    data[question_end : question_end + 2] = b"\xc0\x0c"
+    del data[question_end + 2 : question_end + 34]  # echoed name -> pointer
+    names, mac = parse_nbns_response(bytes(data), 0x1234)
+    assert mac == "aa:bb:cc:dd:ee:ff"
+    assert len(names) == 3
+
+
 def test_parse_nbns_response_rejects_bad_trn() -> None:
     with pytest.raises(ValueError, match="transaction ID"):
         parse_nbns_response(_build_nbns_response(0x1234), 0x9999)
 
 
 def test_parse_nbns_response_rejects_short() -> None:
-    with pytest.raises(ValueError, match="shorter than header"):
+    with pytest.raises(ValueError, match="shorter than DNS header"):
         parse_nbns_response(b"too short", 0)
 
 
