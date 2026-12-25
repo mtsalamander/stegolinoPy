@@ -588,7 +588,7 @@ TABLE: dict[str, str] = {
     "stego_scanning": "  (scaniert...)",
     "stego_intro": (
         "Ich bin ein mächtiger Stegosaurus,\nfür den Fall, dass du mich\n"
-        "auf den ersten Blick nicht erkenne."
+        "auf den ersten Blick nicht erkannt hast."
     ),
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - Netzwerk-Scanner",
