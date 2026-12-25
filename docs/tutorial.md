@@ -106,7 +106,7 @@ This spins up a loopback server, scans it with every registered module, and prin
 
 The design principle: **stable contracts in `core/`, everything else plugs into them.**
 
-- `core/` — the contracts: `Target`, `Finding`, `ScanContext`, `ScanReport`, the `ScanModule` ABC, the `ModuleRegistry`, and `netio.py` (bounded line reads, header sanitisation) that module authors reuse. Nothing here changes often.
+- `core/` — the contracts: `Target`, `Finding`, `ScanContext`, `ScanReport`, the `ScanModule` ABC, the `ModuleRegistry`, and `netio.py` (bounded line reads — stateless `read_line_bounded()` for one-shot reads, stateful `BoundedLineReader` for sequential multi-line reads — header sanitisation) that module authors reuse. Nothing here changes often.
 - `engine/` — orchestration: `parse_targets()` turns hosts/CIDRs/ports into `Target` objects; `ScanRunner` executes modules with bounded concurrency and cooperative cancellation; `restriction.py` implements the scan-restriction policy; `selftest.py` runs the loopback smoke test.
 - `modules/` — one file per scan type. The GUI's module checkboxes are generated from this registry.
 - `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4 framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), `protocols.py` (JA3/JA4 fingerprints, QUIC, NTP, WebSocket, HTTP/2, entropy), `osi_model.py` (the 7-layer mapping), Tkinter views. `analysis/nvd.py` is the NVD CVE API client used by the `cve` module; `analysis/snmp.py` decodes SNMP responses.
@@ -348,7 +348,7 @@ def default_registry() -> ModuleRegistry:
     return registry
 ```
 
-That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response bytes, route the connection through `WireCapture`, attach the captured bytes and frames (`capture.frames()`) to the finding, and the analysis pane lights up for free. Keep `data` JSON-serializable; pick a severity from the `info`/`low`/`medium`/`high` scale; and give findings a module name that matches the OSI mapping if you want the OSI Layer column populated (see `analysis/osi_model.py`).
+That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response lines, route them through `core.netio`: `read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads on one connection (its leftover bytes live in your own memory, so they survive a peer that closes right after its response — the stateless helper cannot). If your module reads response bytes, route the connection through `WireCapture`, attach the captured bytes and frames (`capture.frames()`) to the finding, and the analysis pane lights up for free. Keep `data` JSON-serializable; pick a severity from the `info`/`low`/`medium`/`high` scale; and give findings a module name that matches the OSI mapping if you want the OSI Layer column populated (see `analysis/osi_model.py`).
 
 ## 11. Internationalization
 

@@ -301,6 +301,8 @@ class MyModule(ScanModule):
 
 Register it in `src/stegolinopy/modules/__init__.py` inside `default_registry()`. The GUI module checkboxes update automatically. Attach a `capture` + `frames` to a finding and the analysis pane renders it for free; keep `data` JSON-serializable and `severity` within `info`/`low`/`medium`/`high`.
 
+If your module reads response lines, use the `core.netio` helpers: `read_line_bounded()` for a one-shot read (banners, single lines), and `BoundedLineReader` for sequential multi-line reads on one connection (HTTP headers, etc.). The stateless helper can only keep bytes past the first newline by pushing them back into the stream, which fails once the peer's EOF has been processed — a server that closes right after its response would silently truncate the rest. `BoundedLineReader` keeps the leftover bytes in your own memory instead, so line splitting is exact however the peer chunks its response or when it closes.
+
 ## Output formats
 
 **Text** (CLI default): a summary line, then one line per finding:

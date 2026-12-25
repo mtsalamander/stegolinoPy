@@ -45,7 +45,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 
 | Area | Files | Responsibility |
 |---|---|---|
-| **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads / header sanitisation for module authors |
+| **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads (`read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads) and header sanitisation for module authors |
 | **engine/** | `targets.py`, `runner.py`, `restriction.py`, `selftest.py` | Orchestration: target/ports/CIDR parsing, bounded-concurrency scan runner with cooperative cancellation, scan-restriction policy, loopback self-test |
 | **modules/** | one file per scan type | Each scan type is an independent module (16 built-in, see [Built-in modules](#built-in-modules)) |
 | **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, Tkinter hexdump/layer-tree views |
@@ -353,7 +353,7 @@ def default_registry() -> ModuleRegistry:
     return registry
 ```
 
-The GUI module checkboxes are generated from the registry automatically.
+The GUI module checkboxes are generated from the registry automatically. If your module reads response lines, use `core.netio.read_line_bounded()` for one-shot reads and `core.netio.BoundedLineReader` for sequential multi-line reads on one connection (see [Example usage](docs/example_usage.md#writing-a-custom-module)).
 
 ## Testing & development
 
