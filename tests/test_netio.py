@@ -1,17 +1,18 @@
 """Tests for core/netio.py: bounded line reads and header sanitization.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 15:40
 
 What it is for:
-    Verifies the two shared hardening primitives every network-facing
-    module relies on: read_line_bounded() (hard byte cap against a peer
-    streaming data without newlines, plus pushback of bytes after the
-    first newline) and sanitize_header_value() (CR/LF and control-character
-    stripping so user-controlled target strings cannot inject header lines).
+    Verifies the shared hardening primitives every network-facing module
+    relies on: read_line_bounded() (hard byte cap against a peer streaming
+    data without newlines), BoundedLineReader (the stateful per-connection
+    line reader whose leftover bytes survive a close-after-response race)
+    and sanitize_header_value() (CR/LF and control-character stripping so
+    user-controlled target strings cannot inject header lines).
 
 Flow:
-    read_line_bounded() is driven through a real asyncio.StreamReader fed
-    with hand-crafted byte streams (no sockets needed); sanitize_header_value()
-    is a pure function tested directly.
+    read_line_bounded() and BoundedLineReader are driven through a real
+    asyncio.StreamReader fed with hand-crafted byte streams (no sockets
+    needed); sanitize_header_value() is a pure function tested directly.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -27,6 +28,7 @@ import pytest
 
 from stegolinopy.core.netio import (
     DEFAULT_MAX_LINE_BYTES,
+    BoundedLineReader,
     read_line_bounded,
     sanitize_header_value,
 )
@@ -55,8 +57,10 @@ class TestReadLineBounded:
 
     async def test_peer_close_race_does_not_crash(self):
         # A peer that closes (feed_eof) while we read makes StreamReader
-        # refuse the pushback; the helper must degrade gracefully instead
-        # of raising AssertionError.
+        # refuse the pushback; the stateless helper must degrade gracefully
+        # instead of raising AssertionError. Sequential multi-line reads on
+        # one connection must use BoundedLineReader instead (see
+        # TestBoundedLineReader.test_close_race_keeps_every_line).
         reader = _reader(b"only line\ntrailing", eof=True)
         assert await read_line_bounded(reader, timeout=1.0) == b"only line\n"
         assert await read_line_bounded(reader, timeout=1.0) == b""
@@ -79,6 +83,57 @@ class TestReadLineBounded:
         reader = asyncio.StreamReader()  # nothing fed, no EOF
         with pytest.raises(asyncio.TimeoutError):
             await read_line_bounded(reader, timeout=0.05)
+
+
+class TestBoundedLineReader:
+    async def test_returns_lines_in_order(self):
+        reader = _reader(b"first\r\nsecond\nthird\r\n", eof=True)
+        lines = BoundedLineReader(reader, timeout=1.0)
+        assert await lines.next_line() == b"first\r\n"
+        assert await lines.next_line() == b"second\n"
+        assert await lines.next_line() == b"third\r\n"
+        assert await lines.next_line() == b""
+
+    async def test_close_race_keeps_every_line(self):
+        # Regression for the CI failure on Python 3.10/3.11: the final data
+        # chunk and the FIN arrive in one event-loop callback there, so the
+        # reader is already at EOF when the first read runs. The stateless
+        # read_line_bounded() loses everything after the first line (its
+        # pushback is refused once feed_eof() has been called); the
+        # stateful reader keeps the leftover bytes and must not.
+        reader = _reader(
+            b"HTTP/1.1 200 OK\r\nServer: stegolinopy-test\r\nContent-Length: 0\r\n\r\n",
+            eof=True,
+        )
+        lines = BoundedLineReader(reader, timeout=1.0)
+        got = [await lines.next_line() for _ in range(6)]
+        assert got[:4] == [
+            b"HTTP/1.1 200 OK\r\n",
+            b"Server: stegolinopy-test\r\n",
+            b"Content-Length: 0\r\n",
+            b"\r\n",
+        ]
+        assert got[4:] == [b"", b""]
+
+    async def test_partial_line_at_eof_is_surfaced_once(self):
+        reader = _reader(b"only line\ntrailing", eof=True)
+        lines = BoundedLineReader(reader, timeout=1.0)
+        assert await lines.next_line() == b"only line\n"
+        assert await lines.next_line() == b"trailing"
+        assert await lines.next_line() == b""
+
+    async def test_caps_data_without_newline(self):
+        # Same cap contract as read_line_bounded: a hostile peer streaming
+        # data without a newline gets handed back at most max_bytes.
+        reader = _reader(b"A" * (200 * 1024), eof=True)
+        lines = BoundedLineReader(reader, timeout=1.0, max_bytes=1024)
+        assert len(await lines.next_line()) == 1024
+
+    async def test_timeout_when_silent_peer(self):
+        reader = asyncio.StreamReader()  # nothing fed, no EOF
+        lines = BoundedLineReader(reader, timeout=0.05)
+        with pytest.raises(asyncio.TimeoutError):
+            await lines.next_line()
 
 
 class TestSanitizeHeaderValue:

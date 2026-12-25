@@ -242,7 +242,7 @@ Useful pieces beyond the root exports:
 - `stegolinopy.engine.restriction.parse_cidr_list()` — parse `--allow-range`/`--deny-range` style strings
 - `stegolinopy.engine.selftest.run_selftest(modules)` — the loopback smoke test
 - `stegolinopy.core.module.ScanModule` / `ModuleRegistry` — the module contract (`register`, `get`, `names`, `all`)
-- `stegolinopy.core.netio.read_line_bounded()` / `sanitize_header_value()` — safe I/O helpers for custom modules
+- `stegolinopy.core.netio.read_line_bounded()` / `BoundedLineReader` / `sanitize_header_value()` — safe I/O helpers for custom modules (`BoundedLineReader` for sequential multi-line reads on one connection)
 - `stegolinopy.services.lookup(port)` / `describe_port(port)` / `TOP_PORTS` / `SERVICE_CATALOG` — the port catalog
 - `stegolinopy.i18n.tr()` / `set_language()` / `detect_language()` — translation access
 

@@ -1,22 +1,28 @@
 """Shared network-IO hardening helpers.
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-25 15:40
 
 What it is for:
     Cross-module primitives for talking to untrusted peers safely:
     read_line_bounded() caps StreamReader buffering (a hostile server can
     stream gigabytes without a newline, and a timeout limits time, not
-    volume), sanitize_header_value() keeps user-controlled strings from
-    injecting CR/LF into the HTTP requests we send, and udp_exchange()
-    performs the one-shot UDP probe that the host-probe modules share.
+    volume), BoundedLineReader is the stateful counterpart for modules
+    that read several lines from one connection,
+    sanitize_header_value() keeps user-controlled strings from injecting
+    CR/LF into the HTTP requests we send, and udp_exchange() performs the
+    one-shot UDP probe that the host-probe modules share.
 
 Flow:
     read_line_bounded() pulls bounded chunks from the reader and stops at
     the first newline (returned readline-style, newline included) or at
     max_bytes. Bytes beyond that newline inside a chunk are pushed back
-    into the stream, so subsequent reads see them.
-    sanitize_header_value() is applied at every header-interpolation site.
-    udp_exchange() sends one datagram and collects the first reply; it is
-    blocking, so modules run it via asyncio.to_thread().
+    into the stream -- but only while the stream is open: once the peer's
+    EOF has been processed, feed_data() refuses the pushback and those
+    bytes are lost. Modules that read several lines from one connection
+    (httpprobe, wsprobe, cve) therefore use BoundedLineReader, which
+    keeps the leftover bytes in caller-owned memory and is immune to that
+    race. sanitize_header_value() is applied at every header-interpolation
+    site. udp_exchange() sends one datagram and collects the first reply;
+    it is blocking, so modules run it via asyncio.to_thread().
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -57,6 +63,13 @@ async def read_line_bounded(
     newlines cannot exhaust memory. Raises asyncio.TimeoutError (via
     wait_for) when no data arrives within `timeout`; callers decide
     whether that is fatal.
+
+    Stateless by design: the pushback below only works while the stream is
+    open. A peer that closes right after its response can have its EOF
+    processed before the first read (Python <= 3.11 delivers the final
+    data chunk and the FIN in one event-loop callback), and feed_data()
+    then refuses -- silently dropping every line after the first. Use
+    BoundedLineReader for sequential multi-line reads on one connection.
     """
     chunks: list[bytes] = []
     total = 0
@@ -79,6 +92,64 @@ async def read_line_bounded(
         chunks.append(chunk)
         total += len(chunk)
     return b"".join(chunks)
+
+
+class BoundedLineReader:
+    """Sequential, byte-capped line reads over one connection.
+
+    Why this exists: read_line_bounded() is stateless, so it can only keep
+    bytes that arrive past the first newline by pushing them back into the
+    StreamReader -- and feed_data() refuses once the peer's EOF has been
+    processed. On Python <= 3.11 the final data chunk and the FIN typically
+    arrive in a single event-loop callback, so a server that closes right
+    after its response leaves the reader at EOF before the first read, and
+    the stateless helper silently drops everything after the first line.
+    This class keeps the leftover bytes itself, so line splitting is exact
+    no matter how the peer chunks its response or when it closes.
+
+    next_line() follows read_line_bounded()'s contract: a returned line
+    includes its terminating b"\\n"; b"" means the stream is exhausted; a
+    silent peer raises asyncio.TimeoutError after `timeout`; a line longer
+    than max_bytes is handed back capped (the rest stays buffered for the
+    next call).
+    """
+
+    def __init__(
+        self,
+        reader: asyncio.StreamReader,
+        timeout: float,
+        max_bytes: int = DEFAULT_MAX_LINE_BYTES,
+    ) -> None:
+        self._reader = reader
+        self._timeout = timeout
+        self._max_bytes = max_bytes
+        self._buf = bytearray()
+
+    async def next_line(self) -> bytes:
+        """Return the next line (newline included), or b"" at end of stream."""
+        while True:
+            nl = self._buf.find(b"\n")
+            if nl >= 0:
+                end = nl + 1
+                line = bytes(self._buf[:end])
+                del self._buf[:end]
+                return line
+            room = self._max_bytes - len(self._buf)
+            if room <= 0:
+                # Cap reached without a newline: same degradation as
+                # read_line_bounded() -- hand back the capped chunk.
+                line = bytes(self._buf)
+                self._buf.clear()
+                return line
+            chunk = await asyncio.wait_for(
+                self._reader.read(min(_CHUNK, room)), timeout=self._timeout
+            )
+            if not chunk:
+                # EOF: surface any leftover partial line once, then b"".
+                line = bytes(self._buf)
+                self._buf.clear()
+                return line
+            self._buf.extend(chunk)
 
 
 def sanitize_header_value(value: str) -> str:

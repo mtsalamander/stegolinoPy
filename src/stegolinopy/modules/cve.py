@@ -1,5 +1,5 @@
 """CVE lookup for services behind open ports (NVD API).
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 15:40
 
 What it is for:
     For every scanned (host, port), identifies the software behind the port
@@ -41,7 +41,7 @@ from stegolinopy.analysis.nvd import (
 )
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
-from stegolinopy.core.netio import read_line_bounded, sanitize_header_value
+from stegolinopy.core.netio import BoundedLineReader, sanitize_header_value
 from stegolinopy.i18n import tr
 from stegolinopy.services import lookup
 
@@ -215,6 +215,7 @@ class CveScanModule(ScanModule):
                 timeout=ctx.timeout,
             )
             try:
+                lines = BoundedLineReader(reader, ctx.timeout)
                 if target.port in _HTTP_PORTS:
                     request = (
                         f"HEAD / HTTP/1.1\r\n"
@@ -224,14 +225,14 @@ class CveScanModule(ScanModule):
                     )
                     writer.write(request.encode())
                     await writer.drain()
-                    return await self._read_http_headers(reader, ctx.timeout)
+                    return await self._read_http_headers(lines)
                 # Unknown port: peek at the first line. An HTTP status line
                 # means this is really an HTTP service on a non-standard
                 # port, so follow up with a HEAD request for the headers.
-                line = await read_line_bounded(reader, ctx.timeout)
+                line = await lines.next_line()
                 text = line.decode("utf-8", errors="replace").strip()
                 if _looks_like_http(text):
-                    return await self._http_head(reader, writer, target, ctx)
+                    return await self._http_head(lines, writer, target)
                 return text
             finally:
                 writer.close()
@@ -239,18 +240,18 @@ class CveScanModule(ScanModule):
             logger.debug("cve probe failed on %s", target, exc_info=True)
             return ""
 
-    async def _read_http_headers(self, reader: asyncio.StreamReader, timeout: float) -> str:
+    async def _read_http_headers(self, lines: BoundedLineReader) -> str:
         """Read up to _MAX_HEADERS header lines from a just-sent HEAD request.
 
         Every line read is bounded in time (`timeout`, derived from the
-        caller's ScanContext) and in volume (core/netio.read_line_bounded):
+        caller's ScanContext) and in volume (core/netio.BoundedLineReader):
         a hostile server must not be able to stream unbounded data into
         memory or outrun the module's budget.
         """
-        lines: list[str] = []
+        header_lines: list[str] = []
         for _ in range(_MAX_HEADERS):
             try:
-                line = await read_line_bounded(reader, timeout)
+                line = await lines.next_line()
             except Exception:
                 # Timeout or connection error: report the headers read so far.
                 break
@@ -259,15 +260,14 @@ class CveScanModule(ScanModule):
             text = line.decode("utf-8", errors="replace").strip()
             if not text:
                 break
-            lines.append(text)
-        return "\n".join(lines)
+            header_lines.append(text)
+        return "\n".join(header_lines)
 
     async def _http_head(
         self,
-        reader: asyncio.StreamReader,
+        lines: BoundedLineReader,
         writer: asyncio.StreamWriter,
         target: Target,
-        ctx: ScanContext,
     ) -> str:
         """Send a HEAD request on an already-connected HTTP socket and read headers."""
         try:
@@ -279,7 +279,7 @@ class CveScanModule(ScanModule):
             )
             writer.write(request.encode())
             await writer.drain()
-            return await self._read_http_headers(reader, ctx.timeout)
+            return await self._read_http_headers(lines)
         except Exception:
             logger.debug("HEAD follow-up failed on %s", target, exc_info=True)
             return ""

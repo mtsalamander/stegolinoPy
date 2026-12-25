@@ -1,5 +1,5 @@
 """HTTP/HTTPS HEAD probe (captures raw response bytes).
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 15:40
 
 What it is for:
     Fetches the HTTP response headers of a target and reports the server
@@ -27,7 +27,7 @@ import logging
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
-from stegolinopy.core.netio import read_line_bounded, sanitize_header_value
+from stegolinopy.core.netio import BoundedLineReader, sanitize_header_value
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +57,12 @@ class HttpProbeModule(ScanModule):
 
                 chunks: list[bytes] = []
                 headers: list[str] = []
+                lines = BoundedLineReader(reader, ctx.timeout)
                 for _ in range(_MAX_HEADERS):
                     # Bounded read: a hostile server streaming data without
-                    # newlines must not be able to exhaust memory.
-                    line = await read_line_bounded(reader, ctx.timeout)
+                    # newlines must not be able to exhaust memory, and the
+                    # leftover bytes survive a close-after-response race.
+                    line = await lines.next_line()
                     if not line:
                         break
                     chunks.append(line)

@@ -1,5 +1,5 @@
 """WebSocket upgrade probe (TCP, HTTP-style).
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-25 15:40
 
 What it is for:
     Tells whether an HTTP server accepts WebSocket upgrades: sends an
@@ -33,7 +33,7 @@ import os
 from stegolinopy.analysis.protocols import parse_websocket_handshake
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
-from stegolinopy.core.netio import read_line_bounded, sanitize_header_value
+from stegolinopy.core.netio import BoundedLineReader, sanitize_header_value
 from stegolinopy.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -63,10 +63,12 @@ class WsProbeModule(ScanModule):
                 writer.write(self._upgrade_request(target.host).encode())
                 await writer.drain()
 
+                lines = BoundedLineReader(reader, ctx.timeout)
                 for _ in range(_MAX_HEADERS):
                     # Bounded read: a hostile server streaming data without
-                    # newlines must not be able to exhaust memory.
-                    line = await read_line_bounded(reader, ctx.timeout)
+                    # newlines must not be able to exhaust memory, and the
+                    # leftover bytes survive a close-after-response race.
+                    line = await lines.next_line()
                     if not line:
                         break
                     raw += line
