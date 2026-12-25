@@ -1,15 +1,15 @@
-"""SNMP v2c client: BER encode/decode, GET/WALK, device fingerprinting.
-Last updated: 2026-12-20 09:45
+"""SNMP v2c client: BER encode/decode, GET, device fingerprinting.
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Queries network hardware (routers, switches, printers, NAS, APs) over
     SNMP v2c using only the stdlib. BER (Basic Encoding Rules) is the
     ASN.1 wire format SNMP uses; we implement just enough of it to build
-    GET/WALK requests and decode responses.
+    GET requests and decode responses.
 
 Flow:
     1. encode_varbinds() / decode_response() implement the SNMP BER subset.
-    2. SnmpClient.get()/walk() send v2c PDUs over UDP and parse replies.
+    2. SnmpClient.get()/get_many() send v2c PDUs over UDP and parse replies.
     3. The snmp scan module (modules/snmp.py) queries sysDescr/sysName/
        ifTable and emits Findings describing the hardware.
 """
@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 
 # SNMP message types (RFC 3416)
 GET = 0xA0
-GETNEXT = 0xA1
 RESPONSE = 0xA2
 
 # SNMP v2c error status codes (subset)
@@ -194,20 +193,6 @@ def encode_get_request(oid: str, community: str = "public", request_id: int = 1)
     return _wrap_message(community, pdu)
 
 
-def encode_getnext_request(oid: str, community: str = "public", request_id: int = 1) -> bytes:
-    """Build a full SNMPv2c GETNEXT request packet."""
-    vb = _encode_varbind(oid, 0x05, b"")
-    varbind_list = b"\x30" + _encode_length(len(vb)) + vb
-    pdu_body = (
-        encode_integer(request_id)
-        + b"\x00"
-        + b"\x00"
-        + varbind_list
-    )
-    pdu = bytes([GETNEXT]) + _encode_length(len(pdu_body)) + pdu_body
-    return _wrap_message(community, pdu)
-
-
 def _wrap_message(community: str, pdu: bytes) -> bytes:
     """SEQUENCE { version, community, pdu } — the SNMPv2 message wrapper."""
     body = encode_integer(1) + encode_octet_string(community.encode()) + pdu
@@ -319,7 +304,7 @@ OID_SYS_SERVICES = "1.3.6.1.2.1.1.7.0"
 
 
 class SnmpClient:
-    """Minimal SNMP v2c client (GET + GETNEXT walk) over UDP."""
+    """Minimal SNMP v2c client (GET) over UDP."""
 
     def __init__(self, host: str, port: int = 161, community: str = "public", timeout: float = 2.0) -> None:
         self.host = host
@@ -354,23 +339,3 @@ class SnmpClient:
             except SnmpError:
                 continue
         return out
-
-    def walk(self, base_oid: str, max_rows: int = 64, max_hops: int = 200) -> list[SnmpVarbind]:
-        """GETNEXT walk starting at base_oid; stops when the OID leaves the subtree."""
-        results: list[SnmpVarbind] = []
-        current = base_oid
-        for _ in range(max_hops):
-            try:
-                resp = self._exchange(encode_getnext_request(current, self.community))
-            except SnmpError:
-                break
-            if not resp.varbinds:
-                break
-            vb = resp.varbinds[0]
-            if vb.oid == current or not vb.oid.startswith(base_oid.rsplit(".", 1)[0]):
-                break
-            results.append(vb)
-            if len(results) >= max_rows:
-                break
-            current = vb.oid
-        return results

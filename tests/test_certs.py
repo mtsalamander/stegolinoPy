@@ -1,5 +1,5 @@
 """Tests for X.509 certificate (DER) decoding.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Verifies analysis/certs.py: DER TLV walking, OID decoding, DN
@@ -17,7 +17,7 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
-from stegolinopy.analysis.certs import _read_oid, _read_tlv, parse_certificate_chain
+from stegolinopy.analysis.certs import _read_oid, _read_time, _read_tlv, parse_certificate_chain
 
 
 def _tlv(tag: int, value: bytes) -> bytes:
@@ -202,4 +202,23 @@ class TestCertParsing:
         assert len(layer.children) == 2
         assert layer.children[0].name == "Certificate 0"
         assert layer.children[1].name == "Certificate 1"
+
+
+class TestTimeParsing:
+    """Validity-time decoding (analysis/certs._read_time), RFC 5280 rules."""
+
+    def test_utctime_two_digit_year_uses_rfc5280_window(self):
+        # RFC 5280: YY 50-99 -> 19xx, YY 00-49 -> 20xx. Python's %y maps
+        # 00-68 -> 20xx, contradicting the RFC for 50-68; the decoder must
+        # apply the RFC rule, not Python's.
+        assert _read_time(b"550101000000Z", 0x17) == "1955-01-01 00:00:00 UTC"
+        assert _read_time(b"990101000000Z", 0x17) == "1999-01-01 00:00:00 UTC"
+        assert _read_time(b"490101000000Z", 0x17) == "2049-01-01 00:00:00 UTC"
+        assert _read_time(b"260101000000Z", 0x17) == "2026-01-01 00:00:00 UTC"
+
+    def test_generalized_time_four_digit_year(self):
+        assert _read_time(b"20260101120000Z", 0x18) == "2026-01-01 12:00:00 UTC"
+
+    def test_unparseable_time_falls_back_to_text(self):
+        assert _read_time(b"not-a-time", 0x17) == "not-a-time"
 

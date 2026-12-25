@@ -1,5 +1,5 @@
 """Deeper application/transport protocol parsers built on the Layer tree.
-Last updated: 2026-12-20 17:42
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Richer protocol understanding on top of the raw Layer/Fr framing from
@@ -56,55 +56,6 @@ def _field(name: str, value: str, offset: int = 0, length: int = 0) -> Field:
 # ---------------------------------------------------------------------------
 # TLS client fingerprints (JA3 / JA4)
 # ---------------------------------------------------------------------------
-
-# Cipher suite ID -> IANA-ish name (subset; unknown IDs render as hex).
-_TLS_CIPHER_NAMES: dict[int, str] = {
-    0x0005: "TLS_NULL_WITH_NULL_NULL",
-    0x0009: "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
-    0x000A: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
-    0x002F: "TLS_RSA_WITH_AES_128_CBC_SHA",
-    0x0033: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
-    0x0035: "TLS_RSA_WITH_AES_256_CBC_SHA",
-    0x003B: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-    0x003C: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-    0x003D: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-    0x003E: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-    0x009C: "TLS_RSA_WITH_AES_128_GCM_SHA256",
-    0x009D: "TLS_RSA_WITH_AES_256_GCM_SHA384",
-    0xC023: "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
-    0xC024: "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384",
-    0xC027: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
-    0xC028: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
-    0xC02B: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",  # legacy numbering
-    0xC02C: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",  # legacy numbering
-    0xC02F: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-    0xC030: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-    0xCCA8: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-    0xCCA9: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-    0xCCAB: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",  # legacy numbering
-    0xCCAC: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",  # legacy numbering
-    0x1301: "TLS_AES_128_GCM_SHA256",
-    0x1302: "TLS_AES_256_GCM_SHA384",
-    0x1303: "TLS_CHACHA20_POLY1305_SHA256",
-    0x1304: "TLS_AES_128_CCM_SHA256",
-    0x1305: "TLS_AES_256_CCM_SHA384",
-}
-
-_TLS_EXTENSION_CODES: dict[int, str] = {
-    0: "SNI",
-    10: "supported_groups",
-    11: "ec_point_formats",
-    13: "signature_algorithms",
-    16: "ALPN",
-    21: "legacy_supported_versions",
-    22: "encrypt_then_mac",
-    23: "extended_master_secret",
-    35: "session_ticket",
-    41: "PSK_key_exchange",
-    43: "supported_versions",
-    45: "PSK_key_exchange_modes",
-    51: "key_share",
-}
 
 _TLS_VERSION_CODES = {b"\x03\x01": "771", b"\x03\x02": "772", b"\x03\x03": "773", b"\x03\x04": "774"}
 

@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -19,9 +19,7 @@ Flow:
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
 
 from stegolinopy.i18n import tr
 
@@ -44,20 +42,7 @@ def _entry_note(entry: LayerEntry) -> str:
     return tr(key) if entry.key else entry.note
 
 
-class _HasOsiLayer(Protocol):
-    """The Finding-like shape summarize_layer_findings() consumes.
 
-    Attributes are declared read-only (property-style) so frozen/slots
-    dataclasses such as Finding satisfy the protocol structurally.
-    """
-
-    @property
-    def module(self) -> str: ...
-
-    @property
-    def summary(self) -> str: ...
-
-    def osi_layer(self) -> OsiLayer | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,32 +186,3 @@ def osi_layer_for(module: str) -> OsiLayer | None:
         if layer.number == number:
             return layer
     return None
-
-
-@dataclass(frozen=True, slots=True)
-class LayerFindingSummary:
-    """Aggregated view of the findings observed at one OSI layer."""
-
-    layer: OsiLayer
-    total: int
-    by_module: list[tuple[str, int, str]]  # (module, count, example summary)
-
-
-def summarize_layer_findings(findings: Iterable[_HasOsiLayer], layer_number: int) -> LayerFindingSummary | None:
-    """Aggregate findings at one OSI layer: total count + per-module examples.
-
-    findings: iterable of objects exposing osi_layer() -> OsiLayer | None.
-    Returns None when no finding carries that layer.
-    """
-    at_layer = [f for f in findings if (lay := f.osi_layer()) is not None and lay.number == layer_number]
-    if not at_layer:
-        return None
-    layer = next(item for item in OSI_LAYERS if item.number == layer_number)
-    by_module: dict[str, list[str]] = {}
-    for finding in at_layer:
-        by_module.setdefault(finding.module, []).append(finding.summary)
-    examples = sorted(
-        (module, len(summaries), summaries[0])
-        for module, summaries in by_module.items()
-    )
-    return LayerFindingSummary(layer=layer, total=len(at_layer), by_module=examples)

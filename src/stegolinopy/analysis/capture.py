@@ -1,5 +1,5 @@
 """Raw wire capture via a local tee proxy.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Records the genuine bytes exchanged between a client and a real server
@@ -30,7 +30,37 @@ import select
 import socket
 import threading
 
-_MAX_CAPTURE = 1 << 20  # 1 MiB cap
+_MAX_CAPTURE = 1 << 20  # 1 MiB cap on recorded bytes
+_MAX_FRAMES = 1 << 16   # cap on per-segment frame records (65536)
+
+
+def _send_all(dst: socket.socket, chunk: bytes) -> bool:
+    """Send every byte of `chunk` to a non-blocking socket, applying backpressure.
+
+    sendall() on a non-blocking socket raises BlockingIOError as soon as the
+    kernel send buffer is full, which would silently truncate the capture.
+    Here we wait for writability (select) and retry instead, so a slow peer
+    slows the capture down rather than losing bytes. Returns False only on a
+    fatal error (peer closed/reset), True when everything was handed off.
+    """
+    view = memoryview(chunk)
+    sent = 0
+    while sent < len(chunk):
+        try:
+            n = dst.send(view[sent:])
+        except BlockingIOError:
+            # Send buffer full: wait until the socket becomes writable.
+            try:
+                select.select([], [dst], [], 0.1)
+            except OSError:
+                return False
+            continue
+        except OSError:
+            return False
+        if n <= 0:
+            return False
+        sent += n
+    return True
 
 
 class WireCapture:
@@ -121,12 +151,12 @@ class WireCapture:
                 if not chunk:
                     break
                 with self._lock:
-                    if len(self._buffer) < _MAX_CAPTURE:
-                        self._buffer.extend(chunk)
-                    self._frames.append((direction, len(chunk)))
-                try:
-                    dst.sendall(chunk)
-                except OSError:
+                    room = _MAX_CAPTURE - len(self._buffer)
+                    if room > 0:
+                        self._buffer.extend(chunk[:room])
+                    if len(self._frames) < _MAX_FRAMES:
+                        self._frames.append((direction, len(chunk)))
+                if not _send_all(dst, chunk):
                     break
         finally:
             self._eof.set()

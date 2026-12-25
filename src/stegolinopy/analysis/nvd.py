@@ -1,5 +1,5 @@
 """NVD vulnerability lookup: service-name mapping, banner version parsing, CVE API client.
-Last updated: 2026-12-20 17:42
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The data layer of the cve scan module. It maps a service name to a CPE
@@ -47,6 +47,11 @@ USER_AGENT = "stegolinopy-cve-module"
 
 # The NVD API caps resultsPerPage at 2000.
 _MAX_PAGE = 2000
+
+# Sanity cap on a single API response body: a popular product with 2000 CVEs
+# can produce a large JSON document, but anything beyond this is treated as
+# a malfunction rather than buffered into memory without bound.
+_MAX_RESPONSE_BYTES = 64 << 20  # 64 MiB
 
 # Service name -> CPE (vendor, product). Names are matched case-insensitively
 # against the normalised service name, exact match first, then longest
@@ -312,19 +317,21 @@ class _RateLimiter:
         """Block until a request slot is available."""
         if self._max_requests <= 0 or self._window <= 0:
             return
-        with self._lock:
-            now = time.monotonic()
-            # Drop timestamps that have slid out of the window.
-            while self._timestamps and now - self._timestamps[0] >= self._window:
-                self._timestamps.popleft()
-            if len(self._timestamps) >= self._max_requests:
-                wait = self._window - (now - self._timestamps[0])
-                if wait > 0:
-                    time.sleep(wait)
+        while True:
+            with self._lock:
                 now = time.monotonic()
+                # Drop timestamps that have slid out of the window.
                 while self._timestamps and now - self._timestamps[0] >= self._window:
                     self._timestamps.popleft()
-            self._timestamps.append(now)
+                if len(self._timestamps) < self._max_requests:
+                    self._timestamps.append(now)
+                    return
+                wait = self._window - (now - self._timestamps[0])
+            # Sleep OUTSIDE the lock: holding it across the sleep would
+            # serialise every concurrent caller behind one waiter, which is
+            # exactly what the sliding window is meant to avoid.
+            if wait > 0:
+                time.sleep(wait)
 
 
 class NvdClient:
@@ -334,6 +341,10 @@ class NvdClient:
     the scan module runs via asyncio.to_thread(). The client throttles
     itself to respect the free-API rate limit (~5 requests per 30 s without
     an API key) and backs off on HTTP 403/429.
+
+    An API key raises the limit (NVD: ~30 req/30 s with a key, ~50 req/30 s
+    for bulk): set the NVD_API_KEY environment variable, or pass api_key
+    explicitly. The key is never logged.
     """
 
     def __init__(
@@ -341,7 +352,6 @@ class NvdClient:
         base_url: str = NVD_API_BASE,
         api_key: str | None = None,
         user_agent: str = USER_AGENT,
-        sleep_between: float = 0.0,
         max_requests: float = 5,
         window_seconds: float = 30.0,
         max_retries: int = 3,
@@ -349,16 +359,15 @@ class NvdClient:
         ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._base_url = base_url
-        self._api_key = api_key
+        # Explicit parameter wins; otherwise fall back to the NVD_API_KEY
+        # environment variable (never logged, never echoed in errors).
+        self._api_key = api_key if api_key is not None else (os.environ.get("NVD_API_KEY") or "").strip() or None
         self._user_agent = user_agent
-        self._sleep_between = sleep_between
         self._max_retries = max_retries
         self._timeout = timeout
         # Default to the system trust store; tests and users can override.
         self._ssl_context = ssl_context or _default_ssl_context()
         self._rate_limiter = _RateLimiter(max_requests, window_seconds)
-        self._last_request: float = 0.0
-        self._throttle_lock = threading.Lock()
 
     def search(self, vendor: str, product: str, version: str | None) -> list[CveHit]:
         """Query the NVD API for CVEs matching one CPE product/version.
@@ -385,7 +394,12 @@ class NvdClient:
                 if self._api_key:
                     request.add_header("apiKey", self._api_key)
                 with urllib.request.urlopen(request, timeout=self._timeout, context=self._ssl_context) as response:  # nosec B310
-                    return response.read().decode("utf-8", errors="replace")
+                    body = response.read(_MAX_RESPONSE_BYTES + 1)
+                if len(body) > _MAX_RESPONSE_BYTES:
+                    raise CveLookupError(
+                        f"NVD API response exceeds the {_MAX_RESPONSE_BYTES // (1 << 20)} MiB sanity cap"
+                    )
+                return body.decode("utf-8", errors="replace")
             except urllib.error.HTTPError as exc:
                 last_error = exc
                 if exc.code in (403, 429):
@@ -400,22 +414,14 @@ class NvdClient:
         raise CveLookupError(f"NVD API unreachable after {self._max_retries} attempts: {last_error}")
 
     def _throttle(self) -> None:
-        """Block until the free-API rate limit allows another request.
+        """Block until the rate limit allows another request.
 
         Thread-safe: scan modules call search() via asyncio.to_thread, so
-        several worker threads can hit this at once. A sliding window lets
-        up to max_requests through per window instead of serialising every
-        request behind a fixed delay.
+        several worker threads can hit this at once. The sliding window in
+        _RateLimiter lets up to max_requests through per window instead of
+        serialising every request behind a fixed delay.
         """
         self._rate_limiter.acquire()
-        if self._sleep_between <= 0:
-            return
-        with self._throttle_lock:
-            now = time.monotonic()
-            wait = self._sleep_between - (now - self._last_request)
-            if wait > 0:
-                time.sleep(wait)
-            self._last_request = time.monotonic()
 
     def _backoff(self, attempt: int) -> None:
         time.sleep(min(2.0**attempt, 15.0))

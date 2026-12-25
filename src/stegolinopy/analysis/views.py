@@ -1,5 +1,5 @@
 """Tkinter views for captured bytes: hexdump and layer tree.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The GUI presentation of captured wire bytes: a monospace hexdump pane
@@ -32,7 +32,6 @@ class HexdumpView(tk.Frame):
 
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
-        self._last_data = b""
         self._text = tk.Text(
             self, font=("Menlo", 10), width=18, height=5, wrap="none",
             state="disabled", bg=gui_theme.BG,
@@ -43,7 +42,6 @@ class HexdumpView(tk.Frame):
         scroll.pack(side="right", fill="y")
 
     def set_data(self, data: bytes) -> None:
-        self._last_data = data
         self._text.configure(state="normal")
         self._text.delete("1.0", "end")
         self._text.insert("1.0", hexdump(data) if data else tr("no_data_captured"))

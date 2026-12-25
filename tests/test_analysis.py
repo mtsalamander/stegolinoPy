@@ -1,5 +1,5 @@
 """Tests for the protocol parser and hexdump.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Verifies analysis/parser.py: TLS record/handshake parsing, HTTP/SSH
@@ -88,14 +88,11 @@ class TestParseBytes:
     def test_tls_hello_fields(self):
         """ClientHello body should expose version, random, cipher, SNI fields."""
         version = b"\x03\x03"
-        sni_ext = (
-            (0).to_bytes(2, "big")
-            + (5 + 1 + 11).to_bytes(2, "big")
-            + (5 + 1 + 11).to_bytes(2, "big")
-            + b"\x00"
-            + bytes([11])
-            + b"example.com"
-        )
+        # RFC 6066 server_name extension payload: server name list length
+        # (uint16) + entries of name_type (uint8) + name length (uint16) +
+        # name bytes. The extension itself is framed type (uint16) + length.
+        sni_payload = (14).to_bytes(2, "big") + b"\x00" + (11).to_bytes(2, "big") + b"example.com"
+        sni_ext = (0).to_bytes(2, "big") + len(sni_payload).to_bytes(2, "big") + sni_payload
         ch_body = (
             b"\x03\x03"
             + bytes(32)
@@ -112,6 +109,9 @@ class TestParseBytes:
         assert names["Version"] == "TLS 1.2"
         assert names["Session ID Length"] == "0"
         assert names["Cipher Suites Length"] == "2"
+        # The SNI extension must decode to the actual hostname, not just be
+        # recognised by type: this exercises the uint16 length walk.
+        assert names["Server Name"] == "example.com"
         ext_names = {f.name for f in hello.fields if f.name.startswith("Extension:")}
         assert "Extension: server_name" in ext_names
 

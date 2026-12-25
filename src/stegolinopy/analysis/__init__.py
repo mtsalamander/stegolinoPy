@@ -1,5 +1,5 @@
 """Byte-level protocol analysis: capture, parser, GUI views.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     The analysis layer: captures genuine wire bytes from live connections
@@ -26,12 +26,10 @@ from .dns import parse_dns
 from .osi_model import (
     LAYER_MAP,
     OSI_LAYERS,
-    LayerFindingSummary,
     OsiLayer,
     layer_of,
     osi_layer_for,
     osi_table_text,
-    summarize_layer_findings,
 )
 from .packets import (
     parse_ipv4_header,
@@ -56,7 +54,21 @@ from .protocols import (
     parse_websocket_handshake,
     payload_entropy,
 )
-from .views import HexdumpView, LayerTreeView
+
+
+def __getattr__(name: str):  # PEP 562: lazy attribute access
+    """Import tkinter-backed widgets only when actually used.
+
+    The CLI (and any headless consumer) imports this package for the pure
+    parsers; loading tkinter at import time would make `stegolinopy`
+    unusable on hosts without Tcl/Tk. views.py stays lazy until the GUI
+    asks for HexdumpView / LayerTreeView.
+    """
+    if name in ("HexdumpView", "LayerTreeView"):
+        from . import views
+
+        return getattr(views, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "Field",
@@ -87,11 +99,9 @@ __all__ = [
     "OSI_LAYERS",
     "LAYER_MAP",
     "OsiLayer",
-    "LayerFindingSummary",
     "layer_of",
     "osi_layer_for",
     "osi_table_text",
-    "summarize_layer_findings",
     "HexdumpView",
     "LayerTreeView",
 ]

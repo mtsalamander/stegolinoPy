@@ -1,5 +1,5 @@
 """DNS wire-format message parsing (RFC 1035).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Turns a DNS query/response message into a Layer tree with named fields:
@@ -172,13 +172,14 @@ def parse_dns(data: bytes) -> Layer:
         for _i in range(count):
             if pos >= len(data):
                 break
+            name_start = pos
             name, pos = _decode_name(data, pos)
             if pos + 10 > len(data):
                 break
             rtype, rclass, _ttl, rdlength = struct.unpack("!HHIH", data[pos : pos + 10])
             pos += 10
             rr_fields = [
-                Field("Name", name or "(root)", pos - 10, 0),
+                Field("Name", name or "(root)", name_start, 0),
                 Field("Type", QTYPE_NAMES.get(rtype, f"TYPE{rtype}")),
                 Field("Class", str(rclass)),
             ]

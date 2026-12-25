@@ -1,5 +1,5 @@
 """Tests for the NVD analysis layer (analysis/nvd.py) and the cve scan module.
-Last updated: 2026-12-24 19:37
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Verifies service->CPE product mapping, banner version extraction,
@@ -149,7 +149,7 @@ def _nvd_payload() -> str:
 
 
 def test_nvd_client_parse_picks_best_score_and_english_description() -> None:
-    client = NvdClient(sleep_between=0)
+    client = NvdClient()
     hits = client._parse(_nvd_payload())
     assert len(hits) == 1
     hit = hits[0]
@@ -164,21 +164,43 @@ def test_nvd_client_parse_picks_best_score_and_english_description() -> None:
 
 
 def test_nvd_client_parse_empty_vulnerabilities() -> None:
-    client = NvdClient(sleep_between=0)
+    client = NvdClient()
     assert client._parse('{"vulnerabilities": []}') == []
 
 
 def test_nvd_client_parse_invalid_json_raises() -> None:
-    client = NvdClient(sleep_between=0)
+    client = NvdClient()
     with pytest.raises(CveLookupError):
         client._parse("not json at all")
 
 
 def test_nvd_client_search_url_contains_cpe() -> None:
-    client = NvdClient(base_url="http://example.invalid/api", sleep_between=0)
+    client = NvdClient(base_url="http://example.invalid/api")
     url = client._url(cpe_match_string("openbsd", "openssh", "8.9"))
     assert url.startswith("http://example.invalid/api?")
     assert "virtualMatchString=cpe" in url
+
+
+def test_nvd_client_api_key_from_env(monkeypatch) -> None:
+    # The NVD_API_KEY environment variable is the documented way to lift
+    # the unauthenticated rate limit; surrounding whitespace is trimmed.
+    monkeypatch.setenv("NVD_API_KEY", "  secret-key  ")
+    assert NvdClient()._api_key == "secret-key"
+
+
+def test_nvd_client_explicit_api_key_wins_over_env(monkeypatch) -> None:
+    monkeypatch.setenv("NVD_API_KEY", "env-key")
+    assert NvdClient(api_key="explicit-key")._api_key == "explicit-key"
+
+
+def test_nvd_client_blank_env_api_key_is_ignored(monkeypatch) -> None:
+    monkeypatch.setenv("NVD_API_KEY", "   ")
+    assert NvdClient()._api_key is None
+
+
+def test_nvd_client_no_env_api_key(monkeypatch) -> None:
+    monkeypatch.delenv("NVD_API_KEY", raising=False)
+    assert NvdClient()._api_key is None
 
 
 # ---------------------------------------------------------------------------

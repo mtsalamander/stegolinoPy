@@ -1,5 +1,5 @@
 """Packet-level protocol header parsing: Ethernet, IPv4, IPv6, TCP, UDP, ICMP.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Adds wire-level structure to the analysis: given a capture, reconstruct
@@ -224,7 +224,16 @@ def _describe_option(kind: int, value: bytes) -> str:
 
 
 def parse_tcp_segment(data: bytes) -> Layer:
-    """Parse a TCP segment header (minimum 20 bytes) plus its options."""
+    """Parse a TCP segment header (minimum 20 bytes) plus its options.
+
+    Untrusted input: fewer than 20 bytes is reported as truncated instead
+    of raising (struct.error), so malformed captures never crash analysis.
+    """
+    if len(data) < 20:
+        return Layer(
+            name="TCP (truncated)",
+            fields=[_field("Error", f"TCP header needs 20 bytes, got {len(data)}")],
+        )
     src_port, dst_port = struct.unpack("!HH", data[0:4])
     seq, ack = struct.unpack("!II", data[4:12])
     data_offset = (data[12] >> 4) * 4
@@ -263,7 +272,16 @@ _TCP_OPTION_NAMES = {0: "EOL", 1: "NOP", 2: "MSS", 3: "WS", 4: "SACK-PERM", 5: "
 
 
 def parse_udp_datagram(data: bytes) -> Layer:
-    """Parse a UDP datagram header (minimum 8 bytes)."""
+    """Parse a UDP datagram header (minimum 8 bytes).
+
+    Untrusted input: fewer than 8 bytes is reported as truncated instead
+    of raising, mirroring parse_tcp_segment().
+    """
+    if len(data) < 8:
+        return Layer(
+            name="UDP (truncated)",
+            fields=[_field("Error", f"UDP header needs 8 bytes, got {len(data)}")],
+        )
     src_port, dst_port, length = struct.unpack("!HHH", data[0:6])
     checksum = struct.unpack("!H", data[6:8])[0]
     return Layer(
@@ -280,7 +298,8 @@ def parse_udp_datagram(data: bytes) -> Layer:
 def parse_icmp(data: bytes) -> list[Layer]:
     """Parse ICMP packets (echo request/reply, or raw type/code)."""
     layers: list[Layer] = []
-    if len(data) < 4:
+    if len(data) < 8:
+        # The fixed header is 8 bytes (type, code, checksum, id, seq).
         return layers
     icmp_type, code, _checksum, ident, seq = struct.unpack("!BBHHH", data[:8])
     type_name = _ICMP_TYPES.get(icmp_type, f"type 0x{icmp_type:02x}")

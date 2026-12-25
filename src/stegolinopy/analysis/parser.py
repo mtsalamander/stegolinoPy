@@ -1,5 +1,5 @@
 """Byte-level protocol parsing into a Layer tree.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Turns raw captured bytes into a structured, human-inspectable protocol
@@ -158,15 +158,16 @@ def _parse_hello_fields(body: bytes, offset: int) -> list[Field]:
             ext_len = int.from_bytes(body[pos + 2 : pos + 4], "big")
             name = TLS_EXTENSION_NAMES.get(ext_type, f"unknown (0x{ext_type:04x})")
             if ext_type == 0 and ext_len >= 5:
-                # server_name extension: SNI hostname
+                # server_name extension (RFC 6066): a list of entries, each
+                # name_type (1 byte) + uint16 name length + name bytes.
                 sni_pos = pos + 4
                 if sni_pos + 2 <= ext_end:
                     list_len = int.from_bytes(body[sni_pos : sni_pos + 2], "big")
                     if sni_pos + 2 + list_len <= ext_end:
                         entry_pos = sni_pos + 2
                         if entry_pos < ext_end and body[entry_pos] == 0:
-                            name_len = body[entry_pos + 1]
-                            hostname = body[entry_pos + 2 : entry_pos + 2 + name_len].decode(
+                            name_len = int.from_bytes(body[entry_pos + 1 : entry_pos + 3], "big")
+                            hostname = body[entry_pos + 3 : entry_pos + 3 + name_len].decode(
                                 "ascii", errors="replace"
                             )
                             fields.append(Field("Server Name", hostname))
@@ -198,8 +199,6 @@ def _parse_tls(data: bytes) -> Layer:
         if content_type == 0x16:
             record.children.extend(_parse_tls_handshake(payload, pos + 5))
         root.children.append(record)
-        if length == 0 and payload:
-            break
         pos += 5 + length
     return root
 

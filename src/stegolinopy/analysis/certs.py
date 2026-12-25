@@ -1,5 +1,5 @@
 """X.509 certificate (DER) field decoding.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 00:53
 
 What it is for:
     Minimal, dependency-free reader for the fields a network analyst cares
@@ -38,7 +38,6 @@ OID_NAMES = {
     "1.2.840.10045.4.3.4": "ecdsa-with-SHA512",
     "1.3.101.110": "X25519",
     "1.3.101.111": "X448",
-    "1.3.6.1.4.1.11129.2.4.2": "Certificate Transparency SCT list",
     "1.3.6.1.5.5.7.3.1": "id-kp-serverAuth",
     "1.3.6.1.5.5.7.3.2": "id-kp-clientAuth",
     "1.3.6.1.5.5.7.3.3": "id-kp-codeSigning",
@@ -60,7 +59,7 @@ EXTENSION_NAMES = {
     "2.5.29.37": "extKeyUsage",
     "2.5.29.54": "inhibitAnyPolicy",
     "1.3.6.1.5.5.7.1.1": "authorityInfoAccess",
-    "1.3.6.1.4.1.11129.2.4.2": " SCT list",
+    "1.3.6.1.4.1.11129.2.4.2": "Certificate Transparency SCT list",
 }
 
 
@@ -111,8 +110,13 @@ def _read_time(value: bytes, tag: int) -> str:
     try:
         if tag == 0x17:  # UTCTime: YYMMDDHHMMSSZ
             moment = datetime.datetime.strptime(text, "%y%m%d%H%M%SZ")
-            if moment.year < 1950:
-                moment = moment.replace(year=moment.year + 100)
+            # RFC 5280 sliding window: YY 50-99 -> 19xx, YY 00-49 -> 20xx.
+            # Python's %y maps 00-68 -> 20xx and 69-99 -> 19xx, which
+            # contradicts the RFC for 50-68; apply the rule explicitly.
+            yy = moment.year % 100
+            expected = 1900 + yy if yy >= 50 else 2000 + yy
+            if moment.year != expected:
+                moment = moment.replace(year=expected)
             return f"{moment:%Y-%m-%d %H:%M:%S} UTC"
         if tag == 0x18:  # GeneralizedTime: YYYYMMDDHHMMSSZ
             moment = datetime.datetime.strptime(text, "%Y%m%d%H%M%SZ")
