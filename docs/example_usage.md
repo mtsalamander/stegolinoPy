@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-25 13:05
+Last updated: 2026-12-25 16:18
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
