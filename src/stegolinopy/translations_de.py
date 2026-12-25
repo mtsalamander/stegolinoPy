@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 12:43
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -246,7 +246,7 @@ TABLE: dict[str, str] = {
     "osi.map.tls.name": "TLS",
     "osi.map.tls.note": "Kryptografisches Protokoll für HTTP/HTTPS; Handshake auf L7, Datensätze über L6/L4",
     "osi.map.modules.name": "stegolinopy-Module",
-    "osi.map.modules.note": "portscan/banner/httpprobe/tlsprobe/snmp sprechen jeweils ein Anwendungsprotokoll",
+    "osi.map.modules.note": "jedes eingebaute Scan-Modul spricht ein Anwendungsprotokoll",
     "osi.map.tls_records.name": "TLS-Datensätze (Verschlüsselung)",
     "osi.map.tls_records.note": "Cipher-Suiten verschlüsseln/authentifizieren Anwendungsdaten",
     "osi.map.asn1.name": "ASN.1 / BER (SNMP)",
@@ -337,13 +337,36 @@ TABLE: dict[str, str] = {
         "(UDP/5353) und den NetBIOS-Namensdienst (UDP/137) ab und meldet, was antwortet. "
         "Stille ist auf Hosts ohne diese Dienste normal; unbeantwortete Abfragen blockieren nie."
     ),
+    "help.sshprobe": (
+        "Lauscht ein SSH-Server, und welche Algorithmen bietet er an? Sendet eine "
+        "Client-Identität, liest das Server-Banner und dekodiert das KEXINIT: angebotene "
+        "Schlüssel austausch-, Cipher-, MAC- und Kompressionsalgorithmen."
+    ),
+    "help.ntpprobe": (
+        "Ist dieser Host ein NTP-Server, und wie genau ist er? Sendet eine Mode-3-Client-"
+        "Anfrage an UDP/123 und meldet Stratum, Abfrageintervall, Präzision und Referenzuhr."
+    ),
+    "help.quicprobe": (
+        "Spricht der Host QUIC/HTTP-3? Sendet eine Long-Header-Initial-Sonde an UDP/443 und "
+        "dekodiert jede Version-Negotiation- oder Initial-Antwort. Echte QUIC-Server verwerfen "
+        "Sonden ohne vollständigen Handshake oft; Stille ist normal."
+    ),
+    "help.wsprobe": (
+        "Akzeptiert dieser HTTP-Server WebSocket-Upgrades? Sendet eine RFC-6455-Upgrade-Anfrage "
+        "und meldet die Antwort des Servers (101 Switching Protocols oder einen Fehlerstatus)."
+    ),
+    "help.dnsprobe": (
+        "Ist dieser Host ein DNS-Resolver, und was antwortet er? Sendet eine Standard-A-Daten-"
+        "Anfrage an UDP/53 und meldet RCODE, Antworten und Rekursionsverhalten — praktisch zum "
+        "Finden offener Resolver und DNS-Filterung."
+    ),
     "help.custom": "eigenes Modul (keine integrierte Erklärung)",
     # --- control tooltips ---
     "help.start_scan": "Scan starten (Cmd/Ctrl+Enter)",
     "help.stop": "Laufenden Scan abbrechen (Esc)",
     "help.theme": "Zwischen hellem und dunklem Farbschema wechseln",
     "help.self_test": "Eingebauten lokalen Loopback-Server Ende-zu-Ende scannen",
-    "help.run_tests": "pytest-Testsuite als Subprozess ausführen",
+    "help.run_tests": "pytest-Testsuite ausführen und die Ausgabe in einem eigenen Fenster streamen",
     "help.flow": "Animierter Protokoll-Ablauf für das gewählte Modul",
     "help.pipeline": "Animierte Analyse-Pipeline + Daten-Explorer",
     "help.osi_model": "ISO/OSI-7-Schichten-Lehrfenster",
@@ -371,6 +394,13 @@ TABLE: dict[str, str] = {
     "summary.discovery_ssdp": "SSDP/UPnP-Gerät: {server} (ST: {st})",
     "summary.discovery_mdns": "mDNS-Name(n): {names}",
     "summary.discovery_netbios": "NetBIOS: {count} Name(n): {names}",
+    # --- protocol probe modules (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe) ---
+    "summary.sshprobe_banner": "SSH-Banner: {banner}",
+    "summary.sshprobe_kex": "KEXINIT erster Algorithmus: {kex}",
+    "summary.ntp_server": "NTP-Server: Stratum {stratum}, Modus {mode}, Ref {ref}",
+    "summary.quic_response": "QUIC-{ptype}-Paket, Version {version}",
+    "summary.wsprobe_status": "WebSocket-Sonde: {status}",
+    "summary.dnsprobe_answer": "DNS {rcode} für {query}",
     # --- CVE lookup module ---
     "summary.cve": "{id} [{severity}, CVSS {score}]: {description}",
     "summary.cve_query": "NVD-Abfrage für {product} {version}: {count} passende CVE(s)",
@@ -435,6 +465,17 @@ TABLE: dict[str, str] = {
     "flow.discovery_nbns": "NBNS Node-Status-Anfrage: QTYPE 0x0021 (UDP/137)",
     "flow.discovery_nbns_resp": "NBNS-Antwort: registrierte Namentabelle + MAC-Adresse",
     "flow.banner_read": "Service-Banner-Bytes vom offenen Port gelesen",
+    "flow.sshprobe_identity": "SSH-Client-Identitätsstring: SSH-2.0-stegolinopy_probe",
+    "flow.sshprobe_banner": "SSH-Server-Banner: die Softwareversion des Gegenstücks",
+    "flow.sshprobe_kexinit": "SSH-KEXINIT: angebotene Schlüssel austausch-, Cipher-, MAC- und Kompressionsalgorithmen",
+    "flow.ntp_request": "NTP-Client-Anfrage: Mode 3, Version 4, Sende-Zeitstempel (UDP/123)",
+    "flow.ntp_response": "NTP-Server-Antwort: Stratum, Abfrageintervall, Präzision, Referenzuhr, Zeitstempel",
+    "flow.quic_probe": "QUIC-Long-Header-Initial-Sonde mit zufälligen Connection-IDs (UDP/443)",
+    "flow.quic_response": "Server antwortet mit Version Negotiation, Initial oder bleibt still",
+    "flow.ws_upgrade": "HTTP-GET mit Upgrade: websocket, Sec-WebSocket-Key, Version 13",
+    "flow.ws_response": "Server akzeptiert (101 Switching Protocols) oder lehnt ab (z. B. 400/426)",
+    "flow.dnsprobe_query": "DNS-Abfrage: A-Datensatz für den Sonden-Namen (UDP/53, Rekursion gewünscht)",
+    "flow.dnsprobe_answer": "DNS-Antwort: RCODE, Antwort- und Autoritäts-Datensätze",
     "flow.http_head": "HTTP/1.1-Anfrage: HEAD / mit Host-Header",
     "flow.http_200": "HTTP-Antwort: Statuszeile und Header",
     "flow.tls_clienthello": "TLS: Client-Version, Cipher-Suiten, SNI",
@@ -447,6 +488,12 @@ TABLE: dict[str, str] = {
     "flow.app_data": "verschlüsselte Anwendungsdaten (z. B. HTTP-Anfrage)",
     "flow.tcp_fin_close": "Verbindung geschlossen",
     "flow.lane_no_step": "[{lane}] Spur (kein Schritt in der Warteschlange)",
+    # --- Test-Runner ---
+    "testrunner.title": "stegolinopy - Test-Runner",
+    "testrunner.done_ok": "Pytest beendet: alle Tests bestanden (Exit 0).",
+    "testrunner.done_fail": "Pytest beendet mit Exit-Code {code}.",
+    "testrunner.stopped": "Vom Benutzer angehalten.",
+    "testrunner.close": "Schließen",
     # --- pipeline animator ---
     "pipeline.title": "stegolinopy - Analyse-Pipeline",
     "pipeline.targets_queued": "{count} Ziel(e) in der Warteschlange; drücke Abspielen, um die Pipeline zu animieren",
@@ -598,6 +645,14 @@ TABLE: dict[str, str] = {
     "flow.label.tcp_fin": "FIN",
     "flow.label.tcp_fin_rst": "FIN/RST",
     "flow.label.banner": "Banner",
+    "flow.label.ssh_identity": "Client-Identität",
+    "flow.label.ssh_kexinit": "KEXINIT",
+    "flow.label.ntp_request": "NTP-Anfrage",
+    "flow.label.ntp_response": "NTP-Antwort",
+    "flow.label.quic_probe": "Initial-Sonde",
+    "flow.label.quic_response": "QUIC-Antwort",
+    "flow.label.ws_upgrade_request": "WS-Upgrade",
+    "flow.label.ws_upgrade_response": "101 / Fehler",
     # --- flow directions (display labels; internals keep the raw form) ---
     "flow.dir.client_to_server": "client -> server",
     "flow.dir.server_to_client": "server -> client",

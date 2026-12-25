@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-25 10:40
+Last updated: 2026-12-25 13:05
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -29,7 +29,7 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 
 stegolinopy is a modular network scanner built on the Python standard library — zero runtime
 dependencies for the scanner itself; the GUIs use the optional `customtkinter` extra for a
-modern look and fall back to classic ttk styling when it is not installed. It ships eleven
+modern look and fall back to classic ttk styling when it is not installed. It ships sixteen
 built-in scan modules:
 
 | Module | Scope | What it does | Captures wire bytes? |
@@ -45,11 +45,17 @@ built-in scan modules:
 | `rdns` | host | Reverse (PTR) + forward DNS resolution of every target, both directions cross-checked | no |
 | `osfingerprint` | host | OS family guess from IP TTL (initial TTL 64/128/255) + OS-revealing service banners | no |
 | `discovery` | host | SSDP/UPnP (UDP/1900), mDNS PTR (UDP/5353) and NetBIOS name service (UDP/137) probes | yes |
+| `sshprobe` | host:port | SSH server identification: banner + KEXINIT algorithm analysis | yes |
+| `ntpprobe` | host | NTP mode-3 client probe (UDP/123): stratum, poll, precision, reference clock | yes |
+| `quicprobe` | host | QUIC long-header Initial probe (UDP/443) | yes |
+| `wsprobe` | host:port | WebSocket upgrade probe (RFC 6455 handshake) | yes |
+| `dnsprobe` | host | DNS resolver probe (UDP/53): A query, RCODE / answer analysis | yes |
 
 **Scope** matters: host-scoped modules (`icmp`, `arpscan`, `rdns`, `osfingerprint`,
-`discovery`) report nothing for targets with an explicit port, and silence (no finding) is
+`discovery`, `ntpprobe`, `quicprobe`, `dnsprobe`) report nothing for targets with an explicit
+port, and silence (no finding) is
 normal when a host does not answer. Port-scoped modules (`portscan`, `banner`, `httpprobe`,
-`tlsprobe`, `snmp`, `cve`) only run against `host:port` targets.
+`tlsprobe`, `snmp`, `cve`, `sshprobe`, `wsprobe`) only run against `host:port` targets.
 
 Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in the GUI.
 
@@ -89,7 +95,7 @@ Sanity check everything works:
 
 ```bash
 stegolinopy --self-test
-# Self-test OK: 1 findings against local server
+# Self-test OK: 3 findings against local server
 ```
 
 This spins up a loopback server, scans it with every registered module, and prints the findings — no network access required.
@@ -207,6 +213,7 @@ Environment variables (all optional):
 | `STEGOLINOPYPY_LOG_LEVEL` | Logging level: name (`debug`) or number (`10`); overrides the `--verbose` default |
 | `NVD_API_KEY` | NVD API 2.0 key — lifts the CVE rate limit from ~5 to ~50 requests/30 s; never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button find the repository when running from an installed package |
+| `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests (they open real windows); excluded by default |
 
 ## 6. The GUI tour
 
@@ -236,14 +243,14 @@ Keyboard shortcuts: `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings
 
 Tips:
 
-- The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, `tlsprobe`, `snmp`, and `discovery` carry real wire captures.
+- The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe` and `dnsprobe` carry real wire captures.
 - **Double-click** a row (or select it and press `Analyze`) to open the analysis pane. Double-click a **CVE** row for the full NVD detail window.
 - Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
 - The **galloping stegosaurus** is your scan-in-progress indicator: when it stops galloping, the scan is done.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively via `ScanContext`.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
-- The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **Findings per OSI layer** row below the table shows a live count per layer — click a layer button to filter the table to that layer, click again to clear. The **OSI Model** button opens a window that explains each layer.
-- **Run Tests** executes `pytest tests/` as a subprocess and shows the output — the test suite uses real local servers, no mocks.
+- The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
+- **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
 
 ## 7. The protocol dataflow animation
 
@@ -270,7 +277,7 @@ The GUI's **Pipeline** button opens it with the current scan's targets/findings;
 
 ## 9. Analyzing captured bytes
 
-Every finding from `banner`, `httpprobe`, `tlsprobe`, `snmp`, and `discovery` carries the genuine bytes that flowed on the wire (where the protocol transfers them). `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
+Every finding from `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe` and `dnsprobe` carries the genuine bytes that flowed on the wire (where the protocol transfers them). `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
 
 ![Analysis pane](img/analysis.png)
 
@@ -387,10 +394,15 @@ ruff check src/ tests/ docs/make_images.py
 mypy
 bandit --quiet --recursive src/
 vulture src/stegolinopy
-pytest tests/ -v --cov=stegolinopy --cov-report=term-missing
+STEGOLINOPYPY_GUI_TESTS=1 pytest tests/ -v --cov=stegolinopy --cov-report=term-missing
 ```
 
-GUI tests need a display; on headless machines they skip (CI uses `xvfb-run` on Ubuntu to keep them).
+GUI tests are excluded from a plain `pytest tests/` run (they open real
+windows and would scramble the desktop); set `STEGOLINOPYPY_GUI_TESTS=1`
+to include them, which the coverage gate needs — without them, gui.py
+coverage drops the total below the 65% fail-under. They also need a
+display; on headless machines they skip anyway (CI uses `xvfb-run` on
+Ubuntu to keep them).
 
 ## 13. Troubleshooting
 

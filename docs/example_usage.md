@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-25 10:40
+Last updated: 2026-12-25 13:05
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -13,6 +13,7 @@ This is the exhaustive reference: every CLI flag, exit code, environment variabl
 - [Built-in modules](#built-in-modules)
 - [CVE lookup module](#cve-lookup-module)
 - [Host detail modules: rdns, osfingerprint, discovery](#host-detail-modules-rdns-osfingerprint-discovery)
+- [Protocol probe modules: sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe](#protocol-probe-modules-sshprobe-ntpprobe-quicprobe-wsprobe-dnsprobe)
 - [GUI](#gui)
 - [Interface language (i18n)](#interface-language-i18n)
 - [Protocol dataflow animation](#protocol-dataflow-animation)
@@ -88,6 +89,7 @@ stegolinopy --osi-model
 | `STEGOLINOPYPY_LOG_LEVEL` | Logging level by name (`debug`) or number (`10`); overrides the `--verbose` default |
 | `NVD_API_KEY` | NVD API 2.0 key; lifts the CVE rate limit (~5 → ~50 requests/30 s). Never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button locate the repo from an installed package |
+| `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
 
 ## Scan restriction policy
 
@@ -116,6 +118,11 @@ Evaluation order per target: **deny list → allow list → mode**. The GUI mirr
 | `rdns` | host | Reverse + forward DNS | no | PTR behind each IP, then A records behind the name — cross-checked; resolver errors swallowed |
 | `osfingerprint` | host | OS family estimate | no | TTL heuristic (64/128/255) + OS-revealing banners; signals vote, plurality wins; confidence high/medium/low |
 | `discovery` | host | SSDP/UPnP, mDNS, NetBIOS | yes | Three unprivileged UDP probes run concurrently; one finding per answering service |
+| `sshprobe` | host:port | SSH identification + KEXINIT | yes | Banner + first transport packet; decodes all ten algorithm lists |
+| `ntpprobe` | host | NTP mode-3 client probe | yes | UDP/123; stratum, poll interval, precision, reference clock |
+| `quicprobe` | host | QUIC long-header Initial probe | yes | UDP/443; silence is normal — real servers drop probes without a full handshake |
+| `wsprobe` | host:port | WebSocket upgrade (RFC 6455) | yes | TLS automatically on 443/8443, like httpprobe |
+| `dnsprobe` | host | DNS resolver probe | yes | UDP/53; standard A query, RCODE / answer-record analysis |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer.
 
@@ -144,6 +151,23 @@ Three host-level modules add name/identity dimensions that port and banner findi
 stegolinopy 192.168.1.0/24 -p 22,80,443
 ```
 
+## Protocol probe modules: sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe
+
+Five byte-level protocol probes turn the parser layer into end-to-end analysis: each one speaks a real protocol on the wire, captures the reply, and decodes it with the matching parser from `stegolinopy.analysis`:
+
+- **sshprobe** — connects to a `host:port`, sends the client identity `SSH-2.0-stegolinopy_probe`, reads the server banner, then decodes the server's first transport packet (the KEXINIT, `SSH_MSG_KEXINIT`): all ten algorithm lists (key exchange, host key, encryption, MAC, compression, in both directions). Non-SSH services produce nothing.
+- **ntpprobe** — sends a mode-3 NTPv4 client request to UDP/123 and reports stratum, poll interval, precision, reference clock and timestamps from the reply.
+- **quicprobe** — sends a syntactically plausible long-header Initial packet (version 1, random connection IDs) to UDP/443 and decodes any Version Negotiation or Initial reply. Silence is normal: real QUIC servers drop probes that never complete a handshake.
+- **wsprobe** — sends an RFC 6455 upgrade request (`GET /` + `Upgrade: websocket` + `Sec-WebSocket-Key`/`Version: 13`) and reports the answer: 101 Switching Protocols or a refusal such as 400/426. TLS is used automatically on 443/8443, like httpprobe.
+- **dnsprobe** — sends a standard A-record query (recursion desired) to UDP/53 and reports the RCODE, question and answer records — handy for spotting open resolvers and DNS filtering. The probe name is a module attribute (`query_name`, default `example.com`).
+
+The UDP probes are host-scoped (they report nothing for targets with an explicit port); sshprobe and wsprobe are port-scoped. All five attach the raw reply bytes as a capture, so the analysis pane shows the decoded layer tree (SSH KEXINIT / NTP / QUIC / WebSocket / DNS).
+
+```bash
+# The five protocol probes alongside the classic modules
+stegolinopy 192.168.1.1 -p 22,80,443
+```
+
 ## GUI
 
 ```bash
@@ -156,7 +180,7 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 | Stop | Cooperative cancellation of the running scan (`Esc`) |
 | Scan restriction | Segmented control: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | Self-Test | Runs all selected modules against a local loopback server |
-| Run Tests | Executes `pytest tests/` and shows the output |
+| Run Tests | Opens a dedicated window streaming `pytest tests/` output live |
 | Flow | Opens the animated protocol dataflow window |
 | Pipeline | Opens the analysis-pipeline animation + data explorer |
 | OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and stegolinopy components, plus the findings from the last scan run at the selected layer) |
@@ -166,7 +190,7 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 
 Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
 
-The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The **Findings per OSI layer** row (one button per layer L1-L7) shows live per-layer counts; click a layer button to filter the table to that layer, click again to clear. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
+The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
 
 ## Interface language (i18n)
 

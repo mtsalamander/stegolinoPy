@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 12:43
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -163,6 +163,33 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
             Step("UDP", "server->client", tr("flow.label.mdns_response"), tr("flow.discovery_mdns_resp")),
             Step("UDP", "client->server", tr("flow.label.nbns_query"), tr("flow.discovery_nbns")),
             Step("UDP", "server->client", tr("flow.label.nbns_response"), tr("flow.discovery_nbns_resp")),
+        ]
+    if module_name == "sshprobe":
+        return [
+            Step("TCP", "client->server", tr("flow.label.ssh_identity"), tr("flow.sshprobe_identity")),
+            Step("APP", "server->client", tr("flow.label.banner"), tr("flow.sshprobe_banner")),
+            Step("APP", "server->client", tr("flow.label.ssh_kexinit"), tr("flow.sshprobe_kexinit")),
+        ]
+    if module_name == "ntpprobe":
+        return [
+            Step("UDP", "client->server", tr("flow.label.ntp_request"), tr("flow.ntp_request")),
+            Step("UDP", "server->client", tr("flow.label.ntp_response"), tr("flow.ntp_response")),
+        ]
+    if module_name == "quicprobe":
+        return [
+            Step("UDP", "client->server", tr("flow.label.quic_probe"), tr("flow.quic_probe")),
+            Step("UDP", "server->client", tr("flow.label.quic_response"), tr("flow.quic_response")),
+        ]
+    if module_name == "wsprobe":
+        return [
+            Step("HTTP", "client->server", tr("flow.label.ws_upgrade_request"), tr("flow.ws_upgrade")),
+            Step("HTTP", "server->client", tr("flow.label.ws_upgrade_response"), tr("flow.ws_response")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "dnsprobe":
+        return [
+            Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dnsprobe_query")),
+            Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dnsprobe_answer")),
         ]
 
     steps: list[Step] = []

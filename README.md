@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-25 10:40
+Last updated: 2026-12-25 13:05
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -47,7 +47,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 |---|---|---|
 | **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads / header sanitisation for module authors |
 | **engine/** | `targets.py`, `runner.py`, `restriction.py`, `selftest.py` | Orchestration: target/ports/CIDR parsing, bounded-concurrency scan runner with cooperative cancellation, scan-restriction policy, loopback self-test |
-| **modules/** | one file per scan type | Each scan type is an independent module (11 built-in, see [Built-in modules](#built-in-modules)) |
+| **modules/** | one file per scan type | Each scan type is an independent module (16 built-in, see [Built-in modules](#built-in-modules)) |
 | **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, Tkinter hexdump/layer-tree views |
 | **output/** | `reporters.py` | Report formatters (human-readable text, JSON) |
 | **GUI** | `gui.py`, `gui_flow.py`, `gui_analysis.py`, `gui_osi.py` | Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window |
@@ -60,7 +60,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 
 Four dataclasses define everything that flows through the system (`src/stegolinopy/core/models.py`):
 
-- **`Target`** — frozen `(host, port | None)` pair produced by `parse_targets()`. `port=None` means host-scoped (used by `rdns`, `osfingerprint`, `discovery`, `arpscan`, `icmp`).
+- **`Target`** — frozen `(host, port | None)` pair produced by `parse_targets()`. `port=None` means host-scoped (used by `rdns`, `osfingerprint`, `discovery`, `arpscan`, `icmp`, `ntpprobe`, `quicprobe`, `dnsprobe`).
 - **`Finding`** — one observation: `module`, `target`, `severity`, `summary`, JSON-serializable `data` dict, optional `capture` (raw wire bytes) and `frames` (per-segment `(direction, size)` records). `to_json()` hex-encodes the capture and adds the OSI layer number.
 - **`ScanReport`** — aggregates `targets` + `findings` for a run; `to_json()` for export.
 - **`ScanContext`** — per-run shared state: `timeout`, `ssl_context`, `concurrency`, cooperative cancellation (`cancel()` / `check()` — modules call `check()` in loops and raise `CancelledError`).
@@ -148,6 +148,7 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 | `STEGOLINOPYPY_LOG_LEVEL` | Logging level: name (`debug`, `info`, ...) or number (`10`, `20`, ...); overrides the `--verbose` default |
 | `NVD_API_KEY` | API key for the NVD CVE API 2.0; lifts the unauthenticated rate limit from ~5 requests/30 s to ~50 requests/30 s. Never logged, never echoed in errors |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Used by the GUI's **Run Tests** button to locate the repository when running from an installed package |
+| `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
 
 ### CVE module & NVD rate limits
 
@@ -183,7 +184,7 @@ Features:
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`
 - **Self-Test** — runs all selected modules against a local server
-- **Run Tests** — executes `pytest tests/` as a subprocess and shows output
+- **Run Tests** — opens a dedicated window that runs `pytest tests/` and streams the output live; the main window stays fully usable (scans can run while the suite goes)
 - **Flow** — animated client/server protocol dataflow window (click a lane to explain the step)
 - **Pipeline** — analysis-pipeline animation + data explorer (see below)
 - **OSI model** — the 7-layer model with every protocol stegolinopy speaks mapped onto it (see "ISO/OSI model" below)
@@ -191,11 +192,11 @@ Features:
 - **Export JSON** — full report including hex-encoded captures
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
-- **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan). Both share the same model, sorting and severity colours.
+- **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe). Both share the same model, sorting and severity colours.
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
-- **Findings per OSI layer** — one button per layer (L1-L7) shows a live count of findings observed there; click one to filter the table to that layer, click again to clear.
+- **Findings per OSI layer** — the OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there in its detail pane.
 
-Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`); `portscan` and `icmp` only check liveness.
+Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`); `portscan` and `icmp` only check liveness.
 
 ### Protocol dataflow animation
 
@@ -270,6 +271,11 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 | **rdns** | host | Reverse/forward DNS resolution (PTR record behind each target IP, plus the A records behind the resulting hostname — both directions cross-checked) | no |
 | **osfingerprint** | host | OS family estimation (IP TTL heuristic — initial TTL 64/128/255 — combined with OS-revealing service banners) | no |
 | **discovery** | host | Local discovery services (SSDP/UPnP M-SEARCH on UDP/1900, mDNS PTR query on UDP/5353, NetBIOS node-status on UDP/137) | yes |
+| **sshprobe** | host:port | SSH server identification: client identity string, server banner, KEXINIT algorithm analysis (key exchange, cipher, MAC, compression) | yes |
+| **ntpprobe** | host | NTP mode-3 client probe (UDP/123): stratum, poll interval, precision, reference clock | yes |
+| **quicprobe** | host | QUIC long-header Initial probe (UDP/443): decodes Version Negotiation / Initial replies | yes |
+| **wsprobe** | host:port | WebSocket upgrade probe (RFC 6455 handshake; TLS automatically on 443/8443) | yes |
+| **dnsprobe** | host | DNS resolver probe (UDP/53): standard A query, RCODE / answer-record analysis | yes |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer. The GUI's module checkboxes are generated from the registry automatically.
 

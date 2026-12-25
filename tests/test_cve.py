@@ -1,5 +1,5 @@
 """Tests for the NVD analysis layer (analysis/nvd.py) and the cve scan module.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 14:20
 
 What it is for:
     Verifies service->CPE product mapping, banner version extraction,
@@ -18,6 +18,8 @@ Flow:
 # ------------------------------------------------------------------------------
 
 from __future__ import annotations
+
+import os
 
 import pytest
 
@@ -372,7 +374,13 @@ async def test_cve_module_in_full_run() -> None:
 
 
 def _gui_app():
-    """Create the main window, skipping when no display is available."""
+    """Create the main window; skip unless GUI tests are opted in.
+
+    GUI tests open real windows and would scramble the desktop, so they
+    are excluded unless STEGOLINOPYPY_GUI_TESTS is set.
+    """
+    if not os.environ.get("STEGOLINOPYPY_GUI_TESTS"):
+        pytest.skip("GUI tests excluded by default; set STEGOLINOPYPY_GUI_TESTS=1 to run them")
     pytest.importorskip("tkinter")
     from stegolinopy.gui import App
 

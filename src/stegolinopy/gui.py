@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 14:05
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -15,8 +15,9 @@ Flow:
        capture; "Flow" opens gui_flow.FlowAnimator for the protocol steps;
        "Pipeline" opens gui_analysis.PipelineAnimator for the analysis
        pipeline animation + data explorer.
-    4. Self-Test scans a local loopback server; Run Tests shells out to
-       pytest; Export JSON writes the report to disk.
+    4. Self-Test scans a local loopback server; Run Tests opens a
+       dedicated window streaming pytest output (gui_testrunner);
+       Export JSON writes the report to disk.
     - Row identity: findings keep their own list position, and each tree row
       carries a "_findings:N" iid so selection maps back to the right finding
       even while the table is sorted.
@@ -37,9 +38,7 @@ import asyncio
 import ipaddress
 import json
 import logging
-import os
 import queue
-import subprocess  # nosec B404
 import sys
 import threading
 import time
@@ -58,6 +57,7 @@ from stegolinopy.gui_common import ScanActivityCanvas, set_text
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_osi import OsIModelWindow
 from stegolinopy.gui_scroll import ScrollablePage
+from stegolinopy.gui_testrunner import TestRunnerWindow
 from stegolinopy.gui_theme import apply_theme
 from stegolinopy.i18n import (
     add_language_observer,
@@ -98,7 +98,18 @@ _MODULE_ICON = {
     "rdns": "\U0001f4c7",     # 📇
     "osfingerprint": "\U0001f9ec",  # 🧬
     "discovery": "\U0001f4e1",       # 📡
+    "sshprobe": "\U0001f511",        # 🔑
+    "ntpprobe": "\U0001f551",        # 🕑
+    "quicprobe": "\U0001f680",       # 🚀
+    "wsprobe": "\U0001f504",          # 🔄
+    "dnsprobe": "\U0001f30d",        # 🌍
 }
+
+#: Maximum module checkboxes per row in the control bar. Bounding the row
+#: width (instead of splitting the boxes into ever-wider halves) is what
+#: keeps the action/tool buttons on screen as the registry grows: extra
+#: modules add grid rows (the abundant axis), not strip width.
+_MODULE_ROW_CAP = 6
 
 #: Emoji prefix per tool button, keyed by the tr() label key.
 _TOOL_ICON = {
@@ -137,6 +148,11 @@ _MODULE_HELP_KEYS = {
     "rdns": "help.rdns",
     "osfingerprint": "help.osfingerprint",
     "discovery": "help.discovery",
+    "sshprobe": "help.sshprobe",
+    "ntpprobe": "help.ntpprobe",
+    "quicprobe": "help.quicprobe",
+    "wsprobe": "help.wsprobe",
+    "dnsprobe": "help.dnsprobe",
 }
 
 _PRESET_HELP_KEYS = {
@@ -266,6 +282,7 @@ class App(tk.Tk):
         # Open CVE detail windows keyed by id(finding); value keeps the finding
         # itself so a reused id (after GC) can never match the wrong window.
         self._cve_detail_windows: dict[int, tuple[tk.Toplevel, Finding]] = {}
+        self._test_runner_window: TestRunnerWindow | None = None
         self._ctx: ScanContext | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._scanning = False
@@ -496,8 +513,8 @@ class App(tk.Tk):
 
         # ---- scan control bar: modules + primary actions + tools ---------------------
         # Everything that triggers or configures a scan lives on one row: module
-        # checkboxes (wrapped into a 2-row grid), the primary actions, and the
-        # tool buttons. One dense strip instead of three.
+        # checkboxes (wrapped into rows of at most _MODULE_ROW_CAP), the primary
+        # actions, and the tool buttons. One dense strip instead of three.
         control = ttk.Frame(body, padding=(8, 4, 8, 0))
         control.pack(fill="x")
         modules = ttk.LabelFrame(control, text=tr("modules_frame"), style="Card.TLabelframe")
@@ -506,7 +523,11 @@ class App(tk.Tk):
         module_row = ttk.Frame(modules, style="Card.TFrame")
         module_row.grid(row=0, column=0, sticky="ew")
         names = self._registry.names()
-        per_row = max(1, (len(names) + 1) // 2)
+        # Balanced rows of at most _MODULE_ROW_CAP boxes: the strip keeps a
+        # bounded width so the actions/tools frames packed after it always fit
+        # beside it, whatever the registry size.
+        rows = max(1, -(-len(names) // _MODULE_ROW_CAP))
+        per_row = max(1, -(-len(names) // rows))
         for i, name in enumerate(names):
             var = tk.BooleanVar(value=True)
             self._module_vars[name] = var
@@ -570,8 +591,8 @@ class App(tk.Tk):
         self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
 
         # ---- bottom: compact inspector strip ---------------------------------------
-        # Details + help share one row; protocol analysis + OSI filters share the
-        # next. Keeps the findings table (the main content) tall.
+        # Details + help share one row; the protocol-analysis pane (hexdump +
+        # layer tree) fills the next. Keeps the findings table (the main content) tall.
         bottom = ttk.Frame(body)
         bottom.pack(fill="x", padx=8, pady=(4, 0))
         bottom.columnconfigure(0, weight=3)
@@ -935,8 +956,6 @@ class App(tk.Tk):
                     self._on_progress(*payload)
                 elif kind == "done":
                     self._on_done(payload)
-                elif kind == "test_output":
-                    self._on_test_output(payload)
                 elif kind == "status":
                     self._set_status(payload)
                 elif kind == "error":
@@ -1112,9 +1131,6 @@ class App(tk.Tk):
         elapsed = time.monotonic() - getattr(self, "_scan_start", time.monotonic())
         self._set_status(tr("scan_done", done=self._scan_done, total=self._scan_total, elapsed=elapsed))
         self._show_help(tr("scan_finished_help", count=count))
-
-    def _on_test_output(self, output: str) -> None:
-        set_text(self.detail, output)
 
     def _on_error(self, message: str) -> None:
         self._scanning = False
@@ -1340,40 +1356,21 @@ class App(tk.Tk):
         threading.Thread(target=self._self_test_worker, daemon=True).start()
 
     def _start_test_runner(self) -> None:
-        if self._scanning:
-            messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
-            return
-        self._scanning = True
-        self._set_start_enabled(False)
-        self._start_progress()
-        self.activity.start()
-        self._set_status(tr("running_pytest"))
-        threading.Thread(target=self._test_runner_worker, daemon=True).start()
+        """Open the dedicated test-runner window (or refocus an open one).
 
-    def _test_runner_worker(self) -> None:
-        try:
-            # Prefer an explicit project root (env override or CWD with tests/),
-            # falling back to the source-tree layout next to this file.
-            candidates = []
-            if os.environ.get("STEGOLINOPYPY_PROJECT_ROOT"):
-                candidates.append(os.environ["STEGOLINOPYPY_PROJECT_ROOT"])
-            candidates.append(os.getcwd())
-            candidates.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-            project_root = next((c for c in candidates if os.path.isdir(os.path.join(c, "tests"))), None)
-            if project_root is None:
-                self._queue.put(("error", tr("pytest_not_found")))
-                return
-            result = subprocess.run(  # nosec B603
-                [sys.executable, "-m", "pytest", "tests/", "-v", "--tb=short"],
-                cwd=project_root,
-                capture_output=True,
-                text=True,
-            )
-            output = result.stdout + result.stderr
-            self._queue.put(("test_output", output))
-            self._queue.put(("done", result.returncode))
-        except Exception as exc:
-            self._queue.put(("error", tr("test_runner_failed", error=exc)))
+        The window runs pytest in a subprocess and streams the output
+        itself; the main window's scan state is deliberately untouched,
+        so scans can run while the test suite is going.
+        """
+        win = self._test_runner_window
+        if win is not None and win.winfo_exists():
+            win.lift()
+            win.focus_force()
+            return
+        self._test_runner_window = TestRunnerWindow(self, on_close=self._forget_test_runner_window)
+
+    def _forget_test_runner_window(self) -> None:
+        self._test_runner_window = None
 
     def _self_test_worker(self) -> None:
         try:

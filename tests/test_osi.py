@@ -36,6 +36,11 @@ _EXPECTED = {
     "rdns": 7,         # DNS PTR/A lookups -> Application
     "osfingerprint": 3,  # IP TTL heuristic -> Network
     "discovery": 7,    # SSDP/mDNS/NetBIOS discovery -> Application
+    "sshprobe": 7,      # SSH banner + KEXINIT -> Application
+    "ntpprobe": 7,      # NTP mode/stratum -> Application
+    "quicprobe": 7,     # QUIC long header -> Application
+    "wsprobe": 7,       # WebSocket upgrade handshake -> Application
+    "dnsprobe": 7,      # DNS query/response -> Application
 }
 
 

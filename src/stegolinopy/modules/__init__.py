@@ -1,12 +1,13 @@
 """Built-in scan modules and the default registry.
-Last updated: 2026-12-24 12:00
+Last updated: 2026-12-25 12:43
 
 What it is for:
     The module home: one file per scan type (portscan, banner, httpprobe,
-    tlsprobe, icmp, snmp, arpscan, cve, rdns, osfingerprint, discovery),
-    all sharing the ScanModule contract from core.module. Adding a new scan
-    type means adding a file here and registering it in default_registry()
-    — the engine and GUI pick it up automatically.
+    tlsprobe, icmp, snmp, arpscan, cve, rdns, osfingerprint, discovery,
+    sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe), all sharing the
+    ScanModule contract from core.module. Adding a new scan type means
+    adding a file here and registering it in default_registry() — the engine
+    and GUI pick it up automatically.
 
 Flow:
     default_registry() builds a ModuleRegistry pre-loaded with all built-in
@@ -25,13 +26,18 @@ from .arpscan import ArpScanModule
 from .banner import BannerGrabModule
 from .cve import CveScanModule
 from .discovery import DiscoveryModule
+from .dnsprobe import DnsProbeModule
 from .httpprobe import HttpProbeModule
 from .icmp import IcmpPingModule
+from .ntpprobe import NtpProbeModule
 from .osfingerprint import OsFingerprintModule
 from .portscan import PortScanModule
+from .quicprobe import QuicProbeModule
 from .rdns import RdnsModule
 from .snmp import SnmpProbeModule
+from .sshprobe import SshProbeModule
 from .tlsprobe import TlsProbeModule
+from .wsprobe import WsProbeModule
 
 
 def default_registry() -> ModuleRegistry:
@@ -48,4 +54,9 @@ def default_registry() -> ModuleRegistry:
     registry.register(RdnsModule())
     registry.register(OsFingerprintModule())
     registry.register(DiscoveryModule())
+    registry.register(SshProbeModule())
+    registry.register(NtpProbeModule())
+    registry.register(QuicProbeModule())
+    registry.register(WsProbeModule())
+    registry.register(DnsProbeModule())
     return registry

@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-25 14:20
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -10,13 +10,17 @@ What it is for:
     sizing, and observer/widget cleanup so one test cannot poison the next.
 
 Flow:
-    Every widget test builds a real App() on the process's Tk interpreter,
-    stubs the messagebox (a real modal dialog would hang the suite), and
-    withdraws the window. An autouse fixture restores the light palette +
-    English between tests and asserts that no i18n/theme observer or scroll
-    page leaks. The pure-ttk fallback (customtkinter unavailable) is
-    exercised in a fresh subprocess, because the CTk import happens at
-    module-import time and cannot be undone in-process.
+    The whole module is excluded unless STEGOLINOPYPY_GUI_TESTS is set:
+    GUI tests open real windows and would scramble the desktop of
+    whoever runs the suite (including via the GUI's own Run Tests
+    button). With the env var set, every widget test builds a real
+    App() on the process's Tk interpreter, stubs the messagebox (a real
+    modal dialog would hang the suite), and withdraws the window. An
+    autouse fixture restores the light palette + English between tests
+    and asserts that no i18n/theme observer or scroll page leaks. The
+    pure-ttk fallback (customtkinter unavailable) is exercised in a
+    fresh subprocess, because the CTk import happens at module-import
+    time and cannot be undone in-process.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -28,19 +32,30 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import os
 import re
 import subprocess
 import sys
+import time
 import tkinter as tk
 import types
 from pathlib import Path
 
 import pytest
 
-from stegolinopy import gui, gui_scroll, gui_theme, i18n
+from stegolinopy import gui, gui_scroll, gui_testrunner, gui_theme, i18n
 from stegolinopy.core.models import Finding, ScanReport, Target
 from stegolinopy.translations_de import TABLE as DE_TABLE
 from stegolinopy.translations_en import TABLE as EN_TABLE
+
+# GUI tests open real windows (some fullscreen) and would scramble the
+# desktop of whoever runs the suite — including via the GUI's own Run
+# Tests button. They are excluded unless explicitly opted in.
+if not os.environ.get("STEGOLINOPYPY_GUI_TESTS"):
+    pytest.skip(
+        "GUI tests excluded by default; set STEGOLINOPYPY_GUI_TESTS=1 to run them",
+        allow_module_level=True,
+    )
 
 #: Amber marker the GUI uses to flag a module that produced findings.
 FLAG_COLOR = "#f59e0b"
@@ -1304,3 +1319,87 @@ def test_apply_ip_range_fills_targets_and_warns_on_garbage() -> None:
         assert app.host_var.get() == "192.168.1.1/32,192.168.1.2/31,192.168.1.4/30"
     finally:
         app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Test runner window (the Run Tests button)
+# ---------------------------------------------------------------------------
+
+
+def _wait_until(app, predicate, timeout: float = 30.0) -> bool:
+    """Pump the Tk event loop until predicate() holds, or timeout."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        app.update()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return bool(predicate())
+
+
+def test_find_project_root_env_override(monkeypatch, tmp_path) -> None:
+    (tmp_path / "tests").mkdir()
+    monkeypatch.setenv("STEGOLINOPYPY_PROJECT_ROOT", str(tmp_path))
+    assert gui_testrunner.find_project_root() == str(tmp_path)
+    monkeypatch.delenv("STEGOLINOPYPY_PROJECT_ROOT")
+    # Without the override the CWD (the repo, where pytest runs) has tests/.
+    assert gui_testrunner.find_project_root() is not None
+
+
+def test_test_runner_window_streams_output() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    win = gui_testrunner.TestRunnerWindow(
+        app, command=[sys.executable, "-c", "print('runner-marker-42')"]
+    )
+    try:
+        assert _wait_until(app, lambda: win._finished)
+        assert win._state == "ok"
+        assert "runner-marker-42" in win._log.get("1.0", "end")
+        assert win._status_var.get() == i18n.tr("testrunner.done_ok")
+        # Language switch re-renders title/status; theme switch recolors the log.
+        i18n.set_language("de")
+        assert win.title() == i18n.tr("testrunner.title")
+        assert win._status_var.get() == i18n.tr("testrunner.done_ok")
+        i18n.set_language("en")
+        gui_theme.set_dark_mode(True)
+        assert win._log.cget("bg") == gui_theme.CARD
+        gui_theme.set_dark_mode(False)
+    finally:
+        win._on_close()
+
+
+def test_test_runner_window_stop_terminates() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    win = gui_testrunner.TestRunnerWindow(
+        app, command=[sys.executable, "-c", "import time; time.sleep(60)"]
+    )
+    try:
+        assert _wait_until(app, lambda: win._proc is not None)
+        win._stop()
+        assert _wait_until(app, lambda: win._finished)
+        assert win._state == "stopped"
+        assert win._stop_btn.instate(["disabled"])
+    finally:
+        win._on_close()
+
+
+def test_run_tests_button_opens_dedicated_window() -> None:
+    mp = pytest.MonkeyPatch()
+    mp.setattr(gui_testrunner, "pytest_command",
+                lambda: [sys.executable, "-c", "print('btn-marker')"])
+    app, _box = make_app(mp)
+    try:
+        app._start_test_runner()
+        win = app._test_runner_window
+        assert win is not None
+        # The main window's scan state stays untouched while tests run.
+        assert app._scanning is False
+        app._start_test_runner()  # a second click refocuses, no duplicate
+        assert app._test_runner_window is win
+        assert _wait_until(app, lambda: win._finished)
+        assert win._state == "ok"
+        assert "btn-marker" in win._log.get("1.0", "end")
+        win._on_close()
+        assert app._test_runner_window is None
+    finally:
+        mp.undo()

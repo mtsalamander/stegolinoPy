@@ -1,5 +1,5 @@
 """Deeper application/transport protocol parsers built on the Layer tree.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 13:05
 
 What it is for:
     Richer protocol understanding on top of the raw Layer/Fr framing from
@@ -630,12 +630,18 @@ def _ntp_ref_id(identifier: bytes, stratum: int) -> str:
 def _ntp_timestamp(value: int) -> str:
     if value == 0:
         return "(null)"
-    # NTP epoch 1900-01-01; seconds since then
+    # RFC 5905: an NTP timestamp is a 64-bit fixed-point number — the high
+    # 32 bits are whole seconds since the NTP epoch (1900-01-01), the low
+    # 32 bits are the fraction of a second in units of 2^-32 s.
     try:
         import datetime
 
+        seconds = value >> 32
+        fraction = value & 0xFFFFFFFF
         ntp_epoch = datetime.datetime(1900, 1, 1, tzinfo=datetime.timezone.utc)
-        dt = ntp_epoch + datetime.timedelta(seconds=value - 2208988800)
+        dt = ntp_epoch + datetime.timedelta(
+            seconds=seconds, microseconds=(fraction * 1_000_000) >> 32
+        )
         return dt.isoformat()
     except (ValueError, OverflowError):
         return str(value)

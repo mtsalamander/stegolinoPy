@@ -1,5 +1,5 @@
 """Tests for the deep protocol parsers in analysis/protocols.py.
-Last updated: 2026-12-20 20:10
+Last updated: 2026-12-25 13:19
 
 What it is for:
     Verifies JA3/JA4 TLS fingerprints, ClientHello body parsing (SNI, ALPN,
@@ -222,12 +222,14 @@ class TestNtp:
     def test_timestamps_rendered(self):
         # NTP layout: header(4) + poll/precision(2) + root_delay(4) + root_disp(4) + ident(4)
         # + ref_ts(8) + orig_ts(8) + recv_ts(8) + xmit_ts(8)
-        xmit = (3_000_000_000).to_bytes(8, "big")
+        # Wire format is fixed-point (RFC 5905): 3e9 whole seconds since 1900
+        # live in the high 32 bits of the transmit timestamp.
+        xmit = (3_000_000_000 << 32).to_bytes(8, "big")
         data = (bytes([0x24, 2, 6, 0xEA]) + b"\x00" * 12 + b"\x00" * 4 + b"\x00" * 20 + xmit)
         assert len(data) == 48
         layers = parse_ntp(data)
         names = {f.name: f.value for f in layers[0].fields}
-        assert names["Transmit Timestamp"].startswith("19")  # 3e9 s -> 1925
+        assert names["Transmit Timestamp"].startswith("19")  # 3e9 s since 1900 -> 1995
         assert names["Origin Timestamp"] == "(null)"
 
     def test_ref_id_stratum0(self):
@@ -246,8 +248,10 @@ class TestNtp:
     def test_timestamp_null(self):
         assert _ntp_timestamp(0) == "(null)"
 
-    def test_timestamp_overflow(self):
-        assert _ntp_timestamp(2**64 - 1) == str(2**64 - 1)
+    def test_timestamp_max_fixed_point(self):
+        # 2^64-1 is the largest fixed-point timestamp: 2^32-1 whole seconds
+        # since 1900 (year 2036) plus a maximum fraction of a second.
+        assert _ntp_timestamp(2**64 - 1).startswith("2036")
 
 
 class TestWebsocket:

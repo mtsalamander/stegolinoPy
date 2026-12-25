@@ -1,12 +1,13 @@
-"""Tests for the detail modules: rdns, osfingerprint and discovery.
-Last updated: 2026-12-25 00:53
+"""Tests for the detail modules: rdns, osfingerprint, discovery and the
+protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe).
+Last updated: 2026-12-25 13:19
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
-    mDNS PTR query, TTL heuristics, banner classification) and runs the
-    three modules end-to-end against real loopback servers (no mocks for
-    the network paths; resolver calls are monkeypatched because they
-    depend on the ambient DNS setup).
+    mDNS PTR query, TTL heuristics, banner classification, SSH KEXINIT,
+    NTP/QUIC/DNS responses) and runs the modules end-to-end against real
+    loopback servers (no mocks for the network paths; resolver calls are
+    monkeypatched because they depend on the ambient DNS setup).
 
 Flow:
     Pure-function tests first, then end-to-end tests that follow the
@@ -22,6 +23,7 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import socket
 import struct
@@ -40,8 +42,13 @@ from stegolinopy.modules.discovery import (
     parse_nbns_response,
     parse_ssdp_response,
 )
+from stegolinopy.modules.dnsprobe import DnsProbeModule
+from stegolinopy.modules.ntpprobe import NtpProbeModule
 from stegolinopy.modules.osfingerprint import OsFingerprintModule, classify_banner, initial_ttl_for
+from stegolinopy.modules.quicprobe import QuicProbeModule
 from stegolinopy.modules.rdns import RdnsModule, _is_ip
+from stegolinopy.modules.sshprobe import SshProbeModule
+from stegolinopy.modules.wsprobe import WsProbeModule
 
 LOOPBACK = "127.0.0.1"
 
@@ -551,5 +558,445 @@ def test_discovery_registered_in_default_registry() -> None:
     from stegolinopy.modules import default_registry
 
     names = default_registry().names()
-    assert {"rdns", "osfingerprint", "discovery"} <= set(names)
-    assert len(names) == 11
+    assert {
+        "rdns", "osfingerprint", "discovery",
+        "sshprobe", "ntpprobe", "quicprobe", "wsprobe", "dnsprobe",
+    } <= set(names)
+    assert len(names) == 16
+
+
+# ---------------------------------------------------------------------------
+# shared helpers for the protocol-probe end-to-end tests
+# ---------------------------------------------------------------------------
+
+
+_TCP_PORTS: list[int] = []
+
+
+@pytest.fixture(autouse=True)
+def _reset_tcp_ports():
+    _TCP_PORTS.clear()
+    yield
+
+
+def _tcp_server(handler, stop: threading.Event) -> int:
+    """Run a loopback TCP server; `handler(conn)` runs per connection.
+
+    Same contract as _udp_server: returns the bound port, daemon thread,
+    handler exceptions are swallowed (a hostile/broken handler must not
+    break the test runner).
+    """
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((LOOPBACK, 0))
+    srv.listen(8)
+    srv.settimeout(0.2)
+    port = srv.getsockname()[1]
+    _TCP_PORTS.append(port)
+
+    def guard(h, conn: socket.socket) -> None:
+        try:
+            h(conn)
+        except Exception:  # noqa: BLE001 - test server, errors are the client's problem
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                conn.close()
+
+    def serve() -> None:
+        while not stop.is_set():
+            try:
+                conn, _addr = srv.accept()
+            except (TimeoutError, OSError):
+                continue
+            threading.Thread(target=guard, args=(handler, conn), daemon=True).start()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return port
+
+
+def _build_kexinit() -> bytes:
+    """A syntactically valid SSH_MSG_KEXINIT payload (message number 20)."""
+    lists = [
+        b"curve25519-sha256,ecdh-sha2-nistp256",  # key exchange
+        b"ssh-ed25519,rsa-sha2-256",  # host key
+        b"aes256-ctr,aes128-cbc",  # encryption c->s
+        b"hmac-sha2-256",  # MAC c->s
+        b"none",  # compression c->s
+        b"",  # language c->s (empty)
+        b"aes256-ctr",  # encryption s->c
+        b"hmac-sha2-256",  # MAC s->c
+        b"none",  # compression s->c
+        b"",  # language s->c (empty)
+    ]
+    payload = bytearray([20])  # SSH_MSG_KEXINIT
+    payload += bytes(range(16))  # deterministic cookie 00..0f
+    for raw in lists:
+        payload += struct.pack(">I", len(raw)) + raw
+    payload += b"\x00"  # first_kex_follows = false
+    payload += b"\x00\x00\x00\x00"  # reserved
+    return bytes(payload)
+
+
+def _ssh_frame(payload: bytes) -> bytes:
+    """Wrap a KEXINIT payload in the SSH binary-packet framing (len + frame)."""
+    return struct.pack(">I", len(payload) + 1) + b"\x00" + payload
+
+
+def _build_ntp_response() -> bytes:
+    """A 48-byte NTPv4 server response: LI=0, VN=4, mode=4, stratum 2."""
+    packet = bytearray(48)
+    packet[0] = (4 << 3) | 4  # leap 0, version 4, mode 4 (server)
+    packet[1] = 2  # stratum
+    packet[2] = 6  # poll interval
+    packet[3] = 0xEA  # precision: 2^-22 s (signed byte)
+    packet[12:16] = socket.inet_aton("192.0.2.1")  # reference id (stratum >= 2)
+    # RFC 5905 fixed-point transmit timestamp: 4e9 whole seconds since 1900
+    # live in the high 32 bits (low 32 bits = fraction, here zero).
+    packet[40:48] = (4_000_000_000 << 32).to_bytes(8, "big")
+    return bytes(packet)
+
+
+def _build_quic_response() -> bytes:
+    """A long-header Initial (version 1) packet with fixed connection IDs."""
+    return (
+        bytes([0xC0])  # header form 1, fixed bit set, long type 0 (Initial)
+        + (1).to_bytes(4, "big")  # version: QUIC v1
+        + bytes([8]) + b"\x11" * 8  # DCID
+        + bytes([8]) + b"\x22" * 8  # SCID
+    )
+
+
+def _build_dns_response(query: bytes, address: str = "93.184.216.34") -> bytes:
+    """A DNS response echoing the query's transaction ID, question and one A record."""
+    tid = struct.unpack("!H", query[:2])[0]
+    header = struct.pack("!HHHHHH", tid, 0x8180, 1, 1, 0, 0)  # QR/RD/RA, RCODE 0
+    question = query[12:]  # qname + QTYPE/QCLASS, copied from the query
+    answer = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 300, 4) + socket.inet_aton(address)
+    return header + question + answer
+
+
+# ---------------------------------------------------------------------------
+# sshprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_sshprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        frame = _ssh_frame(_build_kexinit())
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            buf = b""
+            while b"\n" not in buf:  # consume the client identification line
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            conn.sendall(b"SSH-2.0-testserver_1.0\r\n")
+            conn.sendall(frame)
+            while conn.recv(4096):
+                pass  # drain until the probe closes its side
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(SshProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "sshprobe"
+        assert finding.severity == "info"
+        assert finding.data["server_banner"] == "SSH-2.0-testserver_1.0"
+        kex = finding.data["kexinit"]
+        assert kex["Cookie"] == bytes(range(16)).hex()
+        assert kex["Key Exchange Algorithms"] == "curve25519-sha256,ecdh-sha2-nistp256"
+        assert kex["Encryption Algorithms (client->server)"] == "aes256-ctr,aes128-cbc"
+        assert finding.capture is not None and finding.capture.startswith(b"SSH-")
+    finally:
+        stop.set()
+
+
+def test_sshprobe_module_ignores_non_ssh_service() -> None:
+    """A non-SSH service on the port must not produce a finding."""
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(b"NOTSSH 1.0\r\n")
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(SshProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_sshprobe_module_skips_portless_target() -> None:
+    assert _run_module(SshProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_sshprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(SshProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# ntpprobe: end-to-end against a real loopback UDP server
+# ---------------------------------------------------------------------------
+
+
+def test_ntpprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        response = _build_ntp_response()
+        port = _udp_server({"": response}, stop)
+        module = NtpProbeModule()
+        module.port = port
+        findings = _run_module(module, Target(LOOPBACK), timeout=0.4)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "ntpprobe"
+        assert finding.severity == "info"
+        fields = finding.data["fields"]
+        assert fields["Stratum"] == "2"
+        assert fields["Mode"] == "server"
+        assert fields["Version"] == "4"
+        assert fields["Reference Identifier"] == "192.0.2.1"
+        # Fixed-point round trip: 4e9 s since 1900 -> 2026.
+        assert fields["Transmit Timestamp"].startswith("2026")
+        assert finding.capture == response
+    finally:
+        stop.set()
+
+
+def test_ntpprobe_module_skips_port_targets() -> None:
+    assert _run_module(NtpProbeModule(), Target(LOOPBACK, 123)) == []
+
+
+def test_ntpprobe_module_silence_is_not_an_error() -> None:
+    stop = threading.Event()
+    try:
+        dead = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        dead.bind((LOOPBACK, 0))
+        dead_port = dead.getsockname()[1]
+        dead.close()
+
+        module = NtpProbeModule()
+        module.port = dead_port
+        assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
+    finally:
+        stop.set()
+
+
+# ---------------------------------------------------------------------------
+# quicprobe: end-to-end against a real loopback UDP server
+# ---------------------------------------------------------------------------
+
+
+def test_quicprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        response = _build_quic_response()
+        port = _udp_server({"": response}, stop)
+        module = QuicProbeModule()
+        module.port = port
+        findings = _run_module(module, Target(LOOPBACK), timeout=0.4)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "quicprobe"
+        assert finding.severity == "info"
+        fields = finding.data["fields"]
+        assert fields["Long Packet Type"] == "Initial"
+        assert fields["Version"] == "QUIC v1 (RFC 9000)"
+        assert fields["Destination CID"] == "1111111111111111"
+        assert finding.capture == response
+    finally:
+        stop.set()
+
+
+def test_quicprobe_module_skips_port_targets() -> None:
+    assert _run_module(QuicProbeModule(), Target(LOOPBACK, 443)) == []
+
+
+def test_quicprobe_module_ignores_non_quic_reply() -> None:
+    """A server answering with non-QUIC bytes must not produce a finding."""
+    stop = threading.Event()
+    try:
+        port = _udp_server({"": b"NOT-QUIC-AT-ALL"}, stop)
+        module = QuicProbeModule()
+        module.port = port
+        assert _run_module(module, Target(LOOPBACK), timeout=0.4) == []
+    finally:
+        stop.set()
+
+
+# ---------------------------------------------------------------------------
+# wsprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_wsprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        captured: list[bytes] = []
+        response = (
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Connection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+            b"\r\n"
+        )
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            captured.append(buf)
+            conn.sendall(response)
+            with contextlib.suppress(OSError, TimeoutError):
+                conn.recv(4096)  # observe the probe closing its side
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(WsProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "wsprobe"
+        assert finding.severity == "info"
+        assert finding.data["status_line"] == "HTTP/1.1 101 Switching Protocols"
+        assert finding.data["websocket_upgrade"] is True
+        assert finding.capture == response
+        # The request the server saw must be a valid RFC 6455 handshake.
+        assert len(captured) == 1
+        request = captured[0]
+        assert request.startswith(b"GET / HTTP/1.1\r\n")
+        assert b"Upgrade: websocket\r\n" in request
+        assert b"Sec-WebSocket-Version: 13\r\n" in request
+        key_line = next(
+            line for line in request.split(b"\r\n") if line.startswith(b"Sec-WebSocket-Key: ")
+        )
+        key = key_line.split(b": ", 1)[1]
+        assert len(base64.b64decode(key)) == 16  # RFC 6455: 16 random bytes
+    finally:
+        stop.set()
+
+
+def test_wsprobe_module_reports_refusal() -> None:
+    """A server that declines the upgrade (400) is still reported, flagged False."""
+    stop = threading.Event()
+    try:
+        response = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            conn.sendall(response)
+            with contextlib.suppress(OSError, TimeoutError):
+                conn.recv(4096)
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(WsProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        assert findings[0].data["websocket_upgrade"] is False
+        assert findings[0].data["status_line"] == "HTTP/1.1 400 Bad Request"
+    finally:
+        stop.set()
+
+
+def test_wsprobe_module_skips_portless_target() -> None:
+    assert _run_module(WsProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_wsprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(WsProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# dnsprobe: end-to-end against a real loopback UDP server
+# ---------------------------------------------------------------------------
+
+
+def test_dnsprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def reply(data: bytes) -> bytes:
+            received.append(data)
+            return _build_dns_response(data)
+
+        port = _udp_server({"example": reply}, stop)
+        module = DnsProbeModule()
+        module.port = port
+        findings = _run_module(module, Target(LOOPBACK), timeout=0.4)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "dnsprobe"
+        assert finding.severity == "info"
+        assert finding.data["query_name"] == "example.com"
+        assert finding.data["record_count"] == 1
+        fields = finding.data["fields"]
+        assert fields["Type"] == "Response"
+        assert fields["Response Code"] == "No error"
+        assert fields["Answer RRs"] == "1"
+        assert fields["Question 0"] == "example.com A class 1"
+        # The query on the wire must carry the label-encoded name.
+        assert len(received) == 1
+        assert b"\x07example\x03com\x00" in received[0]
+        assert finding.capture is not None
+    finally:
+        stop.set()
+
+
+def test_dnsprobe_module_custom_query_name() -> None:
+    stop = threading.Event()
+    try:
+        port = _udp_server({"stegolino": lambda data: _build_dns_response(data)}, stop)
+        module = DnsProbeModule()
+        module.port = port
+        module.query_name = "stegolino.test"
+        findings = _run_module(module, Target(LOOPBACK), timeout=0.4)
+
+        assert len(findings) == 1
+        assert findings[0].data["query_name"] == "stegolino.test"
+        assert findings[0].data["fields"]["Question 0"] == "stegolino.test A class 1"
+    finally:
+        stop.set()
+
+
+def test_dnsprobe_module_skips_port_targets() -> None:
+    assert _run_module(DnsProbeModule(), Target(LOOPBACK, 53)) == []
+
+
+def test_dnsprobe_module_silence_is_not_an_error() -> None:
+    stop = threading.Event()
+    try:
+        dead = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        dead.bind((LOOPBACK, 0))
+        dead_port = dead.getsockname()[1]
+        dead.close()
+
+        module = DnsProbeModule()
+        module.port = dead_port
+        assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
+    finally:
+        stop.set()

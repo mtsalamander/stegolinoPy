@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 12:43
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -92,7 +92,7 @@ LAYER_MAP: list[LayerEntry] = [
     LayerEntry("TLS", 7, "Cryptographic protocol for HTTP/HTTPS; handshake at L7, records span L6/L4", "tls"),
     LayerEntry(
         "stegolinopy modules", 7,
-        "portscan/banner/httpprobe/tlsprobe/snmp each speak one application protocol", "modules",
+        "each built-in scan module speaks one application protocol", "modules",
     ),
     # --- Layer 6: Presentation ---
     LayerEntry("TLS records (encryption)", 6, "Cipher suites encrypt/authenticate application data", "tls_records"),
@@ -170,6 +170,11 @@ _MODULE_LAYER: dict[str, int] = {
     "rdns": 7,          # DNS name resolution (PTR/A) -> Application
     "osfingerprint": 3, # OS guess from TTL/banner -> Network heuristics
     "discovery": 7,     # SSDP/mDNS/NetBIOS probes -> Application
+    "sshprobe": 7,      # SSH banner + KEXINIT -> Application
+    "ntpprobe": 7,      # NTP mode/stratum analysis -> Application
+    "quicprobe": 7,     # QUIC long-header fields -> Application
+    "wsprobe": 7,       # WebSocket upgrade handshake -> Application
+    "dnsprobe": 7,      # DNS query/response analysis -> Application
 }
 
 
