@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-26 21:42
+Last updated: 2026-12-26 22:46
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -857,6 +857,26 @@ class TestHttpHeaderPolicy:
         assert issues == ["csp_missing", "hsts_weak", "xcto_missing", "xfo_missing", "referrer_missing"]
 
 
+async def _run_tls(
+    module: TlsProbeModule,
+    target: Target,
+    timeout: float,
+    ssl_context: ssl.SSLContext | None = None,
+) -> list[Finding]:
+    """Run a TLS probe that must yield findings, retrying once under load.
+
+    The tight per-test timeouts keep the suite fast, but a busy CI runner can
+    starve the handshake past the deadline; the module then returns no
+    findings at all (it swallows every exception by contract). One retry with
+    a generous budget keeps the TLS assertions deterministic (observed on the
+    macOS runners: py3.10 in run 51996095011, py3.14 in 52010298776).
+    """
+    findings = await module.run(target, ScanContext(timeout=timeout, ssl_context=ssl_context))
+    if not findings:
+        findings = await module.run(target, ScanContext(timeout=10.0, ssl_context=ssl_context))
+    return findings
+
+
 class TestModules:
     """Test built-in modules against real local servers (no mocks)."""
 
@@ -989,9 +1009,7 @@ class TestModules:
 
         trust = ssl.create_default_context(cafile=cert)
         trust.check_hostname = False
-        ctx = ScanContext(timeout=2.0, ssl_context=trust)
-
-        findings = await module.run(target, ctx)
+        findings = await _run_tls(module, target, 2.0, ssl_context=trust)
         main = [f for f in findings if f.severity == "info"]
         assert len(main) == 1
         assert main[0].data["subject"]["commonName"] == "localhost"
@@ -1008,9 +1026,7 @@ class TestModules:
 
         trust = ssl.create_default_context(cafile=cert)
         trust.check_hostname = False
-        ctx = ScanContext(timeout=2.0, ssl_context=trust)
-
-        findings = await module.run(target, ctx)
+        findings = await _run_tls(module, target, 2.0, ssl_context=trust)
         main = [f for f in findings if f.severity == "info"]
         assert len(main) == 1
         capture = main[0].capture
@@ -1030,11 +1046,7 @@ class TestModules:
         probe must retry unverified and report the certificate issues."""
         module = TlsProbeModule()
         target = Target(host=LOOPBACK, port=tls_server)
-        findings = await module.run(target, ScanContext(timeout=1.0))
-        if not {f.data.get("issue") for f in findings}:
-            # The 1 s budget can expire mid-handshake on a busy CI runner;
-            # one retry with a generous timeout keeps this deterministic.
-            findings = await module.run(target, ScanContext(timeout=5.0))
+        findings = await _run_tls(module, target, 1.0)
         issues = {f.data.get("issue") for f in findings}
         # The fixture cert is self-signed (issuer == subject) with CN=localhost
         # and no SAN; the target is 127.0.0.1 -> both issues must fire.
@@ -1059,8 +1071,7 @@ class TestModules:
         hostname mismatch (the fixture cert has CN=localhost and no SAN)."""
         module = TlsProbeModule()
         target = Target(host="localhost", port=tls_server)
-        ctx = ScanContext(timeout=2.0)
-        findings = await module.run(target, ctx)
+        findings = await _run_tls(module, target, 2.0)
 
         issues = {f.data.get("issue") for f in findings}
         assert "hostname_mismatch" not in issues
