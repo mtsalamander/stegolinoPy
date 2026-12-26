@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 21:18
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -518,6 +518,7 @@ TABLE: dict[str, str] = {
     "summary.cve_query": "NVD-Abfrage für {product} {version}: {count} passende CVE(s)",
     "summary.cve_no_product": "keine bekannte Produktzuordnung für Dienst '{service}'; CVE-Suche übersprungen",
     "summary.cve_lookup_failed": "NVD-Abfrage fehlgeschlagen: {error}",
+    "summary.pcap": "{proto}-Konversation: {packets} Pakete, {bytes} Nutzbytes",
     "cve.severity_unknown": "unbekannt",
     # --- CVE detail messagebox ---
     "cve.dialog.title": "CVE-Details",

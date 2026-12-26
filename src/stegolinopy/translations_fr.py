@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 21:18
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -553,6 +553,7 @@ TABLE: dict[str, str] = {
     "summary.cve_query": "Recherche NVD pour {product} {version} : {count} CVE correspondante(s)",
     "summary.cve_no_product": "aucun mapping produit connu pour le service « {service} » ; recherche CVE ignorée",
     "summary.cve_lookup_failed": "la recherche NVD a échoué : {error}",
+    "summary.pcap": "conversation {proto} : {packets} paquets, {bytes} octets utiles",
     # --- CVE lookup module ---
     "cve.severity_unknown": "inconnu",
     # --- CVE detail messagebox ---

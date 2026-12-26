@@ -1,5 +1,5 @@
 """Byte-level protocol analysis: capture, parser, GUI views.
-Last updated: 2026-12-25 22:09
+Last updated: 2026-12-26 21:18
 
 What it is for:
     The analysis layer: captures genuine wire bytes from live connections
@@ -40,6 +40,7 @@ from .packets import (
     parse_udp_datagram,
 )
 from .parser import Field, Layer, hexdump, parse_bytes, parse_frames
+from .pcapreader import Conversation, PcapFile, PcapPacket, read_pcap
 from .protocols import (
     classify_entropy,
     detect_http2_preface,
@@ -104,6 +105,10 @@ __all__ = [
     "layer_of",
     "osi_layer_for",
     "osi_table_text",
+    "Conversation",
+    "PcapFile",
+    "PcapPacket",
+    "read_pcap",
     "HexdumpView",
     "LayerTreeView",
 ]

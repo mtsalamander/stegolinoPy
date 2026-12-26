@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 21:18
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -540,6 +540,7 @@ TABLE: dict[str, str] = {
     "summary.cve_query": "NVD lookup for {product} {version}: {count} matching CVE(s)",
     "summary.cve_no_product": "no known product mapping for service '{service}'; skipped CVE lookup",
     "summary.cve_lookup_failed": "NVD lookup failed: {error}",
+    "summary.pcap": "{proto} conversation: {packets} packets, {bytes} payload bytes",
     "cve.severity_unknown": "unknown",
     # --- CVE detail messagebox ---
     "cve.dialog.title": "CVE details",
