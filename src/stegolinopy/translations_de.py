@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-26 21:24
+Last updated: 2026-12-26 21:31
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -137,6 +137,7 @@ TABLE: dict[str, str] = {
     "export_csv": "CSV exportieren",
     "export_html": "HTML exportieren",
     "import_json": "JSON importieren",
+    "import_pcap": "PCAP importieren",
     "history": "Verlauf",
     "play": "Abspielen",
     "pause": "Pause",
@@ -459,6 +460,7 @@ TABLE: dict[str, str] = {
     "help.export_csv": "Alle Befunde als CSV-Tabelle exportieren (tabellenkalkulationsfähig)",
     "help.export_html": "Alle Befunde als eigenständige HTML-Seite exportieren",
     "help.import_json": "Die Findings eines gespeicherten JSON-Berichts in die Tabellen anhängen",
+    "help.import_pcap": "Die Konversationen einer klassischen libpcap-Mitschnittdatei in die Tabellen anhängen",
     "help.history": "Aufgezeichnete Scans durchsuchen: zwei Durchläufe vergleichen oder alte löschen",
     "help.history_compare": "Die zwei ausgewählten Scans vergleichen: neue vs. behobene Befunde",
     "help.history_delete": "Den ausgewählten Scan aus dem Verlauf löschen",

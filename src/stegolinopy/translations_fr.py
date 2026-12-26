@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-26 21:24
+Last updated: 2026-12-26 21:31
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -151,6 +151,7 @@ TABLE: dict[str, str] = {
     "export_csv": "Exporter CSV",
     "export_html": "Exporter HTML",
     "import_json": "Importer JSON",
+    "import_pcap": "Importer un PCAP",
     "history": "Historique",
     "play": "Lecture",
     "pause": "Pause",
@@ -491,6 +492,7 @@ TABLE: dict[str, str] = {
     "help.export_csv": "Exporte toutes les détections comme tableau CSV (prêt pour tableur)",
     "help.export_html": "Exporte toutes les détections comme page HTML autonome",
     "help.import_json": "Réinjecte dans les tableaux les détections d'un rapport JSON sauvegardé",
+    "help.import_pcap": "Réinjecte dans les tableaux les conversations d'une capture libpcap classique",
     "help.history": (
         "Parcourir les scans enregistrés : comparer deux exécutions pour voir ce qui a changé, ou supprimer "
         "d'anciennes exécutions"

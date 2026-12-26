@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 21:31
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -49,6 +49,7 @@ from stegolinopy import gui, gui_history, gui_scroll, gui_testrunner, gui_theme,
 from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
 from stegolinopy.history import HistoryStore
 from stegolinopy.modules import default_registry
+from stegolinopy.output import findings_to_pcap
 from stegolinopy.profiles import ProfileStore, TimingProfile
 from stegolinopy.translations_de import TABLE as DE_TABLE
 from stegolinopy.translations_en import TABLE as EN_TABLE
@@ -851,8 +852,6 @@ def test_export_pcap_without_findings_shows_info() -> None:
 
 
 def test_export_pcap_writes_a_readable_file(monkeypatch, tmp_path) -> None:
-    from stegolinopy.output import findings_to_pcap
-
     out = tmp_path / "capture.pcap"
     monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **_kwargs: str(out))
     app, _box = make_app(monkeypatch)
@@ -934,6 +933,73 @@ def test_import_json_cancelled_dialog_changes_nothing(monkeypatch) -> None:
     app, box = make_app(monkeypatch)
     try:
         app._import_json()
+        assert box.calls == []
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_pcap_appends_conversations(monkeypatch, tmp_path) -> None:
+    """The Import PCAP button turns capture conversations into findings."""
+    src = tmp_path / "capture.pcap"
+    src.write_bytes(findings_to_pcap(
+        [finding("smtpprobe", host="10.0.0.1", port=25, capture=b"220 test ESMTP\r\n")],
+        base_time=0,
+    ))
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(src))
+    app, _box = make_app(monkeypatch)
+    try:
+        app._import_pcap()
+        assert len(app._findings) == 1
+        imported = app._findings[0]
+        assert imported.module == "pcap"
+        assert imported.target == Target(host="10.0.0.1", port=25)
+        # The reassembled TCP stream reproduces the captured bytes exactly.
+        assert imported.capture == b"220 test ESMTP\r\n"
+        assert len(app.tree.get_children()) == 1
+        assert app.status_var.get() == i18n.tr("imported", count=1, path=str(src))
+        # Import appends: a second import doubles the model, never replaces it.
+        app._import_pcap()
+        assert len(app._findings) == 2
+    finally:
+        app._on_close()
+
+
+def test_import_pcap_reports_a_malformed_file(monkeypatch, tmp_path) -> None:
+    """A non-capture file raises an error dialog, model untouched."""
+    bad = tmp_path / "bad.pcap"
+    bad.write_bytes(b"this is not a pcap file at all")
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(bad))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_pcap()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert str(bad) in box.calls[-1][2]
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_pcap_empty_file_shows_info(monkeypatch, tmp_path) -> None:
+    """A valid capture without packets informs instead of importing nothing."""
+    empty = tmp_path / "empty.pcap"
+    empty.write_bytes(findings_to_pcap([], base_time=0))  # just the global header
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(empty))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_pcap()
+        assert box.calls and box.calls[-1][0] == "info"
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_pcap_cancelled_dialog_changes_nothing(monkeypatch) -> None:
+    """Cancelling the file dialog (empty path) is a silent no-op."""
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: "")
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_pcap()
         assert box.calls == []
         assert app._findings == []
     finally:

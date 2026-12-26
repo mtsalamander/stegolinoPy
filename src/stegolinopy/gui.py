@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 21:31
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -63,6 +63,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
 from stegolinopy import gui_theme
+from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext, ScanReport, Target
 from stegolinopy.core.module import ScanModule
@@ -156,6 +157,7 @@ _TOOL_ICON = {
     "export_csv": "\U0001f4c8",   # 📈 chart increasing (spreadsheet rows)
     "export_html": "\U0001f310",  # 🌐 globe with meridians (web page)
     "import_json": "\U0001f4e5",  # 📥 inbox tray (JSON import)
+    "import_pcap": "\U0001f4e1",  # 📡 satellite antenna (wire capture import)
     "history": "\U0001f558",      # 🕘 eight o'clock (scan history)
     "start_scan": "\u25b6",    # ▶
     "stop": "\u23f9",          # ⏹
@@ -701,6 +703,7 @@ class App(tk.Tk):
             ("export_csv", self._export_csv, "help.export_csv"),
             ("export_html", self._export_html, "help.export_html"),
             ("import_json", self._import_json, "help.import_json"),
+            ("import_pcap", self._import_pcap, "help.import_pcap"),
             ("history", self._open_history, "help.history"),
         ):
             btn = self._make_action_button(tools, _tool_label(label_key), "", command, tip_key, do_pack=False)
@@ -1965,6 +1968,38 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             messagebox.showerror(tr("app_title"), tr("import_failed", path=path, error=exc))
             return
+        if not imported:
+            messagebox.showinfo(tr("app_title"), tr("import_empty"))
+            return
+        self._findings.extend(imported)
+        for finding in imported:
+            self._mark_module(finding.module)
+        self._render_rows()
+        self.activity.update_counts(len(self._findings))
+        self._set_status(tr("imported", count=len(imported), path=path))
+
+    def _import_pcap(self) -> None:
+        """Append the conversations of a classic libpcap capture to the tables.
+
+        Append (not replace), like the JSON import: analysis/pcapreader turns
+        every conversation into an info-level Finding (module "pcap") whose
+        capture is the reassembled TCP stream or the concatenated datagram
+        payloads, so the double-click analysis (hexdump, layer tree) works on
+        imported rows just like on live scan findings.
+        """
+        path = filedialog.askopenfilename(
+            title=tr("import_pcap"),
+            filetypes=[(tr("pcap_files"), "*.pcap *.cap"), (tr("all_files"), "*.*")],
+        )
+        if not path:
+            return
+        try:
+            with open(path, "rb") as fh:
+                parsed = read_pcap(fh.read())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(tr("app_title"), tr("import_failed", path=path, error=exc))
+            return
+        imported = parsed.to_findings()
         if not imported:
             messagebox.showinfo(tr("app_title"), tr("import_empty"))
             return

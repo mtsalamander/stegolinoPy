@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-26 21:24
+Last updated: 2026-12-26 21:31
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -145,6 +145,7 @@ TABLE: dict[str, str] = {
     "export_csv": "Export CSV",
     "export_html": "Export HTML",
     "import_json": "Import JSON",
+    "import_pcap": "Import PCAP",
     "history": "History",
     "play": "Play",
     "pause": "Pause",
@@ -481,6 +482,7 @@ TABLE: dict[str, str] = {
     "help.export_csv": "Export all findings as a CSV table (spreadsheet-ready)",
     "help.export_html": "Export all findings as a self-contained HTML page",
     "help.import_json": "Append the findings of a saved JSON report back into the tables",
+    "help.import_pcap": "Append the conversations of a classic libpcap capture to the tables",
     "help.history": "Browse recorded scans: compare two runs to see what changed, or delete old runs",
     "help.history_compare": "Compare the two selected scans: new vs. resolved findings",
     "help.history_delete": "Delete the selected scan from the history",
