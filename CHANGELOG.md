@@ -1,0 +1,83 @@
+# Changelog
+
+All notable changes to stegolinopy are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-12-26
+
+First public release. Zero runtime dependencies (Python standard library only),
+trilingual UI (English / German / French), and a modular scan architecture:
+every probe is a small async module registered in one registry, and the same
+modules power the CLI, the Tkinter GUI and the Python API.
+
+### Added
+
+#### Scan modules
+
+- Classic modules: `portscan`, `banner`, `icmp`, `tlsprobe` (tee-proxy capture,
+  no raw-socket privileges), `snmp`, `cve` (NVD API 2.0 lookup with rate-limit
+  handling and optional `NVD_API_KEY`)
+- Twelve protocol probes: `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`,
+  `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`,
+  `modbusprobe`, `vncprobe`, `ldapprobe`
+- Host detail modules: `rdns`, `osfingerprint` (TTL-based OS family heuristic
+  with unprivileged-ICMP capability detection), `discovery` (services from
+  well-known ports)
+- TLS certificate findings with a severity policy (self-signed, hostname
+  mismatch, expiring soon, weak signature/key) and an HTTP security-header
+  findings module
+- Timing templates: named timeout+concurrency scan profiles (fast / balanced /
+  patient, plus user-defined ones), shared by CLI and GUI
+
+#### Targeting & policy
+
+- Hostname, IP, IPv6 and CIDR targets; IP-range targeting with a GUI helper
+  that converts any range into the smallest CIDR set
+- Scan restriction policy (`--scan-range private|public|any`, `--allow-range`,
+  `--deny-range`): public addresses are blocked by default, in CLI and GUI alike
+
+#### Output, import & history
+
+- Report formats: text, JSON, CSV (RFC 4180) and self-contained HTML
+- libpcap `.pcap` export of every collected wire capture (Wireshark/tcpdump
+  readable); classic libpcap **import/analysis** (`analysis/pcapreader`:
+  Ethernet → IPv4 → TCP/UDP/ICMP dissection, bidirectional conversation
+  grouping, wire-sequence TCP reassembly) via CLI `--analyze-pcap` and the
+  GUI's Import PCAP button
+- JSON findings import (round-trips captures and frames)
+- sqlite3 scan history with exact two-run diffing (new vs. resolved findings)
+- GUI timing column: per-probe durations for every finding
+
+#### GUI
+
+- Tkinter GUI with dark mode, scrollable pages, live filtering, hexdump +
+  protocol-layer-tree + TCP-frames analysis pane, ISO/OSI 7-layer model
+  explorer, animated protocol dataflow window, analysis-pipeline animation,
+  dedicated test-runner window (streams `pytest` live), CVE detail window,
+  language dropdown and a galloping ASCII stegosaurus scan indicator
+
+#### Internationalization
+
+- English, German and French: 637 translation keys each, key-symmetry enforced
+  by tests; runtime language switching re-renders every open window
+
+#### Quality & CI
+
+- Seeded fuzz suite proving every untrusted-input parser raises only its
+  documented exceptions (ValueError / SnmpError / ScanPolicyError)
+- ruff, mypy, bandit, vulture and pre-commit; coverage gate (fail_under 75,
+  current total ~84%); CI matrix Python 3.10–3.14 on ubuntu + macOS with
+  xvfb-run GUI tests
+
+### Fixed
+
+- TLS ClientHello SNI/ALPN extension parsing; protocol test rewrite
+- Close-after-response line loss in multi-line readers (Python 3.10/3.11)
+- Every scan module hardened against untrusted peers: bounded reads, timeouts,
+  malformed-response tolerance (no incidental exceptions escape a module)
+- Headless-CI GUI tests skipped without a display; fullscreen geometry on
+  Linux runners; benign CodeQL telemetry warning resolved
+
+[0.2.0]: https://github.com/mtsalamander/stegolinopy/releases/tag/v0.2.0
