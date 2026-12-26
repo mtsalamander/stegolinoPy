@@ -1,5 +1,5 @@
 """Byte-level protocol analysis: capture, parser, GUI views.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 22:09
 
 What it is for:
     The analysis layer: captures genuine wire bytes from live connections
@@ -21,7 +21,7 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
-from .certs import parse_certificate_chain
+from .certs import CertFacts, cert_facts, parse_certificate_chain
 from .dns import parse_dns
 from .osi_model import (
     LAYER_MAP,
@@ -83,6 +83,8 @@ __all__ = [
     "parse_tcp_segment",
     "parse_udp_datagram",
     "parse_dns",
+    "CertFacts",
+    "cert_facts",
     "parse_certificate_chain",
     "ja3_fingerprint",
     "ja4_fingerprint",

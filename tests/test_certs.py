@@ -1,15 +1,16 @@
 """Tests for X.509 certificate (DER) decoding.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 22:09
 
 What it is for:
     Verifies analysis/certs.py: DER TLV walking, OID decoding, DN
-    decoding, validity times, SPKI key-size extraction, and the TLS
+    decoding, validity times, SPKI key-size extraction, SAN decoding,
+    the cert_facts() machine-readable projection, and the TLS
     Certificate handshake body framing in parse_certificate_chain().
 
 Flow:
     Tests build minimal synthetic DER structures with hand-rolled TLV
     encoding, plus one real openssl-generated certificate, and assert on
-    the resulting Layer trees.
+    the resulting Layer trees and CertFacts records.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -17,7 +18,17 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
-from stegolinopy.analysis.certs import _read_oid, _read_time, _read_tlv, parse_certificate_chain
+import datetime
+import socket
+
+from stegolinopy.analysis.certs import (
+    CertFacts,
+    _read_oid,
+    _read_time,
+    _read_tlv,
+    cert_facts,
+    parse_certificate_chain,
+)
 
 
 def _tlv(tag: int, value: bytes) -> bytes:
@@ -80,7 +91,15 @@ def _rsa_spki(modulus: bytes) -> bytes:
     return _sequence(alg, bit_string)
 
 
-def _minimal_cert(modulus: bytes = b"\xa7\xf1" + bytes(254)) -> bytes:
+def _san_extension(dns: list[str], ips: list[bytes]) -> bytes:
+    """Build a subjectAltName extension, wrapped as [3] EXPLICIT."""
+    names = b"".join(_tlv(0x82, name.encode("ascii")) for name in dns)
+    names += b"".join(_tlv(0x87, ip) for ip in ips)
+    ext = _sequence(_oid("2.5.29.17"), _tlv(0x04, _sequence(names)))
+    return _explicit(3, _sequence(ext))
+
+
+def _minimal_cert(modulus: bytes = b"\xa7\xf1" + bytes(254), san: bytes | None = None) -> bytes:
     """Build a minimal but structurally valid v3 certificate with an RSA key."""
     version = _explicit(0, _tlv(0x02, b"\x02"))  # v3
     serial = _integer(0x0102030405060708)
@@ -96,7 +115,10 @@ def _minimal_cert(modulus: bytes = b"\xa7\xf1" + bytes(254)) -> bytes:
         _set(_sequence(_oid("2.5.4.3"), _utf8_string("example.com")))  # CN
     )
     spki = _rsa_spki(modulus)
-    tbs = _sequence(version, serial, sig_alg, issuer_dn, validity, subject_dn, spki)
+    tbs_parts = [version, serial, sig_alg, issuer_dn, validity, subject_dn, spki]
+    if san is not None:
+        tbs_parts.append(san)
+    tbs = _sequence(*tbs_parts)
     cert = _sequence(tbs, sig_alg, _tlv(0x03, b"\x00" + bytes(4)))  # signature value
     return cert
 
@@ -202,6 +224,53 @@ class TestCertParsing:
         assert len(layer.children) == 2
         assert layer.children[0].name == "Certificate 0"
         assert layer.children[1].name == "Certificate 1"
+
+
+class TestCertFacts:
+    """cert_facts(): the machine-readable projection of a DER certificate."""
+
+    def test_minimal_cert_facts(self):
+        facts = cert_facts(_minimal_cert())
+        assert facts is not None
+        assert facts.version == 3
+        assert facts.serial == 0x0102030405060708
+        assert facts.signature_algorithm == "sha256WithRSAEncryption"
+        assert facts.subject == [("commonName", "example.com")]
+        assert facts.issuer == [("countryName", "US")]
+        utc = datetime.timezone.utc
+        assert facts.not_before == datetime.datetime(2026, 1, 1, tzinfo=utc)
+        assert facts.not_after == datetime.datetime(2027, 1, 1, tzinfo=utc)
+        assert facts.spki_algorithm == "rsaEncryption"
+        assert facts.key_bits == 2048
+        assert facts.san_dns == []
+        assert facts.san_ips == []
+
+    def test_san_extension_decodes_dns_and_ips(self):
+        san = _san_extension(
+            ["example.com", "www.example.com"],
+            [
+                socket.inet_pton(socket.AF_INET, "127.0.0.1"),
+                socket.inet_pton(socket.AF_INET6, "::1"),
+            ],
+        )
+        facts = cert_facts(_minimal_cert(san=san))
+        assert facts is not None
+        assert facts.san_dns == ["example.com", "www.example.com"]
+        assert facts.san_ips == ["127.0.0.1", "::1"]
+
+    def test_unreadable_outer_structure_returns_none(self):
+        assert cert_facts(b"") is None
+        assert cert_facts(b"\x00\x00") is None
+
+    def test_garbage_inner_structure_degrades_not_raises(self):
+        # Outer SEQUENCE parses, but the TBS content is nonsense: every
+        # field must degrade to its zero value instead of raising.
+        facts = cert_facts(_sequence(_sequence(bytes(10))))
+        assert isinstance(facts, CertFacts)
+        assert facts.serial == 0
+        assert facts.subject == []
+        assert facts.not_before is None
+        assert facts.key_bits is None
 
 
 class TestTimeParsing:

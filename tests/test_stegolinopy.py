@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 22:09
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -8,7 +8,8 @@ What it is for:
 
 Flow:
     Network-touching tests use real local servers (conftest.py fixtures);
-    the ICMP test skips when raw sockets need privileges.
+    the ICMP test skips when raw sockets need privileges. Certificate
+    severity policy is tested offline with synthetic CertFacts records.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -17,6 +18,7 @@ Flow:
 # ------------------------------------------------------------------------------
 
 import asyncio
+import datetime
 import socket
 import ssl
 import struct
@@ -25,15 +27,22 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+from stegolinopy.analysis.certs import CertFacts
 from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
 from stegolinopy.core.module import ModuleRegistry, ScanModule
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.targets import parse_targets
 from stegolinopy.modules.banner import BannerGrabModule
-from stegolinopy.modules.httpprobe import HttpProbeModule
+from stegolinopy.modules.httpprobe import (
+    HttpProbeModule,
+    _csp_has_frame_ancestors,
+    _header_map,
+    _hsts_max_age,
+    _security_issues,
+)
 from stegolinopy.modules.icmp import IcmpPingModule, _checksum, _raw_reply_matches
 from stegolinopy.modules.portscan import PortScanModule
-from stegolinopy.modules.tlsprobe import TlsProbeModule
+from stegolinopy.modules.tlsprobe import TlsProbeModule, _certificate_issues
 from stegolinopy.output.reporters import format_json, format_text
 
 from .conftest import LOOPBACK
@@ -652,6 +661,202 @@ class TestScanCancellation:
         assert len(report.findings) == 0
 
 
+class TestCertPolicy:
+    """The tlsprobe severity policy: synthetic CertFacts in, issue codes out.
+
+    Offline matrix — no sockets, no crypto: time is pinned via the `now`
+    argument so expiry behaviour is deterministic.
+    """
+
+    NOW = datetime.datetime(2026, 12, 25, 12, 0, 0, tzinfo=datetime.timezone.utc)
+
+    @staticmethod
+    def _facts(**overrides: object) -> CertFacts:
+        """A healthy v3 cert (valid 90 days, RSA 2048, sha256, SAN match)."""
+        base: dict[str, object] = {
+            "version": 3,
+            "serial": 1,
+            "signature_algorithm": "sha256WithRSAEncryption",
+            "issuer": [("commonName", "Issuer CA")],
+            "subject": [("commonName", "example.com")],
+            "not_before": TestCertPolicy.NOW - datetime.timedelta(days=1),
+            "not_after": TestCertPolicy.NOW + datetime.timedelta(days=90),
+            "spki_algorithm": "rsaEncryption",
+            "key_bits": 2048,
+            "san_dns": ["example.com"],
+            "san_ips": [],
+        }
+        base.update(overrides)
+        return CertFacts(**base)
+
+    def test_clean_certificate_has_no_issues(self):
+        assert _certificate_issues(self._facts(), "example.com", self.NOW) == []
+
+    def test_expired(self):
+        facts = self._facts(not_after=self.NOW - datetime.timedelta(days=1))
+        assert "expired" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_not_yet_valid(self):
+        facts = self._facts(not_before=self.NOW + datetime.timedelta(days=1))
+        assert "not_yet_valid" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_expiring_soon_within_window(self):
+        facts = self._facts(not_after=self.NOW + datetime.timedelta(days=30))
+        assert "expiring_soon" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_expiring_soon_outside_window(self):
+        facts = self._facts(not_after=self.NOW + datetime.timedelta(days=31))
+        assert "expiring_soon" not in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_self_signed(self):
+        facts = self._facts(issuer=[("commonName", "example.com")])
+        assert "self_signed" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_weak_signature_algorithms(self):
+        for alg in ("sha1WithRSAEncryption", "md5WithRSAEncryption"):
+            facts = self._facts(signature_algorithm=alg)
+            assert "weak_signature" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_weak_rsa_key_only_below_threshold(self):
+        assert "weak_key" in _certificate_issues(self._facts(key_bits=1024), "example.com", self.NOW)
+        assert "weak_key" not in _certificate_issues(self._facts(key_bits=2048), "example.com", self.NOW)
+
+    def test_ec_keys_are_not_judged_by_bit_count(self):
+        # A P-256 compressed point is 33 bytes, yet offers ~128-bit security:
+        # EC keys must never be flagged weak by raw bit count alone.
+        facts = self._facts(spki_algorithm="id-ecPublicKey", key_bits=264)
+        assert "weak_key" not in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_dns_hostname_matching(self):
+        assert "hostname_mismatch" not in _certificate_issues(self._facts(), "example.com", self.NOW)
+        assert "hostname_mismatch" in _certificate_issues(self._facts(san_dns=["other.com"]), "example.com", self.NOW)
+        # Case-insensitive.
+        assert "hostname_mismatch" not in _certificate_issues(self._facts(), "EXAMPLE.com", self.NOW)
+
+    def test_wildcard_san_covers_exactly_one_label(self):
+        facts = self._facts(san_dns=["*.example.com"])
+        assert "hostname_mismatch" not in _certificate_issues(facts, "www.example.com", self.NOW)
+        assert "hostname_mismatch" in _certificate_issues(facts, "a.www.example.com", self.NOW)
+
+    def test_cn_fallback_only_without_san(self):
+        # No SAN at all -> the subject CN is the legacy fallback.
+        facts = self._facts(san_dns=[])
+        assert "hostname_mismatch" not in _certificate_issues(facts, "example.com", self.NOW)
+        # SAN present but not matching -> CN is ignored (RFC 6125).
+        facts = self._facts(san_dns=["other.com"])
+        assert "hostname_mismatch" in _certificate_issues(facts, "example.com", self.NOW)
+
+    def test_ip_hostname_matching(self):
+        # An IP target only matches SAN iPAddress entries, never CN/SAN DNS.
+        assert "hostname_mismatch" in _certificate_issues(self._facts(), "127.0.0.1", self.NOW)
+        facts = self._facts(san_ips=["127.0.0.1"])
+        assert "hostname_mismatch" not in _certificate_issues(facts, "127.0.0.1", self.NOW)
+        # IPv6 forms compare by value, not by text.
+        facts = self._facts(san_ips=["0:0:0:0:0:0:0:1"])
+        assert "hostname_mismatch" not in _certificate_issues(facts, "::1", self.NOW)
+
+    def test_issue_order_follows_severity(self):
+        facts = self._facts(
+            not_after=self.NOW - datetime.timedelta(days=1),
+            issuer=[("commonName", "example.com")],
+            signature_algorithm="sha1WithRSAEncryption",
+            key_bits=512,
+        )
+        issues = _certificate_issues(facts, "unknown.example", self.NOW)
+        assert issues == ["expired", "hostname_mismatch", "self_signed", "weak_signature", "weak_key"]
+
+
+class TestHttpHeaderPolicy:
+    """The httpprobe security-header policy: header maps in, issue codes out.
+
+    Offline matrix — no sockets. Covers the HSTS-over-TLS-only rule, weak
+    max-age, CSP frame-ancestors suppressing the XFO finding, and the
+    case-insensitive header lookup.
+    """
+
+    @staticmethod
+    def _map(**headers: str) -> dict[str, str]:
+        return _header_map([f"{name}: {value}" for name, value in headers.items()])
+
+    def test_header_map_lowercases_and_skips_status_line(self):
+        m = _header_map(["HTTP/1.1 200 OK", "Content-Type: text/html", "content-type: text/plain"])
+        assert m == {"content-type": "text/html"}  # first value wins
+
+    def test_hsts_max_age_parsing(self):
+        assert _hsts_max_age("max-age=31536000; includeSubDomains") == 31536000
+        assert _hsts_max_age("MAX-AGE=600") == 600
+        assert _hsts_max_age("includeSubDomains") is None
+        assert _hsts_max_age("max-age=abc") is None
+        assert _hsts_max_age("") is None
+
+    def test_plain_http_never_flags_hsts(self):
+        # A browser ignores HSTS over plain HTTP (RFC 6797 §8.1): no noise.
+        issues = _security_issues(self._map(**{"Server": "x"}), use_tls=False)
+        assert "hsts_missing" not in issues
+        assert "hsts_weak" not in issues
+
+    def test_tls_without_hsts_flags_hsts_missing(self):
+        issues = _security_issues(self._map(), use_tls=True)
+        assert "hsts_missing" in issues
+        assert "hsts_weak" not in issues
+
+    def test_tls_with_short_max_age_flags_hsts_weak_only(self):
+        issues = _security_issues(self._map(**{"Strict-Transport-Security": "max-age=600"}), use_tls=True)
+        assert "hsts_weak" in issues
+        assert "hsts_missing" not in issues
+
+    def test_tls_with_strong_hsts_flags_no_hsts_issues(self):
+        issues = _security_issues(
+            self._map(**{"Strict-Transport-Security": "max-age=31536000; includeSubDomains"}),
+            use_tls=True,
+        )
+        assert "hsts_missing" not in issues
+        assert "hsts_weak" not in issues
+
+    def test_unparseable_hsts_counts_as_missing(self):
+        issues = _security_issues(self._map(**{"Strict-Transport-Security": "max-age=oops"}), use_tls=True)
+        assert "hsts_missing" in issues
+
+    def test_missing_hardening_headers(self):
+        issues = _security_issues(self._map(), use_tls=False)
+        assert issues == ["csp_missing", "xcto_missing", "xfo_missing", "referrer_missing"]
+
+    def test_xcto_requires_nosniff_value(self):
+        issues = _security_issues(self._map(**{"X-Content-Type-Options": "something-else"}), use_tls=False)
+        assert "xcto_missing" in issues
+        issues = _security_issues(self._map(**{"X-Content-Type-Options": "nosniff"}), use_tls=False)
+        assert "xcto_missing" not in issues
+
+    def test_csp_frame_ancestors_suppresses_xfo_finding(self):
+        assert _csp_has_frame_ancestors("default-src 'self'; frame-ancestors 'none'")
+        assert not _csp_has_frame_ancestors("default-src 'self'; script-src 'none'")
+        # Case-insensitive directive name.
+        assert _csp_has_frame_ancestors("FRAME-ANCESTORS 'none'")
+        issues = _security_issues(
+            self._map(**{"Content-Security-Policy": "frame-ancestors 'none'"}), use_tls=False
+        )
+        assert "xfo_missing" not in issues
+        assert "csp_missing" not in issues
+
+    def test_hardening_headers_present_suppress_findings(self):
+        issues = _security_issues(
+            self._map(
+                **{
+                    "Content-Security-Policy": "default-src 'self'",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY",
+                    "Referrer-Policy": "no-referrer",
+                }
+            ),
+            use_tls=False,
+        )
+        assert issues == []
+
+    def test_issue_order_follows_severity(self):
+        issues = _security_issues(self._map(**{"Strict-Transport-Security": "max-age=600"}), use_tls=True)
+        assert issues == ["csp_missing", "hsts_weak", "xcto_missing", "xfo_missing", "referrer_missing"]
+
+
 class TestModules:
     """Test built-in modules against real local servers (no mocks)."""
 
@@ -749,9 +954,16 @@ class TestModules:
         target = Target(host=LOOPBACK, port=http_server)
         ctx = ScanContext(timeout=1.0)
         findings = await module.run(target, ctx)
-        assert len(findings) == 1
-        assert findings[0].data["status_line"] == "HTTP/1.1 200 OK"
-        assert "Server: stegolinopy-test" in findings[0].data["headers"]
+        # Main info finding + one finding per security-header issue. The test
+        # server sends no CSP / X-Content-Type-Options / X-Frame-Options /
+        # Referrer-Policy, and HSTS is not rated over plain HTTP.
+        assert len(findings) == 5
+        main = [f for f in findings if f.severity == "info"]
+        assert len(main) == 1
+        assert main[0].data["status_line"] == "HTTP/1.1 200 OK"
+        assert "Server: stegolinopy-test" in main[0].data["headers"]
+        issues = {f.data.get("issue") for f in findings if f.data.get("issue")}
+        assert issues == {"csp_missing", "xcto_missing", "xfo_missing", "referrer_missing"}
 
     @pytest.mark.asyncio
     async def test_httpprobe_closed_port(self, closed_port):
@@ -780,8 +992,12 @@ class TestModules:
         ctx = ScanContext(timeout=2.0, ssl_context=trust)
 
         findings = await module.run(target, ctx)
-        assert len(findings) == 1
-        assert findings[0].data["subject"]["commonName"] == "localhost"
+        main = [f for f in findings if f.severity == "info"]
+        assert len(main) == 1
+        assert main[0].data["subject"]["commonName"] == "localhost"
+        # Trusted connection: verification succeeded, no verify error.
+        assert main[0].data["trusted"] is True
+        assert main[0].data["verify_error"] is None
 
     @pytest.mark.asyncio
     async def test_tlsprobe_capture_is_real_wire_bytes(self, tls_server, tls_cert):
@@ -795,25 +1011,58 @@ class TestModules:
         ctx = ScanContext(timeout=2.0, ssl_context=trust)
 
         findings = await module.run(target, ctx)
-        assert len(findings) == 1
-        capture = findings[0].capture
+        main = [f for f in findings if f.severity == "info"]
+        assert len(main) == 1
+        capture = main[0].capture
         assert capture is not None
         assert len(capture) > 5
         # First byte is a TLS content type; record header should parse.
         assert capture[0] in (0x14, 0x15, 0x16, 0x17)
         assert capture[1] == 0x03
         # Frames should record both directions of the real handshake.
-        frames = findings[0].frames
+        frames = main[0].frames
         dirs = {d for d, _ in frames}
         assert "c2s" in dirs and "s2c" in dirs
 
     @pytest.mark.asyncio
-    async def test_tlsprobe_default_context_rejects_self_signed(self, tls_server):
+    async def test_tlsprobe_default_context_reports_cert_issues(self, tls_server):
+        """The default verifying context rejects the self-signed cert; the
+        probe must retry unverified and report the certificate issues."""
         module = TlsProbeModule()
         target = Target(host=LOOPBACK, port=tls_server)
         ctx = ScanContext(timeout=1.0)
         findings = await module.run(target, ctx)
-        assert findings == []
+
+        issues = {f.data.get("issue") for f in findings}
+        # The fixture cert is self-signed (issuer == subject) with CN=localhost
+        # and no SAN; the target is 127.0.0.1 -> both issues must fire.
+        assert "self_signed" in issues
+        assert "hostname_mismatch" in issues
+        # The fixture cert is valid for 1 day -> expiring soon.
+        assert "expiring_soon" in issues
+
+        by_issue = {f.data.get("issue"): f for f in findings if f.data.get("issue")}
+        assert by_issue["hostname_mismatch"].severity == "high"
+        assert by_issue["self_signed"].severity == "medium"
+        assert by_issue["expiring_soon"].severity == "low"
+
+        main = [f for f in findings if f.severity == "info"]
+        assert len(main) == 1
+        assert main[0].data["trusted"] is False
+        assert main[0].data["verify_error"]
+
+    @pytest.mark.asyncio
+    async def test_tlsprobe_dns_target_matches_cn_fallback(self, tls_server):
+        """A DNS target whose name equals the cert CN must not report a
+        hostname mismatch (the fixture cert has CN=localhost and no SAN)."""
+        module = TlsProbeModule()
+        target = Target(host="localhost", port=tls_server)
+        ctx = ScanContext(timeout=2.0)
+        findings = await module.run(target, ctx)
+
+        issues = {f.data.get("issue") for f in findings}
+        assert "hostname_mismatch" not in issues
+        assert "self_signed" in issues
 
     @pytest.mark.asyncio
     async def test_tlsprobe_plain_server_fails(self, banner_server):
