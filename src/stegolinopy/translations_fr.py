@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-26 21:24
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -242,6 +242,7 @@ TABLE: dict[str, str] = {
     "cli_format_help": "Format de sortie : text, json, csv, html",
     "cli_self_test_help": "Scanner un serveur de bouclage local",
     "cli_osi_model_help": "Affiche le mapping ISO/OSI 7 couches des protocoles de stegolinopy puis quitte",
+    "cli_analyze_pcap_help": "Analyser un fichier de capture libpcap classique au lieu de scanner",
     "cli_verbose_help": "Journalisation détaillée",
     "cli_scan_range_help": (
         "Quelles plages d'IP peuvent être scannées : private (par défaut, RFC 1918 + réservées), "

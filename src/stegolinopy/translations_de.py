@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-26 21:24
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -209,6 +209,7 @@ TABLE: dict[str, str] = {
     "cli_format_help": "Ausgabeformat: text, json, csv, html",
     "cli_self_test_help": "Einen lokalen Loopback-Server scannen",
     "cli_osi_model_help": "Die ISO/OSI-7-Schichten-Zuordnung von stegolinopy ausgeben und beenden",
+    "cli_analyze_pcap_help": "Eine klassische libpcap-Mitschnittdatei analysieren anstelle eines Scans",
     "cli_verbose_help": "Ausführliche Logging-Ausgabe",
     "cli_scan_range_help": (
         "Welche IP-Bereiche gescannt werden dürfen: private (Standard, nur RFC 1918 + "

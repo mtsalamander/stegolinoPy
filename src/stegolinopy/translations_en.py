@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-26 21:24
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -233,6 +233,7 @@ TABLE: dict[str, str] = {
     "cli_format_help": "Output format: text, json, csv, html",
     "cli_self_test_help": "Scan a local loopback server",
     "cli_osi_model_help": "Print the ISO/OSI 7-layer mapping of stegolinopy's protocols and exit",
+    "cli_analyze_pcap_help": "Analyze a classic libpcap capture file instead of scanning",
     "cli_verbose_help": "Verbose logging",
     "cli_scan_range_help": (
         "Which IP ranges may be scanned: private (default, RFC 1918 + reserved), public "

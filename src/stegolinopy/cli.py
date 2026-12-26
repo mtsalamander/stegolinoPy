@@ -1,5 +1,5 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-25 23:55
+Last updated: 2026-12-26 21:24
 
 What it is for:
     Non-GUI access to all scan modules: parse targets/ports, run the
@@ -12,10 +12,14 @@ What it is for:
 
 Flow:
     1. Parse arguments: hosts, --ports, --timeout, --concurrency, --format,
-       --self-test, --osi-model, --verbose, --scan-range, --allow-range, --deny-range.
+       --self-test, --osi-model, --analyze-pcap, --verbose, --scan-range,
+       --allow-range, --deny-range.
     2. Build a RestrictionPolicy from the flags; parse_targets() enforces it.
     3. --self-test: spin up a local loopback server and scan it (sanity check).
-    4. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
+    4. --analyze-pcap: read a classic libpcap file (analysis/pcapreader) and
+       print its conversations as a report in the chosen --format; no scan,
+       no history recording.
+    5. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
        modules -> format_text/json/csv/html to stdout; the report is recorded
        in the history database (best effort, failures are logged and ignored).
 """
@@ -32,6 +36,7 @@ import sys
 import time
 
 from stegolinopy.analysis import osi_table_text
+from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.core.models import DEFAULT_CONCURRENCY, ScanContext, ScanReport
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
@@ -65,6 +70,33 @@ def _record_history(report: ScanReport, started_at: float) -> None:
         logger.debug("history recording failed", exc_info=True)
 
 
+def _analyze_pcap(path: str, fmt: str) -> int:
+    """Read a classic libpcap capture and print it as a report (no scan)."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        print(tr("error_prefix", message=exc), file=sys.stderr)
+        return 1
+    try:
+        parsed = read_pcap(data)
+    except ValueError as exc:
+        print(tr("error_prefix", message=exc), file=sys.stderr)
+        return 1
+    logger.info("pcap analysis: %d packet(s), %d conversation(s) from %s",
+                parsed.packet_count, len(parsed.conversations), path)
+    report = ScanReport(findings=parsed.to_findings())
+    if fmt == "json":
+        print(format_json(report))
+    elif fmt == "csv":
+        print(findings_to_csv(report), end="")
+    elif fmt == "html":
+        print(findings_to_html(report))
+    else:
+        print(format_text(report))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=tr("cli_description"))
     parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
@@ -78,6 +110,12 @@ def main() -> int:
         "--osi-model",
         action="store_true",
         help=tr("cli_osi_model_help"),
+    )
+    parser.add_argument(
+        "--analyze-pcap",
+        metavar="FILE",
+        default=None,
+        help=tr("cli_analyze_pcap_help"),
     )
     parser.add_argument("--verbose", "-v", action="store_true", help=tr("cli_verbose_help"))
     parser.add_argument(
@@ -117,6 +155,9 @@ def main() -> int:
     if args.osi_model:
         print(osi_table_text())
         return 0
+
+    if args.analyze_pcap is not None:
+        return _analyze_pcap(args.analyze_pcap, args.format)
 
     try:
         policy = RestrictionPolicy(

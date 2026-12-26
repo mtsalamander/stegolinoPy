@@ -1,13 +1,13 @@
 """Tests for the command-line interface (cli.py main()).
-Last updated: 2026-12-25 23:55
+Last updated: 2026-12-26 21:24
 
 What it is for:
     Drives the real CLI entry point (main()) end-to-end via monkeypatched
-    sys.argv: --self-test, --osi-model, text/JSON/CSV/HTML scan output, the
-    target restriction policy (exit code 2 on blocked public targets), the
-    no-targets path, and --lang validation. Scan tests use the real
-    loopback servers from conftest.py (no mocks); the policy tests are
-    rejected before any socket is opened, so they stay hermetic.
+    sys.argv: --self-test, --osi-model, --analyze-pcap, text/JSON/CSV/HTML
+    scan output, the target restriction policy (exit code 2 on blocked
+    public targets), the no-targets path, and --lang validation. Scan tests
+    use the real loopback servers from conftest.py (no mocks); the policy
+    tests are rejected before any socket is opened, so they stay hermetic.
 
 Flow:
     Each test patches sys.argv, calls main(), and asserts on the exit code
@@ -31,6 +31,8 @@ import pytest
 
 from stegolinopy import i18n
 from stegolinopy.cli import main
+from stegolinopy.core.models import Finding, Target
+from stegolinopy.output.pcap import findings_to_pcap
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +63,64 @@ def test_osi_model_prints_mapping_table(monkeypatch, capsys) -> None:
     out = capsys.readouterr().out
     assert rc == 0
     assert "L7" in out and "L4" in out
+
+
+def _sample_capture_findings() -> list[Finding]:
+    """One TCP-probe finding with a capture, for --analyze-pcap round trips."""
+    return [
+        Finding(
+            module="tlsprobe",
+            target=Target(host="10.0.0.1", port=22),
+            severity="info",
+            summary="test",
+            data={},
+            capture=b"hello wire",
+            frames=[],
+        )
+    ]
+
+
+def test_analyze_pcap_text_output(monkeypatch, capsys, tmp_path) -> None:
+    path = tmp_path / "capture.pcap"
+    path.write_bytes(findings_to_pcap(_sample_capture_findings(), base_time=1000.0))
+    rc = _run(["--analyze-pcap", str(path)], monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "TCP conversation: 1 packets, 10 payload bytes" in out
+    assert "[info] pcap:" in out
+
+
+def test_analyze_pcap_json_output(monkeypatch, capsys, tmp_path) -> None:
+    path = tmp_path / "capture.pcap"
+    path.write_bytes(findings_to_pcap(_sample_capture_findings(), base_time=0.0))
+    rc = _run(["--analyze-pcap", str(path), "--format", "json"], monkeypatch)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["findings"]) == 1
+    assert payload["findings"][0]["module"] == "pcap"
+    assert payload["findings"][0]["target"]["host"] == "10.0.0.1"
+
+
+def test_analyze_pcap_missing_file_exits_1(monkeypatch, capsys, tmp_path) -> None:
+    rc = _run(["--analyze-pcap", str(tmp_path / "nope.pcap")], monkeypatch)
+    assert rc == 1
+    assert "Error:" in capsys.readouterr().err
+
+
+def test_analyze_pcap_malformed_file_exits_1(monkeypatch, capsys, tmp_path) -> None:
+    path = tmp_path / "bad.pcap"
+    path.write_bytes(b"this is not a pcap file at all")
+    rc = _run(["--analyze-pcap", str(path)], monkeypatch)
+    assert rc == 1
+    assert "not a classic libpcap file" in capsys.readouterr().err
+
+
+def test_analyze_pcap_lang_de_selects_german_summary(monkeypatch, capsys, tmp_path) -> None:
+    path = tmp_path / "capture.pcap"
+    path.write_bytes(findings_to_pcap(_sample_capture_findings(), base_time=0.0))
+    rc = _run(["--analyze-pcap", str(path), "--lang", "de"], monkeypatch)
+    assert rc == 0
+    assert "TCP-Konversation: 1 Pakete" in capsys.readouterr().out
 
 
 def test_scan_text_output_summary(monkeypatch, capsys, banner_server: int) -> None:
