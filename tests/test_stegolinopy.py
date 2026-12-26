@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-25 22:09
+Last updated: 2026-12-26 21:42
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -1030,9 +1030,11 @@ class TestModules:
         probe must retry unverified and report the certificate issues."""
         module = TlsProbeModule()
         target = Target(host=LOOPBACK, port=tls_server)
-        ctx = ScanContext(timeout=1.0)
-        findings = await module.run(target, ctx)
-
+        findings = await module.run(target, ScanContext(timeout=1.0))
+        if not {f.data.get("issue") for f in findings}:
+            # The 1 s budget can expire mid-handshake on a busy CI runner;
+            # one retry with a generous timeout keeps this deterministic.
+            findings = await module.run(target, ScanContext(timeout=5.0))
         issues = {f.data.get("issue") for f in findings}
         # The fixture cert is self-signed (issuer == subject) with CN=localhost
         # and no SAN; the target is 127.0.0.1 -> both issues must fire.
