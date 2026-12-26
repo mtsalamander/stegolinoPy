@@ -1,0 +1,215 @@
+"""Tests for the sqlite3 scan history (history.py) and its CLI wiring.
+Last updated: 2026-12-25 22:09
+
+What it is for:
+    Regression coverage for the scan-history store: record/list/load
+    round-trips, the STEGOLINOPYPY_HISTORY_DB redirect, persistence across
+    reopened connections, the new-vs-resolved diff (with multiplicity),
+    deletion, and the CLI recording hook (real scans recorded, --self-test
+    not). The conftest autouse fixture points the env var at a per-test
+    tmp database, so nothing here touches the real ~/.stegolinopy.
+
+Flow:
+    Store tests use ":memory:" or tmp_path databases; the CLI tests drive
+    main() against the real loopback banner server from conftest.py and
+    then inspect the database through a fresh HistoryStore.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : stegolinopy
+# Repository     : https://github.com/mtsalamander/stegolinopy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from stegolinopy.cli import main
+from stegolinopy.core.models import Finding, ScanReport, Target
+from stegolinopy.history import ENV_DB, HistoryStore, default_db_path
+
+
+def _finding(module: str = "bannerprobe", host: str = "127.0.0.1", port: int | None = 22,
+             severity: str = "info", summary: str = "ok", data: dict | None = None) -> Finding:
+    return Finding(
+        module=module,
+        target=Target(host=host, port=port),
+        severity=severity,  # type: ignore[arg-type]
+        summary=summary,
+        data=data or {},
+    )
+
+
+def _report(findings: list[Finding], targets: list[Target] | None = None) -> ScanReport:
+    return ScanReport(targets=targets if targets is not None else [Target(host="127.0.0.1", port=22)],
+                      findings=findings)
+
+
+# ---------------------------------------------------------------------------
+# Store basics
+# ---------------------------------------------------------------------------
+
+
+def test_record_and_list_roundtrip() -> None:
+    with HistoryStore(":memory:") as store:
+        scan_id = store.record(_report([_finding(summary="one"), _finding(summary="two")]),
+                               started_at=1000.0)
+        assert scan_id == 1
+        scans = store.list_scans()
+        assert len(scans) == 1
+        assert scans[0].id == scan_id
+        assert scans[0].started_at == 1000.0
+        assert scans[0].n_targets == 1
+        assert scans[0].n_findings == 2
+
+        findings = store.load_findings(scan_id)
+        assert [f.summary for f in findings] == ["one", "two"]
+        assert findings[0].module == "bannerprobe"
+        assert findings[0].target.host == "127.0.0.1"
+        assert findings[0].target.port == 22
+        assert findings[0].data == {}
+        # Capture bytes and frames are deliberately not persisted.
+        assert findings[0].capture is None
+        assert findings[0].frames == []
+
+
+def test_record_keeps_finding_data_json() -> None:
+    with HistoryStore(":memory:") as store:
+        scan_id = store.record(_report([_finding(data={"version": "1.2", "n": 3})]))
+        (finding,) = store.load_findings(scan_id)
+        assert finding.data == {"version": "1.2", "n": 3}
+
+
+def test_env_var_redirects_the_database(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "sub" / "history.db"
+    monkeypatch.setenv(ENV_DB, str(target))
+    assert default_db_path() == target
+    with HistoryStore() as store:
+        assert store.path == target
+        store.record(_report([]))
+    assert target.exists()
+
+
+def test_default_db_path_home_fallback(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv(ENV_DB, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert default_db_path() == tmp_path / ".stegolinopy" / "history.db"
+
+
+def test_persistence_across_reopened_store(tmp_path) -> None:
+    db = tmp_path / "history.db"
+    with HistoryStore(db) as store:
+        scan_id = store.record(_report([_finding(summary="kept")]))
+    assert db.exists()
+    with HistoryStore(db) as store:
+        scans = store.list_scans()
+        assert [s.id for s in scans] == [scan_id]
+        assert [f.summary for f in store.load_findings(scan_id)] == ["kept"]
+
+
+def test_list_scans_returns_newest_first(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        first = store.record(_report([]))
+        second = store.record(_report([]))
+        assert [s.id for s in store.list_scans()] == [second, first]
+
+
+def test_delete_scan_removes_scan_and_findings(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        keep = store.record(_report([_finding(summary="keep")]))
+        drop = store.record(_report([_finding(summary="drop")]))
+        store.delete_scan(drop)
+        assert [s.id for s in store.list_scans()] == [keep]
+        assert store.load_findings(drop) == []
+
+
+# ---------------------------------------------------------------------------
+# Diff semantics
+# ---------------------------------------------------------------------------
+
+
+def test_diff_reports_new_and_resolved(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        old = store.record(_report([
+            _finding(module="m1", summary="same"),
+            _finding(module="m2", summary="goes away"),
+        ]))
+        new = store.record(_report([
+            _finding(module="m1", summary="same"),
+            _finding(module="m3", summary="appears"),
+        ]))
+        diff = store.diff(old, new)
+        assert [f.summary for f in diff.new] == ["appears"]
+        assert [f.summary for f in diff.resolved] == ["goes away"]
+
+
+def test_diff_identity_includes_severity_and_host(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        old = store.record(_report([
+            _finding(host="10.0.0.1", severity="low", summary="same text"),
+        ]))
+        # Same summary but a different host/severity: a new finding, not a match.
+        new = store.record(_report([
+            _finding(host="10.0.0.2", severity="low", summary="same text"),
+            _finding(host="10.0.0.1", severity="high", summary="same text"),
+        ]))
+        diff = store.diff(old, new)
+        assert len(diff.new) == 2
+        # The old finding vanished -> exactly one resolved finding.
+        assert len(diff.resolved) == 1
+        assert diff.resolved[0].target.host == "10.0.0.1"
+        assert diff.resolved[0].severity == "low"
+
+
+def test_diff_counts_multiplicity(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        old = store.record(_report([_finding(summary="dup")]))
+        new = store.record(_report([_finding(summary="dup"), _finding(summary="dup"),
+                                    _finding(summary="dup")]))
+        diff = store.diff(old, new)
+        assert len(diff.new) == 2  # three in the new run, one in the old
+        assert diff.resolved == []
+        back = store.diff(new, old)
+        assert len(back.resolved) == 2
+        assert back.new == []
+
+
+def test_diff_of_identical_scans_is_empty(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        first = store.record(_report([_finding(summary="x"), _finding(summary="y")]))
+        second = store.record(_report([_finding(summary="x"), _finding(summary="y")]))
+        diff = store.diff(first, second)
+        assert diff.new == []
+        assert diff.resolved == []
+
+
+# ---------------------------------------------------------------------------
+# CLI wiring
+# ---------------------------------------------------------------------------
+
+
+def _run(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(sys, "argv", ["stegolinopy", *argv])
+    return main()
+
+
+def test_cli_records_real_scan_to_history(monkeypatch, capsys, banner_server: int) -> None:
+    assert _run(["127.0.0.1", "-p", str(banner_server), "--timeout", "1"], monkeypatch) == 0
+    capsys.readouterr()
+    db = default_db_path()
+    assert db.exists(), "CLI scan did not create the history database"
+    with HistoryStore() as store:
+        scans = store.list_scans()
+        assert len(scans) == 1
+        assert scans[0].n_targets == 1
+        assert scans[0].n_findings >= 1
+        assert store.load_findings(scans[0].id)
+
+
+def test_cli_self_test_does_not_record(monkeypatch, capsys) -> None:
+    assert _run(["--self-test"], monkeypatch) == 0
+    capsys.readouterr()
+    # --self-test bypasses the recording hook entirely: no database, no row.
+    assert not default_db_path().exists()

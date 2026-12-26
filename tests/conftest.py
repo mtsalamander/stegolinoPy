@@ -1,5 +1,5 @@
 """Shared pytest fixtures: real local servers (no mocks).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-25 22:09
 
 What it is for:
     Test infrastructure that spins up real loopback servers so tests
@@ -11,6 +11,8 @@ Flow:
     closed_port: a port that is definitely closed (bind, read, release).
     tls_cert / tls_server: self-signed cert via system openssl; real TLS
     server. All fixtures yield the port and clean up afterwards.
+    _history_db (autouse): points STEGOLINOPYPY_HISTORY_DB at a per-test
+    tmp database so no test ever writes to the real ~/.stegolinopy.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -27,6 +29,17 @@ import pytest
 import pytest_asyncio
 
 LOOPBACK = "127.0.0.1"
+
+
+@pytest.fixture(autouse=True)
+def _history_db(tmp_path, monkeypatch):
+    """Keep every test's scan history in a per-test tmp database.
+
+    history.default_db_path() reads STEGOLINOPYPY_HISTORY_DB at call time;
+    without this fixture, CLI tests (and GUI tests that record scans) would
+    write to the real ~/.stegolinopy/history.db of whoever runs the suite.
+    """
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(tmp_path / "history.db"))
 
 
 @pytest_asyncio.fixture
@@ -82,6 +95,45 @@ def closed_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind((LOOPBACK, 0))
         return s.getsockname()[1]
+
+
+@pytest.fixture
+def sync_banner_server():
+    """Real TCP banner server on a background thread, for SYNC tests.
+
+    The async banner_server fixture lives on pytest-asyncio's event loop,
+    which only runs while an async test/fixture is being driven — during a
+    *sync* test body that loop is idle, so its handler never sends the
+    banner. This thread-backed variant serves it regardless of the caller.
+    """
+    import socket
+    import threading
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind((LOOPBACK, 0))
+    srv.listen(16)
+    srv.settimeout(0.25)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def serve() -> None:
+        while not stop.is_set():
+            try:
+                conn, _addr = srv.accept()
+            except TimeoutError:  # socket.timeout is an alias since 3.10
+                continue
+            except OSError:
+                return
+            with contextlib.suppress(OSError):
+                conn.sendall(b"TESTBANNER 1.0\r\n")
+                conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield port
+    stop.set()
+    thread.join(timeout=2.0)
+    srv.close()
 
 
 @pytest.fixture(scope="session")

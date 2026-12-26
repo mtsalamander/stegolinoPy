@@ -1,0 +1,248 @@
+"""Scan history persistence (sqlite3) and scan-to-scan diff.
+Last updated: 2026-12-25 22:09
+
+What it is for:
+    Every completed scan is recorded in a small sqlite3 database so the GUI
+    can list past runs and diff two of them (what is new, what got resolved).
+    The database is stdlib sqlite3 only — no ORM, no third-party driver.
+
+Flow:
+    HistoryStore(path=None) opens (creating parents on demand) the database
+    at STEGOLINOPYPY_HISTORY_DB or ~/.stegolinopy/history.db. record()
+    stores one ScanReport as a scans row plus one findings row per finding;
+    list_scans() returns the newest runs; load_findings() reconstructs the
+    Finding objects; delete_scan() removes a run; diff() compares two runs
+    by finding identity (module, host, port, severity, summary).
+
+Threading:
+    One connection (check_same_thread=False) guarded by a threading.Lock —
+    the GUI records from its scan worker thread. ":memory:" paths work too
+    (the persistent connection is what keeps them alive).
+
+Scope:
+    Finding data is stored as JSON; capture bytes and frames are NOT
+    persisted (history is for comparison, not for re-analysis). The diff
+    identity uses the summary string, which is translated at scan time —
+    diffing scans taken in different languages reports spurious changes.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : stegolinopy
+# Repository     : https://github.com/mtsalamander/stegolinopy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from stegolinopy.core.models import Finding, ScanReport, Severity, Target
+
+#: Environment variable that redirects the history database (tests, portables).
+ENV_DB = "STEGOLINOPYPY_HISTORY_DB"
+
+#: Database file name inside the default history directory.
+DB_FILENAME = "history.db"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at REAL NOT NULL,
+    finished_at REAL NOT NULL,
+    n_targets INTEGER NOT NULL,
+    n_findings INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    module TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER,
+    summary TEXT NOT NULL,
+    data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS findings_scan_id ON findings(scan_id);
+"""
+
+
+def default_db_path() -> Path:
+    """Where the history database lives: env override, else ~/.stegolinopy."""
+    env = os.environ.get(ENV_DB, "").strip()
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".stegolinopy" / DB_FILENAME
+
+
+@dataclass(frozen=True, slots=True)
+class ScanRecord:
+    """One recorded scan run (metadata only; findings live in the table)."""
+
+    id: int
+    started_at: float
+    finished_at: float
+    n_targets: int
+    n_findings: int
+
+
+@dataclass(frozen=True, slots=True)
+class ScanDiff:
+    """Findings that appeared between two runs, and those that disappeared."""
+
+    new: list[Finding]
+    resolved: list[Finding]
+
+
+def _identity(finding: Finding) -> tuple[str, str, int | None, str, str]:
+    """The diff identity of a finding: everything stable enough to compare."""
+    return (
+        finding.module,
+        finding.target.host,
+        finding.target.port,
+        finding.severity,
+        finding.summary,
+    )
+
+
+def _select(findings: list[Finding], wanted: Counter) -> list[Finding]:
+    """The first `wanted[key]` findings of each identity key, in scan order."""
+    remaining = Counter(wanted)
+    out: list[Finding] = []
+    for finding in findings:
+        key = _identity(finding)
+        if remaining.get(key, 0) > 0:
+            out.append(finding)
+            remaining[key] -= 1
+    return out
+
+
+class HistoryStore:
+    """sqlite3-backed scan history: record, list, load, delete, diff."""
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        self._path = Path(path) if path is not None else default_db_path()
+        self._lock = threading.Lock()
+        self._conn = self._connect()
+
+    @property
+    def path(self) -> Path:
+        """The database file (":memory:" for in-memory stores)."""
+        return self._path
+
+    def _connect(self) -> sqlite3.Connection:
+        if str(self._path) != ":memory:":
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self._path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.executescript(_SCHEMA)
+        conn.commit()
+        return conn
+
+    def record(self, report: ScanReport, started_at: float | None = None) -> int:
+        """Store one completed scan; returns its scan id."""
+        started = time.time() if started_at is None else started_at
+        finished = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO scans (started_at, finished_at, n_targets, n_findings)"
+                " VALUES (?, ?, ?, ?)",
+                (started, finished, len(report.targets), len(report.findings)),
+            )
+            scan_id = int(cur.lastrowid or 0)
+            self._conn.executemany(
+                "INSERT INTO findings (scan_id, module, severity, host, port, summary, data_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        scan_id,
+                        finding.module,
+                        finding.severity,
+                        finding.target.host,
+                        finding.target.port,
+                        finding.summary,
+                        json.dumps(finding.data, sort_keys=True),
+                    )
+                    for finding in report.findings
+                ],
+            )
+            self._conn.commit()
+            return scan_id
+
+    def list_scans(self, limit: int = 100) -> list[ScanRecord]:
+        """The newest scans first."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, started_at, finished_at, n_targets, n_findings"
+                " FROM scans ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            ScanRecord(
+                id=row["id"],
+                started_at=row["started_at"],
+                finished_at=row["finished_at"],
+                n_targets=row["n_targets"],
+                n_findings=row["n_findings"],
+            )
+            for row in rows
+        ]
+
+    def load_findings(self, scan_id: int) -> list[Finding]:
+        """Reconstruct the findings of one scan (capture/frames are not stored)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT module, severity, host, port, summary, data_json"
+                " FROM findings WHERE scan_id = ? ORDER BY id",
+                (scan_id,),
+            ).fetchall()
+        return [
+            Finding(
+                module=row["module"],
+                target=Target(host=row["host"], port=row["port"]),
+                severity=cast(Severity, row["severity"]),
+                summary=row["summary"],
+                data=json.loads(row["data_json"]),
+            )
+            for row in rows
+        ]
+
+    def delete_scan(self, scan_id: int) -> None:
+        """Remove one scan and its findings."""
+        with self._lock:
+            self._conn.execute("DELETE FROM findings WHERE scan_id = ?", (scan_id,))
+            self._conn.execute("DELETE FROM scans WHERE id = ?", (scan_id,))
+            self._conn.commit()
+
+    def diff(self, old_scan_id: int, new_scan_id: int) -> ScanDiff:
+        """Compare two runs: what appeared in the new one, what vanished.
+
+        Identity is (module, host, port, severity, summary) with multiplicity:
+        a finding that occurs three times in the new run but once in the old
+        one counts as two "new" findings.
+        """
+        old = self.load_findings(old_scan_id)
+        new = self.load_findings(new_scan_id)
+        old_keys = Counter(_identity(f) for f in old)
+        new_keys = Counter(_identity(f) for f in new)
+        return ScanDiff(
+            new=_select(new, new_keys - old_keys),
+            resolved=_select(old, old_keys - new_keys),
+        )
+
+    def close(self) -> None:
+        """Close the database connection."""
+        with self._lock:
+            self._conn.close()
+
+    def __enter__(self) -> HistoryStore:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
