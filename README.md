@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 21:38
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -105,6 +105,9 @@ stegolinopy 0.0.0.0/0 -p 1-1024 --deny-range 192.168.0.0/16  # extra deny list
 
 # Force the UI language (default: system locale; STEGOLINOPYPY_LANG env works too)
 stegolinopy example.com -p 80 --lang de
+
+# Analyze a classic libpcap capture instead of scanning (no scan, no history)
+stegolinopy --analyze-pcap capture.pcap --format json
 ```
 
 ### All flags
@@ -118,11 +121,12 @@ stegolinopy example.com -p 80 --lang de
 | `--format` | `text` | `text`, `json`, `csv` or `html` |
 | `--self-test` | off | Loopback smoke test: spins up local servers, scans them with every registered module, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols/components, then exit |
+| `--analyze-pcap` | — | Read a classic libpcap capture (DLT_EN10MB) and print its conversations as a report in `--format`; no scan, no history recording |
 | `-v, --verbose` | off | DEBUG logging |
 | `--scan-range` | `private` | Restriction mode: `private`, `public`, or `any` |
 | `--allow-range` | — | Comma-separated CIDRs that may be scanned even in `private` mode |
 | `--deny-range` | — | Comma-separated CIDRs that are never scanned (deny wins over allow wins over mode) |
-| `--lang` | system locale | UI language: `en`, `de` |
+| `--lang` | system locale | UI language: `en`, `de`, `fr` |
 
 Text output is a summary line (`Scanned N targets, M findings`) followed by one `[severity] module: summary (target) [L# Layer]` line per finding. JSON output serializes each finding's capture as hex and frames as objects:
 
@@ -195,6 +199,7 @@ Features:
 - **Export PCAP** — writes the captured wire bytes of every finding as a libpcap `.pcap` file (one Ethernet/IPv4/TCP-or-UDP packet per capture chunk, Wireshark/tcpdump-readable; GUI only)
 - **Export CSV / Export HTML** — portable report shapes: CSV (RFC 4180, spreadsheet-ready) and a self-contained HTML page with severity-tinted cells; both also available from the CLI via `--format csv` / `--format html`
 - **Import JSON** — appends the findings of a saved JSON report back into the tables (capture bytes and frames survive the round trip, so hexdump/layer-tree analysis keeps working on imported rows)
+- **Import PCAP** — reads a classic libpcap capture (`*.pcap`/`*.cap`, Wireshark/tcpdump-style) and appends one info-level finding per TCP/UDP/ICMP conversation (module `pcap`); TCP streams are reassembled at their wire sequence numbers, so the hexdump/layer-tree analysis works on imported captures
 - **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History window (🕘) lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
@@ -256,7 +261,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (633 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric (637 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 
@@ -309,6 +314,8 @@ Host-scoped modules report nothing for targets with an explicit port; silence is
 `stegolinopy.analysis.capture.WireCapture` is a local TCP tee proxy: it listens on loopback, forwards every byte to the real target, and records both directions. `tlsprobe` uses it to capture genuine TLS handshake bytes (no raw-socket privileges needed). Captured bytes are hex-encoded in JSON exports and shown in the GUI's hexdump/layer-tree pane.
 
 `WireCapture.frames()` additionally returns per-segment records `(direction, size)` in arrival order, so you can see how traffic was split into TCP segments (client→server vs server→client).
+
+Captures written by **Export PCAP** (or any classic libpcap file with Ethernet/IPv4 frames) can be read back: `stegolinopy.analysis.pcapreader.read_pcap()` dissects every frame into typed `PcapPacket` records, groups them into bidirectional `Conversation`s, reassembles TCP streams at their wire sequence numbers, and bridges the result into info-level findings via `PcapFile.to_findings()` (CLI `--analyze-pcap`, GUI **Import PCAP**).
 
 ## Byte-level protocol analysis
 

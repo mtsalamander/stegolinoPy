@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-26 20:10
+Last updated: 2026-12-26 21:38
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -143,7 +143,8 @@ Useful flags:
 | `--deny-range` | — | CIDR ranges that are never scanned (deny wins over allow/mode) |
 | `--self-test` | off | Loopback smoke test, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols, then exit |
-| `--lang` | system locale | UI language: `en`, `de` (or `STEGOLINOPYPY_LANG` env) |
+| `--analyze-pcap` | — | Read a classic libpcap capture and print its conversations as a report (`--format` applies); no scan, no history recording |
+| `--lang` | system locale | UI language: `en`, `de`, `fr` (or `STEGOLINOPYPY_LANG` env) |
 | `-v, --verbose` | off | DEBUG logging |
 
 Text output is a summary line (`Scanned N targets, M findings`) followed by one
@@ -193,7 +194,7 @@ stegolinopy example.com -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy example.com    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (633 keys each; `tests/test_i18n.py` enforces parity). See [section 11](#11-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (637 keys each; `tests/test_i18n.py` enforces parity). See [section 11](#11-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -233,7 +234,7 @@ stegolinopy-gui
 | 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `History` 🕘 |
+| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
 | 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
 | 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
@@ -311,6 +312,20 @@ for pkt in parse_packets(capture):   # list[Layer]: one per datagram
     print(pkt.name, [f.name for f in pkt.fields])
 ```
 
+Whole capture files can be read back too. `stegolinopy.analysis.pcapreader.read_pcap()` parses a classic libpcap file (magic `0xa1b2c3d4`, either byte order, DLT_EN10MB — the format the GUI's **Export PCAP** writes and Wireshark/tcpdump produce): it dissects every frame (Ethernet → IPv4 → TCP/UDP/ICMP) into typed `PcapPacket` records, groups packets into bidirectional `Conversation`s under a canonical endpoint key, and reassembles TCP streams at their absolute wire sequence numbers (gaps zero-filled). `PcapFile.to_findings()` bridges the result into one info-level finding per conversation (module `pcap`), whose `capture` is the reassembled stream — so imported conversations open in the same hexdump/layer-tree pane as live findings. Malformed input raises `ValueError` only (the fuzz contract); nanosecond-stamp and pcap-ng files are rejected with a clear message.
+
+```python
+from stegolinopy.analysis.pcapreader import read_pcap
+
+parsed = read_pcap(open("capture.pcap", "rb").read())
+print(parsed.packet_count, len(parsed.conversations))
+for conv in parsed.conversations.values():
+    print(conv.proto_name, conv.packets, conv.payload_bytes)
+stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]  # bytes
+```
+
+The CLI exposes the same reader as `stegolinopy --analyze-pcap capture.pcap [--format json]`; missing or malformed files exit 1 with a translated error.
+
 Three more specialised entry points round out the toolkit:
 
 - `parse_packets_v6(data)` frames IPv6 datagrams; `parse_ipv6_header()` decodes the 40-byte fixed header (version, traffic class, flow label, payload length, next header, hop limit, source/destination).
@@ -367,7 +382,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 633 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 637 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 

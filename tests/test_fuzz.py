@@ -1,5 +1,5 @@
 """Fuzz tests for every parser that accepts untrusted input.
-Last updated: 2026-12-26 19:42
+Last updated: 2026-12-26 21:38
 
 What it is for:
     Phase 11 of the enhancement plan: prove that the analysis stack fails
@@ -15,7 +15,9 @@ Flow:
        (bit flips, splices, insertions) and re-fed to the same parsers.
     3. Random text/JSON/host/port strings are fed to the importer, the
        target parser and the NVD text helpers.
-    4. A few structural properties (TLV chain termination, entropy range)
+    4. A valid multi-protocol libpcap capture is truncated at every prefix
+       and mutated, and re-fed to read_pcap() (ValueError-only contract).
+    5. A few structural properties (TLV chain termination, entropy range)
        are checked alongside the no-crash contract.
 """
 # ------------------------------------------------------------------------------
@@ -38,11 +40,13 @@ from stegolinopy.analysis import packets, protocols
 from stegolinopy.analysis import parser as frame_parser
 from stegolinopy.analysis.certs import cert_facts
 from stegolinopy.analysis.dns import parse_dns
+from stegolinopy.analysis.pcapreader import PcapFile, read_pcap
 from stegolinopy.analysis.snmp import SnmpError, decode_integer, decode_oid, decode_tag_length
-from stegolinopy.core.models import Finding
+from stegolinopy.core.models import Finding, Target
 from stegolinopy.engine.restriction import ScanPolicyError
 from stegolinopy.engine.targets import parse_targets
 from stegolinopy.importer import findings_from_json
+from stegolinopy.output import findings_to_pcap
 
 SEED = int(os.environ.get("STEGOLINOPYPY_FUZZ_SEED", "20261226"))
 ROUNDS = 120  # random inputs per parser
@@ -148,6 +152,19 @@ def _quic_initial() -> bytes:
     first = 0xC0 | 0x00
     version = struct.pack("!I", 0x00000001)
     return bytes([first]) + version + bytes(20)
+
+
+def _valid_pcap_bytes() -> bytes:
+    """A small multi-protocol classic libpcap file, used as a fuzz seed."""
+    findings = [
+        Finding(module="tlsprobe", target=Target(host="10.0.0.1", port=443), severity="info",
+                summary="seed", data={}, capture=b"C" * 35, frames=[("c2s", 35)]),
+        Finding(module="dnsprobe", target=Target(host="10.0.0.2"), severity="info",
+                summary="seed", data={}, capture=_dns_query(), frames=[]),
+        Finding(module="icmp", target=Target(host="10.0.0.3"), severity="info",
+                summary="seed", data={}, capture=_ipv4(protocol=1, payload=b"\x08\x00" + bytes(6)), frames=[]),
+    ]
+    return findings_to_pcap(findings, base_time=0)
 
 
 VALID_PACKETS: list[tuple[str, bytes]] = [
@@ -413,6 +430,45 @@ def test_nvd_text_helpers_never_crash() -> None:
         if pair is not None:
             vendor, product = pair
             assert isinstance(_assert_safe(cpe_match_string, vendor, product, None), str)
+
+
+# ---------------------------------------------------------------------------
+# PCAP reader: documented ValueError-only exception contract
+# ---------------------------------------------------------------------------
+
+
+def test_read_pcap_rejects_garbage_with_value_error_only() -> None:
+    """read_pcap raises ValueError — never anything else."""
+    rng = _rng(salt=24)
+    for _ in range(ROUNDS):
+        try:
+            parsed = read_pcap(_rand_bytes(rng, max_len=600))
+        except ValueError:
+            continue
+        assert isinstance(parsed, PcapFile)
+
+
+def test_read_pcap_truncated_prefixes_are_safe() -> None:
+    """Every truncation of a valid capture parses or raises ValueError."""
+    data = _valid_pcap_bytes()
+    for end in range(len(data) + 1):
+        try:
+            parsed = read_pcap(data[:end])
+        except ValueError:
+            continue
+        assert isinstance(parsed, PcapFile)
+
+
+def test_read_pcap_mutated_files_are_safe() -> None:
+    """Bit flips, splices and insertions must not produce incidental exceptions."""
+    rng = _rng(salt=25)
+    data = _valid_pcap_bytes()
+    for _ in range(MUTANTS_PER_PACKET):
+        try:
+            parsed = read_pcap(_mutate(rng, data))
+        except ValueError:
+            continue
+        assert isinstance(parsed, PcapFile)
 
 
 # ---------------------------------------------------------------------------

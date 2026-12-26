@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 21:38
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -54,6 +54,9 @@ stegolinopy --self-test
 
 # Print the ISO/OSI mapping of stegolinopy's protocols and exit
 stegolinopy --osi-model
+
+# Analyze a classic libpcap capture instead of scanning (no scan, no history)
+stegolinopy --analyze-pcap capture.pcap --format json
 ```
 
 ### All flags
@@ -70,6 +73,7 @@ stegolinopy --osi-model
 | `--deny-range` | — | — | Comma-separated CIDRs never scanned (deny > allow > mode) |
 | `--self-test` | — | off | Scan local loopback fixtures with every registered module |
 | `--osi-model` | — | off | Print the 7-layer mapping table, exit 0 |
+| `--analyze-pcap` | — | — | Read a classic libpcap capture (DLT_EN10MB) and print its conversations as a report (`--format` applies); no scan, no history recording |
 | `--lang` | — | system locale | UI language (`en`, `de`, `fr`) |
 | `--verbose` | `-v` | off | DEBUG logging |
 
@@ -77,8 +81,8 @@ stegolinopy --osi-model
 
 | Code | Meaning |
 |---|---|
-| `0` | Success — scan completed, `--self-test`, or `--osi-model` |
-| `1` | No targets parsed, or an unexpected error (message on stderr) |
+| `0` | Success — scan completed, `--self-test`, `--osi-model`, or `--analyze-pcap` on a readable capture |
+| `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, or an unexpected error (message on stderr) |
 | `2` | Target blocked by the restriction policy, or invalid CIDR list |
 | `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
 
@@ -192,8 +196,9 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 | Export CSV | Writes the findings as an RFC-4180 CSV table (spreadsheet-ready) |
 | Export HTML | Writes a self-contained HTML page with severity-tinted cells |
 | Import JSON | Appends the findings of a saved JSON report back into the tables (round trip keeps captures/frames) |
+| Import PCAP | Reads a classic libpcap capture and appends one info-level finding per TCP/UDP/ICMP conversation (module `pcap`); TCP streams are reassembled at their wire sequence numbers |
 | History 🕘 | Lists every recorded scan (sqlite3 store); compare exactly two runs to see new vs. resolved findings, delete old runs |
-| Language dropdown | Switches EN/DE at runtime; all open windows re-render immediately |
+| Language dropdown | Switches EN/DE/FR at runtime; all open windows re-render immediately |
 
 Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
 
@@ -213,7 +218,7 @@ The CLI records real scans too (not `--self-test`). Capture bytes and frames are
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (633 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (637 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -283,7 +288,19 @@ for pkt in parse_packets(data):    # IPv4/TCP/UDP/ICMP framing layers
 
 The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats. `parse_packets()` adds wire-level framing on top: it scans the capture for IPv4 datagram boundaries and decodes each header plus its transport layer (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code) with well-known port names.
 
-Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `CertFacts`, `cert_facts`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
+Whole capture files round-trip as well: `read_pcap()` parses a classic libpcap file (the format **Export PCAP** writes) into typed `PcapPacket` records, groups packets into bidirectional `Conversation`s, reassembles TCP streams at their wire sequence numbers, and bridges the result into findings via `PcapFile.to_findings()` (CLI `--analyze-pcap`, GUI **Import PCAP**). Malformed input raises `ValueError` only.
+
+```python
+from stegolinopy.analysis.pcapreader import read_pcap
+
+parsed = read_pcap(open("capture.pcap", "rb").read())
+print(parsed.packet_count, len(parsed.conversations))
+for conv in parsed.conversations.values():
+    print(conv.proto_name, conv.packets, conv.payload_bytes)
+stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]  # reassembled bytes
+```
+
+Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `read_pcap`, `PcapFile`, `PcapPacket`, `Conversation`, `CertFacts`, `cert_facts`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
 
 `cert_facts()` projects one DER certificate into a machine-readable `CertFacts` record (version, serial, signature algorithm, issuer/subject DN, validity window, SPKI algorithm, key bits, SAN DNS names and IP addresses) without any crypto library — malformed input degrades to empty fields instead of raising. `tlsprobe` feeds it into its severity policy; use it directly to audit certificates you obtained by other means:
 
