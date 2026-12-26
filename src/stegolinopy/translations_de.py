@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -728,6 +728,20 @@ TABLE: dict[str, str] = {
     "window_title": "stegolinopy - Netzwerk-Scanner",
     "ports_label": "Ports:",
     "port_presets": "Port-Presets:",
+    "timing_templates": "Timing-Profile:",
+    "timing_templates_help": (
+        "Benannte Timeout-+Parallelitäts-Presets: Auswählen wendet ein Profil an, "
+        "💾 speichert die aktuellen Einstellungen, 🗑 löscht ein Benutzerprofil."
+    ),
+    "profile_save_title": "Timing-Profil speichern",
+    "profile_save_prompt": "Name für das neue Timing-Profil:",
+    "profile_save_help": "Aktuelles Timeout und Parallelität als benanntes Timing-Profil speichern",
+    "profile_delete_help": "Ausgewähltes Benutzer-Timing-Profil löschen (eingebaute sind schreibgeschützt)",
+    "profile_name_empty": "Ein Timing-Profil braucht einen Namen.",
+    "profile_builtin_protected": "Eingebaute Timing-Profile können nicht gelöscht werden.",
+    "profile_applied": "Timing-Profil '{name}': Timeout {timeout}s, Parallelität {concurrency}",
+    "profile_saved": "Timing-Profil '{name}' gespeichert",
+    "profile_deleted": "Timing-Profil '{name}' gelöscht",
     "language_label": "Sprache:",
     # --- data explorer stats pane ---
     "stats.module": "Modul:",

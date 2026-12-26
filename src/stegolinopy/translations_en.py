@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -195,6 +195,20 @@ TABLE: dict[str, str] = {
         "and writes them into the Targets field."
     ),
     "port_presets": "Port presets:",
+    "timing_templates": "Timing templates:",
+    "timing_templates_help": (
+        "Named timeout+concurrency presets: select one to apply it, 💾 saves the "
+        "current settings as a new template, 🗑 deletes a user template."
+    ),
+    "profile_save_title": "Save timing template",
+    "profile_save_prompt": "Name for the new timing template:",
+    "profile_save_help": "Save the current timeout and concurrency as a named timing template",
+    "profile_delete_help": "Delete the selected user timing template (built-ins are read-only)",
+    "profile_name_empty": "A timing template needs a name.",
+    "profile_builtin_protected": "Built-in timing templates cannot be deleted.",
+    "profile_applied": "Timing template '{name}': timeout {timeout}s, concurrency {concurrency}",
+    "profile_saved": "Saved timing template '{name}'",
+    "profile_deleted": "Deleted timing template '{name}'",
     "pytest_not_found": "pytest is not installed or not on PATH",
     "json": "JSON",
     "all_files": "All files",

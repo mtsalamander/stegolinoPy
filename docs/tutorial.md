@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -229,7 +229,7 @@ stegolinopy-gui
 | 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
 | 2 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
 | 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
+| 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `History` 🕘 |
 | 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |

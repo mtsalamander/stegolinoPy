@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -176,6 +176,7 @@ Features:
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports (55 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
+- **Timing templates** — named timeout+concurrency presets next to the port presets: pick a built-in (**fast** / **balanced** / **patient**) or save the current spinbox pair as your own (💾) and delete user templates (🗑); user templates persist in `~/.stegolinopy/profiles.json` (env override `STEGOLINOPYPY_PROFILES`)
 - **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)

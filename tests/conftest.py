@@ -1,5 +1,5 @@
 """Shared pytest fixtures: real local servers (no mocks).
-Last updated: 2026-12-25 22:09
+Last updated: 2026-12-26 19:09
 
 What it is for:
     Test infrastructure that spins up real loopback servers so tests
@@ -13,6 +13,8 @@ Flow:
     server. All fixtures yield the port and clean up afterwards.
     _history_db (autouse): points STEGOLINOPYPY_HISTORY_DB at a per-test
     tmp database so no test ever writes to the real ~/.stegolinopy.
+    _profiles_file (autouse): points STEGOLINOPYPY_PROFILES at a per-test
+    tmp JSON file so template save/delete tests never touch the real one.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -40,6 +42,17 @@ def _history_db(tmp_path, monkeypatch):
     write to the real ~/.stegolinopy/history.db of whoever runs the suite.
     """
     monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(tmp_path / "history.db"))
+
+
+@pytest.fixture(autouse=True)
+def _profiles_file(tmp_path, monkeypatch):
+    """Keep every test's timing templates in a per-test tmp JSON file.
+
+    profiles.default_profiles_path() reads STEGOLINOPYPY_PROFILES at call
+    time; without this fixture, tests that save or delete templates would
+    write to the real ~/.stegolinopy/profiles.json of whoever runs the suite.
+    """
+    monkeypatch.setenv("STEGOLINOPYPY_PROFILES", str(tmp_path / "profiles.json"))
 
 
 @pytest_asyncio.fixture

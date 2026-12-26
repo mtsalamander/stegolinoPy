@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -49,6 +49,7 @@ from stegolinopy import gui, gui_history, gui_scroll, gui_testrunner, gui_theme,
 from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
 from stegolinopy.history import HistoryStore
 from stegolinopy.modules import default_registry
+from stegolinopy.profiles import ProfileStore, TimingProfile
 from stegolinopy.translations_de import TABLE as DE_TABLE
 from stegolinopy.translations_en import TABLE as EN_TABLE
 
@@ -572,6 +573,86 @@ def test_scan_worker_fills_the_timing_column(sync_banner_server: int) -> None:
             timing_cell = app.tree.item(iid, "values")[6]
             assert timing_cell != "-", "a scanned finding must carry its probe timing"
             assert re.match(r"^\d+\.\d{2} (s|min)$", timing_cell), timing_cell
+    finally:
+        app._on_close()
+
+
+def test_timing_template_combo_lists_and_applies() -> None:
+    """Selecting a timing template drives the timeout/concurrency spinboxes."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert list(app._profile_combo["values"]) == ["balanced", "fast", "patient"]
+        app.profile_var.set("fast")
+        app._on_profile_selected()
+        assert app.timeout_var.get() == 0.5
+        assert app.concurrency_var.get() == 256
+        app.profile_var.set("patient")
+        app._on_profile_selected()
+        assert app.timeout_var.get() == 5.0
+        assert app.concurrency_var.get() == 16
+    finally:
+        app._on_close()
+
+
+def test_save_and_delete_user_timing_template(monkeypatch) -> None:
+    """A saved template persists to the (test-isolated) JSON file and deletes again."""
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: "mine")
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app.timeout_var.set(3.0)
+        app.concurrency_var.set(7)
+        app._save_profile()
+        assert "mine" in list(app._profile_combo["values"])
+        assert app.profile_var.get() == "mine"
+        assert ProfileStore().get("mine") == TimingProfile("mine", 3.0, 7)
+
+        app.profile_var.set("mine")
+        app._delete_profile()
+        assert "mine" not in list(app._profile_combo["values"])
+        assert ProfileStore().get("mine") is None
+    finally:
+        app._on_close()
+
+
+def test_save_timing_template_cancelled_or_empty_changes_nothing(monkeypatch) -> None:
+    """Cancel (None) leaves the combo untouched; a blank name warns instead of saving."""
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: None)
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._save_profile()
+        assert list(app._profile_combo["values"]) == ["balanced", "fast", "patient"]
+    finally:
+        app._on_close()
+
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: "   ")
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._save_profile()
+        assert any(call[0] == "warning" for call in box.calls)
+        assert list(app._profile_combo["values"]) == ["balanced", "fast", "patient"]
+    finally:
+        app._on_close()
+
+
+def test_delete_builtin_timing_template_is_protected() -> None:
+    """Deleting a built-in template shows the read-only notice and keeps it listed."""
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app.profile_var.set("fast")
+        app._delete_profile()
+        assert any(call[0] == "info" for call in box.calls)
+        assert "fast" in list(app._profile_combo["values"])
+    finally:
+        app._on_close()
+
+
+def test_timing_template_label_follows_the_language() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert static_widget(app, "timing_templates").cget("text") == EN_TABLE["timing_templates"]
+        i18n.set_language("de")
+        assert static_widget(app, "timing_templates").cget("text") == DE_TABLE["timing_templates"]
+        i18n.set_language("en")
     finally:
         app._on_close()
 

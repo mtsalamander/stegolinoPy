@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:09
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -59,7 +59,7 @@ import threading
 import time
 import tkinter as tk
 import types
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
 from stegolinopy import gui_theme
@@ -91,6 +91,7 @@ from stegolinopy.i18n import (
 from stegolinopy.importer import findings_from_json
 from stegolinopy.modules import default_registry
 from stegolinopy.output import count_pcap_packets, findings_to_csv, findings_to_html, findings_to_pcap
+from stegolinopy.profiles import ProfileStore, TimingProfile
 from stegolinopy.services import TOP_PORTS as _TOP_PORTS
 from stegolinopy.services import describe_port
 
@@ -386,6 +387,9 @@ class App(tk.Tk):
         # optional severity narrowing; the model list is never modified.
         self._filter_text = ""
         self._severity_filter = ""
+        # Timing templates (named timeout+concurrency presets); user templates
+        # persist in the JSON file resolved by ProfileStore.
+        self._profile_store = ProfileStore()
 
         self._build_ui()
         self._bind_shortcuts()
@@ -573,6 +577,27 @@ class App(tk.Tk):
         help_btn = ttk.Button(presets, text="\u2753", width=3, command=self._show_preset_help)
         help_btn.pack(side="left", padx=(6, 0))
         gui_theme.add_tooltip(help_btn, tr("preset_help_all"))
+
+        # Timing templates: named timeout+concurrency presets. The combo lists
+        # built-in + user templates; selecting one applies it to the two
+        # spinboxes, 💾 saves the current pair as a new template, 🗑 deletes a
+        # user template (built-ins are read-only).
+        ttk.Separator(presets, orient="vertical").pack(side="left", fill="y", padx=(12, 6))
+        templates_label = ttk.Label(presets, text=tr("timing_templates"), style="CardMuted.TLabel")
+        templates_label.pack(side="left")
+        self._static_text_map.append((templates_label, "timing_templates"))
+        self.profile_var = tk.StringVar()
+        self._profile_combo = ttk.Combobox(presets, textvariable=self.profile_var, state="readonly", width=11)
+        self._profile_combo["values"] = [p.name for p in self._profile_store.list_profiles()]
+        self._profile_combo.bind("<<ComboboxSelected>>", self._on_profile_selected)
+        self._profile_combo.pack(side="left", padx=(4, 0))
+        gui_theme.add_tooltip(self._profile_combo, tr("timing_templates_help"))
+        save_tpl_btn = ttk.Button(presets, text="\U0001F4BE", width=3, command=self._save_profile)
+        save_tpl_btn.pack(side="left", padx=(4, 0))
+        gui_theme.add_tooltip(save_tpl_btn, tr("profile_save_help"))
+        del_tpl_btn = ttk.Button(presets, text="\U0001F5D1", width=3, command=self._delete_profile)
+        del_tpl_btn.pack(side="left", padx=(2, 0))
+        gui_theme.add_tooltip(del_tpl_btn, tr("profile_delete_help"))
 
         policy_row = ttk.Frame(control_row, style="Card.TFrame")
         policy_row.grid(row=0, column=1, sticky="e")
@@ -1496,6 +1521,50 @@ class App(tk.Tk):
         self.port_var.set("")
         self._set_status(tr("custom_ports"))
         self._show_help(_preset_help("custom"))
+
+    # --------------------------------------------------- timing templates --
+    def _on_profile_selected(self, _event: object = None) -> None:
+        """Apply the selected timing template to the timeout/concurrency spinboxes."""
+        name = self.profile_var.get()
+        profile = self._profile_store.get(name) if name else None
+        if profile is None:
+            return
+        self.timeout_var.set(profile.timeout)
+        self.concurrency_var.set(profile.concurrency)
+        self._set_status(tr("profile_applied", name=name, timeout=profile.timeout, concurrency=profile.concurrency))
+        self._show_help(tr("timing_templates_help"))
+
+    def _refresh_profile_names(self) -> None:
+        """Re-read the template names (after save/delete) and reset a stale selection."""
+        names = [p.name for p in self._profile_store.list_profiles()]
+        self._profile_combo["values"] = names
+        if self.profile_var.get() not in names:
+            self.profile_var.set("")
+
+    def _save_profile(self) -> None:
+        """Save the current timeout+concurrency as a named user timing template."""
+        name = simpledialog.askstring(title=tr("profile_save_title"), prompt=tr("profile_save_prompt"))
+        if name is None:
+            return
+        try:
+            self._profile_store.save(TimingProfile(name.strip(), float(self.timeout_var.get()), int(self.concurrency_var.get())))
+        except ValueError:
+            messagebox.showwarning(tr("app_title"), tr("profile_name_empty"))
+            return
+        self._refresh_profile_names()
+        self.profile_var.set(name.strip())
+        self._set_status(tr("profile_saved", name=name.strip()))
+
+    def _delete_profile(self) -> None:
+        """Delete the selected user timing template; built-ins are read-only."""
+        name = self.profile_var.get()
+        if not name:
+            return
+        if self._profile_store.delete(name):
+            self._refresh_profile_names()
+            self._set_status(tr("profile_deleted", name=name))
+        elif self._profile_store.is_builtin(name):
+            messagebox.showinfo(tr("app_title"), tr("profile_builtin_protected"))
 
     def _on_policy_changed(self) -> None:
         """Radio button changed: refresh the policy info label + help pane."""
