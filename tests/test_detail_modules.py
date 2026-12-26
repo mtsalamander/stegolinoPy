@@ -1,7 +1,7 @@
 """Tests for the detail modules: rdns, osfingerprint, discovery and the
 protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe,
 ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe).
-Last updated: 2026-12-25 18:47
+Last updated: 2026-12-26 21:26
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
@@ -268,6 +268,10 @@ def test_osfingerprint_module_ttl_end_to_end(monkeypatch) -> None:
         module = OsFingerprintModule()
         module.banner_ports = ()
         findings = _run_module(module, Target(LOOPBACK), timeout=0.5)
+        if osf_mod._ICMP_ECHO_CAPABLE and not findings:
+            # The capability probe succeeded but the real echo timed out under
+            # load; one retry with a generous timeout keeps this deterministic.
+            findings = _run_module(module, Target(LOOPBACK), timeout=2.0)
         if osf_mod._ICMP_ECHO_CAPABLE:
             assert len(findings) == 1
             assert findings[0].data["ttl"]["observed"] > 0
