@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-25 23:55
+Last updated: 2026-12-26 18:50
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -510,7 +510,7 @@ def test_tree_values_render_severity_capture_frames_and_osi() -> None:
     try:
         f = finding("portscan", capture=b"hello", frames=[("out", 5), ("in", 3)])
         assert app._tree_values(f) == (
-            "🟢 info", "portscan", "L4 Transport", "10.0.0.1:22", "5 B", "2", "ok",
+            "🟢 info", "portscan", "L4 Transport", "10.0.0.1:22", "5 B", "2", "-", "ok",
         )
     finally:
         app._on_close()
@@ -533,6 +533,45 @@ def test_cve_tree_values_without_hit_data_show_unknown() -> None:
     try:
         f = finding("cve", data={})
         assert app._cve_tree_values(f) == ("🟢 info", "-", i18n.tr("cve.severity_unknown"), "-", "ok")
+    finally:
+        app._on_close()
+
+
+def test_timing_column_sorts_numerically_by_probe_duration() -> None:
+    """The Timing column sorts by duration, not lexicographically."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        slow = finding("portscan", host="10.0.0.1", port=22, summary="slow")
+        fast = finding("portscan", host="10.0.0.2", port=23, summary="fast")
+        app._on_finding(slow)
+        app._on_finding(fast)
+        app._probe_timing[("portscan", str(slow.target))] = 2.5
+        app._probe_timing[("portscan", str(fast.target))] = 0.01
+        app._sort_by("timing")
+        order = [app._findings[int(iid.split(":")[1])] for iid in app.tree.get_children()]
+        assert [f.summary for f in order] == ["fast", "slow"]
+        app._sort_by("timing")  # second click reverses
+        order = [app._findings[int(iid.split(":")[1])] for iid in app.tree.get_children()]
+        assert [f.summary for f in order] == ["slow", "fast"]
+    finally:
+        app._on_close()
+
+
+def test_scan_worker_fills_the_timing_column(sync_banner_server: int) -> None:
+    """A GUI scan records a probe duration per (module, target) and shows it."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        targets = [Target(host="127.0.0.1", port=sync_banner_server)]
+        modules = [default_registry().get("banner")]
+        app._scan_worker(targets, modules, ScanContext(timeout=1.0), 1)
+        assert app._probe_timing, "the timed wrapper should record probe durations"
+        assert _wait_until(app, lambda: bool(app.tree.get_children())), \
+            "the banner probe should have produced at least one row"
+        rows = app.tree.get_children()
+        for iid in rows:
+            timing_cell = app.tree.item(iid, "values")[6]
+            assert timing_cell != "-", "a scanned finding must carry its probe timing"
+            assert re.match(r"^\d+\.\d{2} (s|min)$", timing_cell), timing_cell
     finally:
         app._on_close()
 

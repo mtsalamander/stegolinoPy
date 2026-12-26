@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-25 23:40
+Last updated: 2026-12-26 18:50
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -65,6 +65,7 @@ from typing import Any
 from stegolinopy import gui_theme
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext, ScanReport, Target
+from stegolinopy.core.module import ScanModule
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, is_private, parse_targets
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
@@ -97,7 +98,7 @@ ctk = gui_theme.ctk
 
 logger = logging.getLogger(__name__)
 
-COLUMNS = ("severity", "module", "osi", "target", "capture", "frames", "summary")
+COLUMNS = ("severity", "module", "osi", "target", "capture", "frames", "timing", "summary")
 CVE_COLUMNS = ("severity", "id", "score", "status", "summary")
 
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
@@ -219,6 +220,7 @@ _COLUMN_TITLE_KEYS = {
     "target": "target",
     "capture": "capture",
     "frames": "frames",
+    "timing": "timing_col",
     "summary": "summary",
     "id": "cve_id_col",
     "score": "cve_score_col",
@@ -275,14 +277,21 @@ def _layer_name(number: int) -> str:
     return tr(f"osi.layer.{number}.name")
 
 
-def _finding_key(finding: Finding, column: str) -> Any:
-    """Sort key for one finding in the given column (severity-aware, case-insensitive)."""
+def _finding_key(finding: Finding, column: str, timing: dict[tuple[str, str], float] | None = None) -> Any:
+    """Sort key for one finding in the given column (severity-aware, case-insensitive).
+
+    The optional ``timing`` map holds per-probe durations keyed by
+    (module, str(target)); it backs the numeric sort of the timing column.
+    """
     if column == "severity":
         return (_SEVERITY_RANK.get(finding.severity, -1),)
     if column == "capture":
         return (len(finding.capture or b""),)
     if column == "frames":
         return (len(finding.frames or []),)
+    if column == "timing":
+        seconds = (timing or {}).get((finding.module, str(finding.target)))
+        return (-1.0 if seconds is None else seconds,)
     if column == "target":
         host, _, port = str(finding.target).rpartition(":")
         try:
@@ -307,6 +316,34 @@ def _finding_key(finding: Finding, column: str) -> Any:
     return (str(value).lower(),)
 
 
+class _TimedModule(ScanModule):
+    """GUI-only wrapper that times every (module, target) probe.
+
+    The scan worker delivers all findings to the GUI in one batch after the
+    run completes, so a literal "time of arrival" column would carry the same
+    constant on every row. This wrapper instead records how long each probe
+    actually took (monotonic delta per (module, str(target))); the Timing
+    column then shows the per-probe duration, which is what tells you where
+    a scan spends its time. The inner module is never modified, and the
+    wrapper adds no dependency to the scan model or the exports.
+    """
+
+    def __init__(self, inner: ScanModule, timing: dict[tuple[str, str], float]) -> None:
+        self._inner = inner
+        self._timing = timing
+        self.name = inner.name
+        self.timeout_floor = inner.timeout_floor
+
+    async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
+        started = time.monotonic()
+        try:
+            return await self._inner.run(target, ctx)
+        finally:
+            # Record even on timeout/cancellation: the elapsed budget is then
+            # visible too (the finding list simply stays empty for that probe).
+            self._timing[(self.name, str(target))] = time.monotonic() - started
+
+
 class App(tk.Tk):
     """Main application window."""
 
@@ -320,6 +357,9 @@ class App(tk.Tk):
         self._module_boxes: dict[str, Any] = {}
         self._flagged_modules: set[str] = set()
         self._findings: list[Finding] = []
+        # Per-probe durations of the current/last GUI scan, keyed by
+        # (module, str(target)); filled by the _TimedModule wrapper.
+        self._probe_timing: dict[tuple[str, str], float] = {}
         # Open CVE detail windows keyed by id(finding); value keeps the finding
         # itself so a reused id (after GC) can never match the wrong window.
         self._cve_detail_windows: dict[int, tuple[tk.Toplevel, Finding]] = {}
@@ -756,6 +796,7 @@ class App(tk.Tk):
             tree.column("target", width=220)
             tree.column("capture", width=80, stretch=False, anchor="center")
             tree.column("frames", width=80, stretch=False, anchor="center")
+            tree.column("timing", width=90, stretch=False, anchor="center")
             tree.column("summary", width=380)
         else:  # CVE_COLUMNS
             tree.column("severity", width=110, stretch=False, anchor="center")
@@ -1133,11 +1174,23 @@ class App(tk.Tk):
         layer = finding.osi_layer()
         return f"L{layer.number} {_layer_name(layer.number)}" if layer else "-"
 
+    def _timing_cell(self, finding: Finding) -> str:
+        """Timing cell: how long this finding's probe ran, or "-" if unknown.
+
+        Probe durations are measured by the _TimedModule wrapper during a GUI
+        scan; findings from a JSON import or the self-test have no timing
+        entry and show "-" instead.
+        """
+        seconds = self._probe_timing.get((finding.module, str(finding.target)))
+        if seconds is None:
+            return "-"
+        return f"{seconds:.2f} s" if seconds < 60 else f"{seconds / 60:.1f} min"
+
     def _tree_values(self, finding: Finding) -> tuple[str, ...]:
         capture_info = tr("capture_bytes", size=len(finding.capture)) if finding.capture else "-"
         frames_info = str(len(finding.frames)) if finding.frames else "-"
         return (self._severity_display(finding.severity), finding.module, self._osi_cell(finding),
-                str(finding.target), capture_info, frames_info, finding.summary)
+                str(finding.target), capture_info, frames_info, self._timing_cell(finding), finding.summary)
 
     def _cve_tree_values(self, finding: Finding) -> tuple[str, ...]:
         hit = finding.data.get("cve")
@@ -1173,7 +1226,8 @@ class App(tk.Tk):
         indexes = [i for i in range(len(self._findings)) if self._matches_filter(self._findings[i])]
         if self._sort_column is not None:
             column = self._sort_column
-            indexes.sort(key=lambda i: _finding_key(self._findings[i], column), reverse=self._sort_reverse)
+            indexes.sort(key=lambda i: _finding_key(self._findings[i], column, self._probe_timing),
+                        reverse=self._sort_reverse)
         for pos, index in enumerate(indexes):
             finding = self._findings[index]
             tags: list[str] = [finding.severity]
@@ -1595,6 +1649,10 @@ class App(tk.Tk):
 
     def _scan_worker(self, targets, modules, ctx: ScanContext, concurrency: int) -> None:
         started = time.time()
+        # Fresh timing map per scan; every probe runs through a wrapper that
+        # records its duration for the Timing column (GUI-only, no model change).
+        self._probe_timing.clear()
+        modules = [_TimedModule(m, self._probe_timing) for m in modules]
         try:
             runner = ScanRunner(
                 modules,
@@ -1715,6 +1773,7 @@ class App(tk.Tk):
         for tree in self._trees():
             tree.delete(*tree.get_children())
         self._findings.clear()
+        self._probe_timing.clear()
         for win, _finding in list(self._cve_detail_windows.values()):
             if win.winfo_exists():
                 win.destroy()

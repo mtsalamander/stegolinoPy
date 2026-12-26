@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-25 16:18
+Last updated: 2026-12-26 18:50
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -232,7 +232,7 @@ stegolinopy-gui
 | 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
 | 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `History` 🕘 |
-| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
+| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
 | 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 10 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |

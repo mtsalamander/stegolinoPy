@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-25 16:18
+Last updated: 2026-12-26 18:50
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -198,7 +198,7 @@ Features:
 - **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
 - **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe). Both share the same model, sorting and severity colours.
 - **Findings filter + row context menu** — the filter bar above the tables live-narrows both tables to rows matching the typed text (any cell, case-insensitive) and/or the chosen severity; the model, sorting and exports always see the full list. Right-click (or ctrl-click) a row for quick actions: analyze, copy summary/target, filter by that finding's severity, module or host.
-- Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
+- Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, a **Timing** column showing how long each probe ran (measured GUI-side per module+target; imported findings show `-`), and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — the OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there in its detail pane.
 
 Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`); `portscan` and `icmp` only check liveness.
