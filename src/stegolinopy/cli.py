@@ -1,9 +1,11 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 23:55
 
 What it is for:
     Non-GUI access to all scan modules: parse targets/ports, run the
-    registered modules over them, and print the report as text or JSON.
+    registered modules over them, and print the report as text, JSON, CSV
+    or HTML. Every real scan is also recorded in the sqlite3 scan history
+    (see history.py), so CLI and GUI runs share one diffable history.
     Also provides --self-test for CI smoke testing. Scan-target restriction
     (which IP ranges may be scanned) is enforced via RestrictionPolicy and
     the --scan-range/--allow-range/--deny-range flags.
@@ -14,7 +16,8 @@ Flow:
     2. Build a RestrictionPolicy from the flags; parse_targets() enforces it.
     3. --self-test: spin up a local loopback server and scan it (sanity check).
     4. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
-       modules -> format_text or format_json to stdout.
+       modules -> format_text/json/csv/html to stdout; the report is recorded
+       in the history database (best effort, failures are logged and ignored).
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -26,17 +29,19 @@ import argparse
 import asyncio
 import logging
 import sys
+import time
 
 from stegolinopy.analysis import osi_table_text
-from stegolinopy.core.models import DEFAULT_CONCURRENCY, ScanContext
+from stegolinopy.core.models import DEFAULT_CONCURRENCY, ScanContext, ScanReport
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
+from stegolinopy.history import HistoryStore
 from stegolinopy.i18n import SUPPORTED_LANGUAGES, detect_language, set_language, tr
 from stegolinopy.logging_setup import setup_logging
 from stegolinopy.modules import default_registry
-from stegolinopy.output import format_json, format_text
+from stegolinopy.output import findings_to_csv, findings_to_html, format_json, format_text
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +55,24 @@ def _self_test() -> int:
     return 0
 
 
+def _record_history(report: ScanReport, started_at: float) -> None:
+    """Best-effort history recording; never let it break the CLI run."""
+    try:
+        with HistoryStore() as store:
+            scan_id = store.record(report, started_at=started_at)
+            logger.debug("scan #%d recorded to history (%s)", scan_id, store.path)
+    except Exception:
+        logger.debug("history recording failed", exc_info=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=tr("cli_description"))
     parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
     parser.add_argument("--ports", "-p", nargs="*", help=tr("cli_ports_help"))
     parser.add_argument("--timeout", type=float, default=2.0, help=tr("cli_timeout_help"))
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, help=tr("cli_concurrency_help"))
-    parser.add_argument("--format", choices=["text", "json"], default="text", help=tr("cli_format_help"))
+    parser.add_argument("--format", choices=["text", "json", "csv", "html"], default="text",
+                        help=tr("cli_format_help"))
     parser.add_argument("--self-test", action="store_true", help=tr("cli_self_test_help"))
     parser.add_argument(
         "--osi-model",
@@ -121,10 +137,16 @@ def main() -> int:
         registry = default_registry()
         runner = ScanRunner(registry.all(), concurrency=args.concurrency)
 
+        started = time.time()
         report = asyncio.run(runner.run(targets, ctx=ScanContext(timeout=args.timeout)))
+        _record_history(report, started)
 
         if args.format == "json":
             print(format_json(report))
+        elif args.format == "csv":
+            print(findings_to_csv(report), end="")
+        elif args.format == "html":
+            print(findings_to_html(report))
         else:
             print(format_text(report))
 

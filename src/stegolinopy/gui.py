@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-25 14:05
+Last updated: 2026-12-25 23:40
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -17,12 +17,27 @@ Flow:
        pipeline animation + data explorer.
     4. Self-Test scans a local loopback server; Run Tests opens a
        dedicated window streaming pytest output (gui_testrunner);
-       Export JSON writes the report to disk.
+       Export JSON writes the report to disk; Export PCAP writes the
+       captured wire bytes as a libpcap file (Wireshark-readable);
+       Import JSON appends a saved report back into the tables
+       (importer.py);
+       History opens gui_history.HistoryWindow: every completed scan is
+       recorded in a sqlite3 store (history.py), the window lists the
+       runs, diffs two of them (new vs. resolved findings) and deletes
+       old ones.
     - Row identity: findings keep their own list position, and each tree row
       carries a "_findings:N" iid so selection maps back to the right finding
       even while the table is sorted.
     - Sorting is display-only: the model list order never changes; _render_rows()
       re-inserts rows in sort order with alternating-row tags.
+    - Filtering is display-only too: the filter bar (free text over every
+      cell + a severity dropdown) hides non-matching rows in both tables;
+      the model, sorting and exports are unaffected. Right-click (or
+      ctrl-click) a row for quick actions: analyze, copy, filter by that
+      finding's severity/module/host.
+    - The scan control bar is two rows: module checkboxes + start/stop on top,
+      the tool buttons below. The tool row wraps into as many rows as the window
+      width requires (_relayout_tool_buttons), so no button is ever clipped.
     - All user-facing strings go through tr(); the language dropdown swaps the
       language and _on_language_changed() re-renders every static label.
 """
@@ -43,6 +58,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import types
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
@@ -55,10 +71,12 @@ from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
 from stegolinopy.gui_common import ScanActivityCanvas, set_text
 from stegolinopy.gui_flow import FlowAnimator
+from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
 from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_testrunner import TestRunnerWindow
 from stegolinopy.gui_theme import apply_theme
+from stegolinopy.history import HistoryStore
 from stegolinopy.i18n import (
     add_language_observer,
     available_languages,
@@ -69,7 +87,9 @@ from stegolinopy.i18n import (
     set_language,
     tr,
 )
+from stegolinopy.importer import findings_from_json
 from stegolinopy.modules import default_registry
+from stegolinopy.output import count_pcap_packets, findings_to_csv, findings_to_html, findings_to_pcap
 from stegolinopy.services import TOP_PORTS as _TOP_PORTS
 from stegolinopy.services import describe_port
 
@@ -81,6 +101,8 @@ COLUMNS = ("severity", "module", "osi", "target", "capture", "frames", "summary"
 CVE_COLUMNS = ("severity", "id", "score", "status", "summary")
 
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
+# Dropdown order for the severity filter (matches _SEVERITY_RANK).
+_SEVERITY_ORDER = ("high", "medium", "low", "info")
 
 #: Display glyphs shown in the severity column (macOS Tk renders emoji).
 _SEVERITY_GLYPH = {"high": "\U0001f534", "medium": "\U0001f7e0", "low": "\U0001f7e1", "info": "\U0001f7e2"}
@@ -103,6 +125,13 @@ _MODULE_ICON = {
     "quicprobe": "\U0001f680",       # 🚀
     "wsprobe": "\U0001f504",          # 🔄
     "dnsprobe": "\U0001f30d",        # 🌍
+    "smtpprobe": "\U0001f4e7",        # ✉️
+    "ftpprobe": "\U0001f4c1",         # 📁
+    "redisprobe": "\U0001f9e0",       # 🧠
+    "mqttprobe": "\U0001f4ee",        # 📮
+    "modbusprobe": "\U0001f3ed",      # 🏭
+    "vncprobe": "\U0001f5b5",         # 🖥️
+    "ldapprobe": "\U0001f4d6",        # 📖
 }
 
 #: Maximum module checkboxes per row in the control bar. Bounding the row
@@ -121,6 +150,11 @@ _TOOL_ICON = {
     "analyze": "\U0001f50e",    # 🔎
     "clear": "\U0001f9f9",     # 🧹
     "export_json": "\U0001f4be",  # 💾
+    "export_pcap": "\U0001f4e6",  # 📦
+    "export_csv": "\U0001f4c8",   # 📈 chart increasing (spreadsheet rows)
+    "export_html": "\U0001f310",  # 🌐 globe with meridians (web page)
+    "import_json": "\U0001f4e5",  # 📥 inbox tray (JSON import)
+    "history": "\U0001f558",      # 🕘 eight o'clock (scan history)
     "start_scan": "\u25b6",    # ▶
     "stop": "\u23f9",          # ⏹
     "theme": "\U0001f317",     # 🌗 waxing gibbous moon (light/dark toggle)
@@ -153,6 +187,13 @@ _MODULE_HELP_KEYS = {
     "quicprobe": "help.quicprobe",
     "wsprobe": "help.wsprobe",
     "dnsprobe": "help.dnsprobe",
+    "smtpprobe": "help.smtpprobe",
+    "ftpprobe": "help.ftpprobe",
+    "redisprobe": "help.redisprobe",
+    "mqttprobe": "help.mqttprobe",
+    "modbusprobe": "help.modbusprobe",
+    "vncprobe": "help.vncprobe",
+    "ldapprobe": "help.ldapprobe",
 }
 
 _PRESET_HELP_KEYS = {
@@ -165,7 +206,7 @@ _PRESET_HELP_KEYS = {
 # Short labels for the port-preset buttons; the full explanations live in
 # the tooltips and the help pane.
 _PRESET_BUTTON_TEXT = {
-    "top": "top 54",
+    "top": f"top {len(_TOP_PORTS)}",
     "wellknown": "well-known",
     "all": "all ports",
     "custom": "custom",
@@ -283,6 +324,7 @@ class App(tk.Tk):
         # itself so a reused id (after GC) can never match the wrong window.
         self._cve_detail_windows: dict[int, tuple[tk.Toplevel, Finding]] = {}
         self._test_runner_window: TestRunnerWindow | None = None
+        self._history_window: HistoryWindow | None = None
         self._ctx: ScanContext | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._scanning = False
@@ -291,9 +333,19 @@ class App(tk.Tk):
         self._scan_start = 0.0
         self._queue: queue.Queue = queue.Queue()
         self._static_text_map: list[tuple[Any, str]] = []
+        # Tool buttons are created unmanaged; _relayout_tool_buttons grids them
+        # into rows of however many fit the current window width, so none is
+        # ever clipped off the right edge.
+        self._tool_buttons: list[Any] = []
+        self._tool_cols = -1
         self._sort_column: str | None = None
         self._sort_reverse = False
-        self._placeholders: list[tk.Label] = []
+        # (table, placeholder-label) pairs; one placeholder per findings table.
+        self._placeholders: list[tuple[ttk.Treeview, tk.Label]] = []
+        # Findings filter (display-only): free text over every cell plus an
+        # optional severity narrowing; the model list is never modified.
+        self._filter_text = ""
+        self._severity_filter = ""
 
         self._build_ui()
         self._bind_shortcuts()
@@ -511,21 +563,25 @@ class App(tk.Tk):
             side="left", padx=(8, 0)
         )
 
-        # ---- scan control bar: modules + primary actions + tools ---------------------
-        # Everything that triggers or configures a scan lives on one row: module
-        # checkboxes (wrapped into rows of at most _MODULE_ROW_CAP), the primary
-        # actions, and the tool buttons. One dense strip instead of three.
+        # ---- scan control bar: two rows so no button is ever clipped -----------
+        # Row 1 holds the module checkboxes (wrapped into rows of at most
+        # _MODULE_ROW_CAP) plus the primary scan actions; row 2 holds the tool
+        # buttons, which wrap into as many rows as the window width requires
+        # (_relayout_tool_buttons). Keeping the tools on their own full-width
+        # row is what guarantees every button stays on screen, whatever the
+        # registry size, the language, or the window width.
         control = ttk.Frame(body, padding=(8, 4, 8, 0))
         control.pack(fill="x")
-        modules = ttk.LabelFrame(control, text=tr("modules_frame"), style="Card.TLabelframe")
+        control_row = ttk.Frame(control)
+        control_row.pack(fill="x")
+        modules = ttk.LabelFrame(control_row, text=tr("modules_frame"), style="Card.TLabelframe")
         modules.pack(side="left", fill="x", expand=True)
         modules.columnconfigure(0, weight=1)
         module_row = ttk.Frame(modules, style="Card.TFrame")
         module_row.grid(row=0, column=0, sticky="ew")
         names = self._registry.names()
-        # Balanced rows of at most _MODULE_ROW_CAP boxes: the strip keeps a
-        # bounded width so the actions/tools frames packed after it always fit
-        # beside it, whatever the registry size.
+        # Balanced rows of at most _MODULE_ROW_CAP boxes: extra modules add grid
+        # rows (the abundant axis), never width, so row 1 keeps its footprint.
         rows = max(1, -(-len(names) // _MODULE_ROW_CAP))
         per_row = max(1, -(-len(names) // rows))
         for i, name in enumerate(names):
@@ -552,7 +608,7 @@ class App(tk.Tk):
             box.grid(row=i // per_row, column=i % per_row, sticky="w", padx=(0, 6))
             self._module_boxes[name] = box
 
-        actions = ttk.Frame(control)
+        actions = ttk.Frame(control_row)
         actions.pack(side="left", padx=(8, 0))
         self.start_btn = self._make_action_button(
             actions, _tool_label("start_scan"), "Accent.TButton", self._start_scan, "help.start_scan"
@@ -563,8 +619,10 @@ class App(tk.Tk):
         self._static_text_map.append((self.start_btn, "start_scan"))
         self._static_text_map.append((self.stop_btn, "stop"))
 
+        # Row 2: the tool buttons. They are created unmanaged (do_pack=False);
+        # _relayout_tool_buttons grids them into rows that fit the window width.
         tools = ttk.Frame(control)
-        tools.pack(side="left", padx=(8, 0))
+        tools.pack(fill="x", pady=(4, 0))
         for label_key, command, tip_key in (
             ("self_test", self._start_self_test, "help.self_test"),
             ("run_tests", self._start_test_runner, "help.run_tests"),
@@ -574,9 +632,16 @@ class App(tk.Tk):
             ("analyze", self._analyze_selected, "help.analyze"),
             ("clear", self._clear, "help.clear"),
             ("export_json", self._export, "help.export_json"),
+            ("export_pcap", self._export_pcap, "help.export_pcap"),
+            ("export_csv", self._export_csv, "help.export_csv"),
+            ("export_html", self._export_html, "help.export_html"),
+            ("import_json", self._import_json, "help.import_json"),
+            ("history", self._open_history, "help.history"),
         ):
-            btn = self._make_action_button(tools, _tool_label(label_key), "", command, tip_key, padx=(0, 6))
+            btn = self._make_action_button(tools, _tool_label(label_key), "", command, tip_key, do_pack=False)
             self._static_text_map.append((btn, label_key))
+            self._tool_buttons.append(btn)
+        tools.bind("<Configure>", self._relayout_tool_buttons)
 
         # ---- findings tables -------------------------------------------------------
         # Two tables: protocol/scan findings on the left, CVE hits on the right.
@@ -585,7 +650,37 @@ class App(tk.Tk):
         tables.pack(fill="both", expand=True, padx=8, pady=(4, 0))
         tables.columnconfigure(0, weight=3)
         tables.columnconfigure(1, weight=2)
-        tables.rowconfigure(0, weight=1)
+        tables.rowconfigure(1, weight=1)
+
+        # Filter bar: free-text filter over every cell of both tables plus a
+        # severity dropdown. Display-only — the model, sorting and exports
+        # always see the full findings list.
+        filter_row = ttk.Frame(tables)
+        filter_row.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2))
+        ttk.Label(filter_row, text=tr("filter_label"), style="CardMuted.TLabel").pack(side="left", padx=(0, 4))
+        self._filter_var = tk.StringVar()
+        filter_entry: Any
+        if ctk is not None:
+            filter_entry = ctk.CTkEntry(
+                filter_row, textvariable=self._filter_var, corner_radius=8, fg_color=gui_theme.CARD,
+                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT,
+                placeholder_text_color=gui_theme.TEXT_MUTED, placeholder_text=tr("filter_placeholder"), width=220,
+            )
+        else:
+            filter_entry = ttk.Entry(filter_row, textvariable=self._filter_var, width=24)
+        filter_entry.pack(side="left")
+        gui_theme.add_tooltip(filter_entry, tr("help.filter_findings"))
+        clear_filter_btn = ttk.Button(filter_row, text="\u2715", command=self._clear_filter)
+        clear_filter_btn.pack(side="left", padx=(4, 0))
+        self._sev_filter_var = tk.StringVar(value=tr("filter_severity_all"))
+        self._sev_combo = ttk.Combobox(
+            filter_row, textvariable=self._sev_filter_var, state="readonly", width=16,
+            values=[tr("filter_severity_all"), *_SEVERITY_ORDER],
+        )
+        self._sev_combo.pack(side="left", padx=(8, 0))
+        gui_theme.add_tooltip(self._sev_combo, tr("help.filter_findings"))
+        self._filter_var.trace_add("write", self._on_filter_var_changed)
+        self._sev_filter_var.trace_add("write", self._on_severity_var_changed)
 
         self.tree = self._make_findings_table(tables, COLUMNS, tr("findings_frame"))
         self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
@@ -649,7 +744,7 @@ class App(tk.Tk):
         frame = ttk.LabelFrame(master, text=tr(title_key), style="Card.TLabelframe")
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        frame.grid(row=0, column=self._table_column(master), sticky="nsew")
+        frame.grid(row=1, column=self._table_column(master), sticky="nsew")
 
         tree: ttk.Treeview = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
         for col in columns:
@@ -677,6 +772,10 @@ class App(tk.Tk):
         scroll.grid(row=0, column=1, sticky="ns", pady=2)
         tree.bind("<Double-1>", self._on_row_double_click)
         tree.bind("<<TreeviewSelect>>", self._on_row_select)
+        # Right-click (Button-3 on X11/Windows, Button-2 or ctrl-click on
+        # macOS trackpads) opens the finding quick-actions menu.
+        for sequence in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
+            tree.bind(sequence, lambda event, t=tree: self._on_row_right_click(event, t))
 
         # Empty-state placeholder: a muted label centered over the table
         # while there are no findings (shown/hidden with the model).
@@ -686,14 +785,32 @@ class App(tk.Tk):
         )
         placeholder.place(relx=0.5, rely=0.5, anchor="center")
         placeholder.place_forget()
-        self._placeholders.append(placeholder)
+        self._placeholders.append((tree, placeholder))
         return tree
 
     def _update_empty_placeholders(self) -> None:
-        """Show/hide the empty-table placeholders based on the findings model."""
-        empty = not self._findings
-        for placeholder in getattr(self, "_placeholders", []):
-            if empty:
+        """Show/hide the per-table empty-state placeholders.
+
+        With an empty model both tables say "no findings yet"; while a filter
+        is active, a table whose every row is hidden says "no findings match"
+        instead of showing a blank grid.
+        """
+        model_empty = not self._findings
+        filter_active = bool(self._filter_text.strip()) or bool(self._severity_filter)
+        main_visible = any(f.module != "cve" and self._matches_filter(f) for f in self._findings)
+        cve_visible = any(f.module == "cve" and self._matches_filter(f) for f in self._findings)
+        for tree, placeholder in self._placeholders:
+            any_visible = cve_visible if tree is self.cve_tree else main_visible
+            if model_empty:
+                text: str = tr("empty_table_placeholder")
+                show = True
+            elif filter_active and not any_visible:
+                text = tr("filter_no_matches")
+                show = True
+            else:
+                show = False
+            if show:
+                placeholder.configure(text=text)
                 placeholder.place(relx=0.5, rely=0.5, anchor="center")
             else:
                 placeholder.place_forget()
@@ -709,8 +826,13 @@ class App(tk.Tk):
         return bar
 
     def _make_action_button(self, master: ttk.Frame, text: str, style: str,
-                             command, tip_key: str, padx: int | tuple = (0, 6)) -> Any:
-        """Create an action button: rounded CTkButton when available, else ttk.Button."""
+                             command, tip_key: str, padx: int | tuple = (0, 6),
+                             do_pack: bool = True) -> Any:
+        """Create an action button: rounded CTkButton when available, else ttk.Button.
+
+        With do_pack=False the button stays unmanaged so the caller can place
+        it itself — the tool-button row grids them to wrap with the window width.
+        """
         if ctk is not None:
             # Accent -> indigo fill, danger -> rose fill, neutral -> light slate.
             if style == "Accent.TButton":
@@ -723,13 +845,56 @@ class App(tk.Tk):
                 master, text=text, command=command, corner_radius=10,
                 fg_color=fg, hover_color=hover, text_color=fg_text, border_width=0,
             )
-            btn.pack(side="left", padx=padx)
+            if do_pack:
+                btn.pack(side="left", padx=padx)
             gui_theme.add_tooltip(btn, tr(tip_key))
         else:
             btn = ttk.Button(master, text=text, style=style, command=command)
-            btn.pack(side="left", padx=padx)
+            if do_pack:
+                btn.pack(side="left", padx=padx)
             gui_theme.add_tooltip(btn, tr(tip_key))
         return btn
+
+    def _relayout_tool_buttons(self, event: tk.Event | None = None) -> None:
+        """Wrap the tool buttons into as few rows as the window width allows.
+
+        The tools frame spans the full window width, so its width is the budget
+        every button has to fit into: each button is measured by its requested
+        width and buttons are gridded into rows of however many fit. Re-gridding
+        only when the column count changes keeps resize events from feeding
+        themselves in a loop — a re-grid that changes the frame height fires
+        <Configure> again, but the unchanged column count makes that a no-op.
+        Widths below 2 mean an unmapped window; leave the buttons unmanaged
+        until the first real <Configure>.
+        """
+        if not self._tool_buttons:
+            return
+        if event is not None:
+            width = event.width
+        else:
+            # No event (e.g. scheduled after a language switch): measure the
+            # frame the buttons live in. A destroyed window raises TclError.
+            try:
+                width = self._tool_buttons[0].master.winfo_width()
+            except tk.TclError:
+                width = 0
+        if width < 2:
+            return
+        gap = 6  # matches the grid cell padx between buttons
+        cols = 0
+        used = 0
+        for btn in self._tool_buttons:
+            need = used + btn.winfo_reqwidth() + gap
+            if cols and need > width:
+                break
+            cols += 1
+            used = need
+        cols = max(cols, 1)
+        if cols == self._tool_cols:
+            return
+        self._tool_cols = cols
+        for i, btn in enumerate(self._tool_buttons):
+            btn.grid(row=i // cols, column=i % cols, sticky="w", padx=(0, gap), pady=(0, 4))
 
     def _set_start_enabled(self, enabled: bool) -> None:
         """Enable/disable the primary scan button (ttk .state vs CTk .configure)."""
@@ -1005,7 +1170,7 @@ class App(tk.Tk):
         self._update_empty_placeholders()
         if not self._findings:
             return
-        indexes = list(range(len(self._findings)))
+        indexes = [i for i in range(len(self._findings)) if self._matches_filter(self._findings[i])]
         if self._sort_column is not None:
             column = self._sort_column
             indexes.sort(key=lambda i: _finding_key(self._findings[i], column), reverse=self._sort_reverse)
@@ -1035,13 +1200,124 @@ class App(tk.Tk):
 
         selected = self._find_selected()
         self._render_rows()
-        if selected is not None:
-            iid = self._row_iid(self._findings.index(selected))
-            for tree in self._trees():
-                if tree.exists(iid):
-                    tree.selection_set(iid)
+        self._reselect_finding(selected)
         self._set_status(tr("sorted_by", column=tr(_column_key(column)),
                             direction=tr("sort_reverse" if self._sort_reverse else "sort_forward")))
+
+    # ---------------------------------------------------------- findings filter --
+    def _matches_filter(self, finding: Finding) -> bool:
+        """Does a finding survive the active filter?
+
+        The severity dropdown narrows to one level; the free-text filter is a
+        case-insensitive substring match over every cell the finding's table
+        displays. Both combine with AND.
+        """
+        if self._severity_filter and finding.severity != self._severity_filter:
+            return False
+        needle = self._filter_text.strip().lower()
+        if not needle:
+            return True
+        values = self._cve_tree_values(finding) if finding.module == "cve" else self._tree_values(finding)
+        return any(needle in str(value).lower() for value in values)
+
+    def _on_filter_var_changed(self, *_args: object) -> None:
+        self._filter_text = self._filter_var.get()
+        self._apply_filter()
+
+    def _on_severity_var_changed(self, *_args: object) -> None:
+        label = self._sev_filter_var.get()
+        self._severity_filter = "" if label == tr("filter_severity_all") else label
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        """Re-render both tables under the active filter and report the count."""
+        selected = self._find_selected()
+        self._render_rows()
+        self._reselect_finding(selected)
+        if self._findings:
+            shown = sum(1 for finding in self._findings if self._matches_filter(finding))
+            if shown != len(self._findings):
+                self._set_status(tr("findings_shown_of_total", shown=shown, total=len(self._findings)))
+            else:
+                self._set_status(tr("findings_count", count=len(self._findings)))
+
+    def _clear_filter(self) -> None:
+        """The ✕ button: drop the text and severity filters at once."""
+        self._filter_var.set("")
+        self._sev_filter_var.set(tr("filter_severity_all"))
+
+    def _refresh_severity_combo(self) -> None:
+        """Rebuild the severity dropdown after a language switch.
+
+        Severity words themselves stay untranslated (the tables show the raw
+        Severity literal); only the "all severities" entry is localized, so a
+        language switch just has to refresh that one label.
+        """
+        self._sev_combo.configure(values=[tr("filter_severity_all"), *_SEVERITY_ORDER])
+        current = tr("filter_severity_all") if not self._severity_filter else self._severity_filter
+        if self._sev_filter_var.get() != current:
+            self._sev_filter_var.set(current)
+
+    def _reselect_finding(self, finding: Finding | None) -> None:
+        """Restore a finding's row selection after a re-render, if still visible."""
+        if finding is None:
+            return
+        iid = self._row_iid(self._findings.index(finding))
+        for tree in self._trees():
+            if tree.exists(iid):
+                tree.selection_set(iid)
+
+    # --------------------------------------------------------- context menu --
+    def _on_row_right_click(self, event, tree: ttk.Treeview) -> None:
+        """Right-click (or ctrl-click) a row: select it, then pop the menu."""
+        iid = tree.identify_row(event.y)
+        if not iid:
+            return
+        tree.selection_set(iid)
+        finding = self._finding_from_tree(tree)
+        if finding is None:
+            return
+        menu = self._build_findings_menu(finding, tree)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _build_findings_menu(self, finding: Finding, tree: ttk.Treeview) -> tk.Menu:
+        """The right-click menu for one finding row of either table."""
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label=tr("ctx_analyze"), command=lambda: self._analyze_from(tree))
+        menu.add_command(label=tr("ctx_copy_summary"), command=lambda: self._copy_to_clipboard(finding.summary))
+        menu.add_command(label=tr("ctx_copy_target"), command=lambda: self._copy_to_clipboard(str(finding.target)))
+        menu.add_separator()
+        menu.add_command(
+            label=tr("ctx_filter_severity"), command=lambda: self._set_severity_filter(finding.severity)
+        )
+        menu.add_command(label=tr("ctx_filter_module"), command=lambda: self._set_filter_text(finding.module))
+        menu.add_command(label=tr("ctx_filter_host"), command=lambda: self._set_filter_text(finding.target.host))
+        return menu
+
+    def _analyze_from(self, tree: ttk.Treeview) -> None:
+        """Analyze via a specific table's selection (context-menu path).
+
+        ``_find_selected`` is first-table-wins, so a right-click on the CVE
+        table must not resolve through a stale main-table selection; passing
+        the clicked widget keeps the resolution per-table.
+        """
+        self._on_row_double_click(types.SimpleNamespace(widget=tree))
+
+    def _copy_to_clipboard(self, text: str) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self._set_status(tr("copied_to_clipboard"))
+
+    def _set_filter_text(self, text: str) -> None:
+        """Context menu: filter by a value (the trace applies it)."""
+        self._filter_var.set(text)
+
+    def _set_severity_filter(self, severity: str) -> None:
+        """Context menu: narrow to one severity (the trace applies it)."""
+        self._sev_filter_var.set(severity)
 
     def _on_finding(self, finding: Finding) -> None:
         self._findings.append(finding)
@@ -1318,6 +1594,7 @@ class App(tk.Tk):
         OsIModelWindow(self, findings=self._findings)
 
     def _scan_worker(self, targets, modules, ctx: ScanContext, concurrency: int) -> None:
+        started = time.time()
         try:
             runner = ScanRunner(
                 modules,
@@ -1332,12 +1609,21 @@ class App(tk.Tk):
             finally:
                 self._loop = None
                 loop.close()
+            self._record_history(report, started)
             for finding in report.findings:
                 self._queue.put(("finding", finding))
             self._queue.put(("done", len(report.findings)))
         except Exception as exc:
             logger.exception("GUI scan worker failed")
             self._queue.put(("error", str(exc)))
+
+    def _record_history(self, report: ScanReport, started_at: float) -> None:
+        """Best effort: a history problem must never break or slow a scan."""
+        try:
+            with HistoryStore() as store:
+                store.record(report, started_at=started_at)
+        except Exception:
+            logger.debug("history recording failed", exc_info=True)
 
     def _stop(self) -> None:
         if self._ctx:
@@ -1371,6 +1657,24 @@ class App(tk.Tk):
 
     def _forget_test_runner_window(self) -> None:
         self._test_runner_window = None
+
+    def _open_history(self) -> None:
+        """Open the scan-history browser (or refocus an open one).
+
+        The window lists every recorded scan and can diff two runs; the
+        list is reloaded on open and after every completed scan, so a
+        scan that finished while the window was open shows up immediately.
+        """
+        win = self._history_window
+        if win is not None and win.winfo_exists():
+            win.lift()
+            win.focus_force()
+            win.refresh()
+            return
+        self._history_window = HistoryWindow(self, on_close=self._forget_history_window)
+
+    def _forget_history_window(self) -> None:
+        self._history_window = None
 
     def _self_test_worker(self) -> None:
         try:
@@ -1453,14 +1757,95 @@ class App(tk.Tk):
         )
         if not path:
             return
-        unique_targets = {(f.target.host, f.target.port) for f in self._findings}
-        report = ScanReport(
-            targets=[Target(host, port) for host, port in sorted(unique_targets)],
-            findings=self._findings,
-        )
+        report = self._current_report()
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(report.to_json())
         self._set_status(tr("exported", count=len(self._findings), path=path))
+
+    def _export_pcap(self) -> None:
+        if not self._findings:
+            messagebox.showinfo(tr("app_title"), tr("nothing_to_export"))
+            return
+        path = filedialog.asksaveasfilename(
+            title=tr("export_pcap"),
+            defaultextension=".pcap",
+            filetypes=[(tr("pcap_files"), "*.pcap"), (tr("all_files"), "*.*")],
+        )
+        if not path:
+            return
+        packets = count_pcap_packets(self._findings)
+        with open(path, "wb") as fh:
+            fh.write(findings_to_pcap(self._findings))
+        self._set_status(tr("exported_pcap", packets=packets, path=path))
+
+    def _current_report(self) -> ScanReport:
+        """Snapshot of the current model as a ScanReport (for exports)."""
+        unique_targets = {(f.target.host, f.target.port) for f in self._findings}
+        return ScanReport(
+            targets=[Target(host, port) for host, port in sorted(unique_targets)],
+            findings=self._findings,
+        )
+
+    def _export_csv(self) -> None:
+        if not self._findings:
+            messagebox.showinfo(tr("app_title"), tr("nothing_to_export"))
+            return
+        path = filedialog.asksaveasfilename(
+            title=tr("export_csv"),
+            defaultextension=".csv",
+            filetypes=[(tr("csv_files"), "*.csv"), (tr("all_files"), "*.*")],
+        )
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(findings_to_csv(self._current_report()))
+        self._set_status(tr("exported", count=len(self._findings), path=path))
+
+    def _export_html(self) -> None:
+        if not self._findings:
+            messagebox.showinfo(tr("app_title"), tr("nothing_to_export"))
+            return
+        path = filedialog.asksaveasfilename(
+            title=tr("export_html"),
+            defaultextension=".html",
+            filetypes=[(tr("html_files"), "*.html"), (tr("all_files"), "*.*")],
+        )
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(findings_to_html(self._current_report(), title=tr("app_title")))
+        self._set_status(tr("exported", count=len(self._findings), path=path))
+
+    def _import_json(self) -> None:
+        """Append the findings of a saved JSON report back into the tables.
+
+        Append (not replace): the import never destroys the current model,
+        and Clear first gives a clean slate when that is what you want.
+        Capture bytes and frames survive the round trip, so the hexdump and
+        layer tree keep working on imported rows.
+        """
+        path = filedialog.askopenfilename(
+            title=tr("import_json"),
+            defaultextension=".json",
+            filetypes=[(tr("json"), "*.json"), (tr("all_files"), "*.*")],
+        )
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as fh:
+                imported = findings_from_json(fh.read())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(tr("app_title"), tr("import_failed", path=path, error=exc))
+            return
+        if not imported:
+            messagebox.showinfo(tr("app_title"), tr("import_empty"))
+            return
+        self._findings.extend(imported)
+        for finding in imported:
+            self._mark_module(finding.module)
+        self._render_rows()
+        self.activity.update_counts(len(self._findings))
+        self._set_status(tr("imported", count=len(imported), path=path))
 
     def _on_close(self) -> None:
         if self._ctx:
@@ -1543,6 +1928,7 @@ class App(tk.Tk):
         self._retranslate_policy_segmented()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
+        self._refresh_severity_combo()
         self._render_rows()
 
     def _retranslate_policy_segmented(self) -> None:
@@ -1568,6 +1954,10 @@ class App(tk.Tk):
         """Re-apply translated button/label text that is not variable-driven."""
         for widget, key in self._static_text_map:
             widget.configure(text=_tool_label(key))
+        # Longer or shorter labels change the wrap budget of the tool row; the
+        # geometry settles on idle, so re-layout from there (a no-op unless the
+        # column count actually changed).
+        self.after_idle(self._relayout_tool_buttons)
 
     def _retranslate_tree_columns(self) -> None:
         for tree, columns in ((self.tree, COLUMNS), (self.cve_tree, CVE_COLUMNS)):

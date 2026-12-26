@@ -115,7 +115,7 @@ stegolinopy example.com -p 80 --lang de
 | `-p, --ports` | — | Ports: individual (`80 443`), lists (`80,443`), ranges (`1-1024`); omit for host-scoped modules only |
 | `--timeout` | `2.0` | Per-connection timeout in seconds |
 | `--concurrency` | `64` | Max concurrent in-flight probes (single source of truth: `DEFAULT_CONCURRENCY`) |
-| `--format` | `text` | `text` or `json` |
+| `--format` | `text` | `text`, `json`, `csv` or `html` |
 | `--self-test` | off | Loopback smoke test: spins up local servers, scans them with every registered module, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols/components, then exit |
 | `-v, --verbose` | off | DEBUG logging |
@@ -190,13 +190,18 @@ Features:
 - **OSI model** — the 7-layer model with every protocol stegolinopy speaks mapped onto it (see "ISO/OSI model" below)
 - **Analyze** — hexdump + protocol layer tree of the selected finding
 - **Export JSON** — full report including hex-encoded captures
+- **Export PCAP** — writes the captured wire bytes of every finding as a libpcap `.pcap` file (one Ethernet/IPv4/TCP-or-UDP packet per capture chunk, Wireshark/tcpdump-readable; GUI only)
+- **Export CSV / Export HTML** — portable report shapes: CSV (RFC 4180, spreadsheet-ready) and a self-contained HTML page with severity-tinted cells; both also available from the CLI via `--format csv` / `--format html`
+- **Import JSON** — appends the findings of a saved JSON report back into the tables (capture bytes and frames survive the round trip, so hexdump/layer-tree analysis keeps working on imported rows)
+- **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History window (🕘) lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — double-clicking a CVE finding opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported
-- **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe). Both share the same model, sorting and severity colours.
+- **Two findings tables** — CVE findings live only in the dedicated CVE table (right); the Protocol Findings table (left) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe). Both share the same model, sorting and severity colours.
+- **Findings filter + row context menu** — the filter bar above the tables live-narrows both tables to rows matching the typed text (any cell, case-insensitive) and/or the chosen severity; the model, sorting and exports always see the full list. Right-click (or ctrl-click) a row for quick actions: analyze, copy summary/target, filter by that finding's severity, module or host.
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — the OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there in its detail pane.
 
-Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`); `portscan` and `icmp` only check liveness.
+Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`); `portscan` and `icmp` only check liveness.
 
 ### Protocol dataflow animation
 
@@ -262,9 +267,9 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 |---|---|---|---|
 | **portscan** | host:port | TCP connect port scanner (open / closed / filtered) | no |
 | **banner** | host:port | Banner grabbing from open ports | yes |
-| **httpprobe** | host:port | HTTP/HTTPS HEAD request probe | yes |
+| **httpprobe** | host:port | HTTP/HTTPS HEAD request probe; security headers rated (HSTS / CSP = medium, X-Content-Type-Options / X-Frame-Options / Referrer-Policy = low) | yes |
 | **icmp** | host | ICMP echo (ping) host discovery (raw socket; degrades gracefully without privileges) | no |
-| **tlsprobe** | host:port | TLS certificate inspection via tee-proxy capture | yes |
+| **tlsprobe** | host:port | TLS certificate inspection via tee-proxy capture; cert issues rated by severity (expired / hostname mismatch = high, self-signed / weak key / weak signature / not-yet-valid = medium, expiring soon = low) | yes |
 | **snmp** | host:port | SNMP v2c hardware discovery (queries MIB-2 sysDescr/sysName/sysObjectID on routers/switches/APs/printers, classifies the device) | yes |
 | **arpscan** | host | ARP cache / MAC discovery (maps local-link IPs to hardware addresses with OUI vendor lookup) | no |
 | **cve** | host:port | NVD CVE lookup for the software behind each open port (service→CPE mapping, banner version parsing, queries NVD API 2.0) | no |
@@ -276,6 +281,13 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 | **quicprobe** | host | QUIC long-header Initial probe (UDP/443): decodes Version Negotiation / Initial replies | yes |
 | **wsprobe** | host:port | WebSocket upgrade probe (RFC 6455 handshake; TLS automatically on 443/8443) | yes |
 | **dnsprobe** | host | DNS resolver probe (UDP/53): standard A query, RCODE / answer-record analysis | yes |
+| **smtpprobe** | host:port | SMTP server probe (TCP/25): 220 greeting, EHLO extension list (STARTTLS, AUTH, SIZE, ...) | yes |
+| **ftpprobe** | host:port | FTP server probe (TCP/21): 220 greeting, SYST system type, QUIT — no login | yes |
+| **redisprobe** | host:port | Redis probe (TCP/6379): PING, then INFO server (version, mode, uptime) — read-only | yes |
+| **mqttprobe** | host:port | MQTT broker probe (TCP/1883): clean-session CONNECT, CONNACK return code decoded | yes |
+| **modbusprobe** | host:port | Modbus TCP probe (TCP/502): MBAP frame, Read Exception Status (function 0x07) | yes |
+| **vncprobe** | host:port | VNC/RFB probe (TCP/5900): version greeting, security-type list — never authenticates | yes |
+| **ldapprobe** | host:port | LDAP probe (TCP/389): BER-encoded anonymous BindRequest, result code decoded | yes |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer. The GUI's module checkboxes are generated from the registry automatically.
 

@@ -1,12 +1,14 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-25 14:20
+Last updated: 2026-12-25 23:55
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
     restyling: the light/dark palette swap, the module + severity glyphs in
     the findings tables and their amber "produced findings" flag, the scan
     guards (empty target, bad port, policy block, double start, declined
-    public scan), the language re-render of every static widget, fullscreen
+    public scan), the scan-history window (list, diff, delete, recording),
+    the findings filter bar and row context menu, the JSON/CSV/HTML export
+    buttons, the language re-render of every static widget, fullscreen
     sizing, and observer/widget cleanup so one test cannot poison the next.
 
 Flow:
@@ -43,8 +45,10 @@ from pathlib import Path
 
 import pytest
 
-from stegolinopy import gui, gui_scroll, gui_testrunner, gui_theme, i18n
-from stegolinopy.core.models import Finding, ScanReport, Target
+from stegolinopy import gui, gui_history, gui_scroll, gui_testrunner, gui_theme, i18n
+from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
+from stegolinopy.history import HistoryStore
+from stegolinopy.modules import default_registry
 from stegolinopy.translations_de import TABLE as DE_TABLE
 from stegolinopy.translations_en import TABLE as EN_TABLE
 
@@ -362,6 +366,31 @@ def test_static_text_map_tracks_the_tool_buttons() -> None:
         app._on_close()
 
 
+def test_tool_button_row_wraps_to_fit_the_window_width() -> None:
+    """The tool row re-grids into more rows when the window gets narrow.
+
+    Regression guard for the clipped-button bug: on a narrow window the
+    buttons must wrap onto extra grid rows instead of being cut off at the
+    right edge, and on a wide window they must collapse back onto one row.
+    """
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app._tool_buttons, "no tool buttons were created"
+        # Narrow window: the row must wrap onto multiple grid rows.
+        app._relayout_tool_buttons(types.SimpleNamespace(width=320))
+        rows = {btn.grid_info().get("row") for btn in app._tool_buttons}
+        assert len(rows) > 1, "narrow window did not wrap the tool buttons"
+        assert all(btn.grid_info() for btn in app._tool_buttons)
+        # Very wide window: everything collapses back onto a single row.
+        app._relayout_tool_buttons(types.SimpleNamespace(width=100_000))
+        rows = {btn.grid_info().get("row") for btn in app._tool_buttons}
+        assert rows == {0}
+        # An unmapped-window Configure event (width 1) is ignored, not crashed on.
+        app._relayout_tool_buttons(types.SimpleNamespace(width=1))
+    finally:
+        app._on_close()
+
+
 def test_module_help_covers_every_registered_module() -> None:
     from stegolinopy.modules import default_registry
 
@@ -623,11 +652,170 @@ def test_clear_is_idempotent_and_resets_sort_state() -> None:
         app._on_close()
 
 
+def test_export_csv_writes_a_spreadsheet_table(monkeypatch, tmp_path) -> None:
+    """Export CSV round-trips through the stdlib csv reader."""
+    import csv
+    import io
+
+    out = tmp_path / "findings.csv"
+    monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **_kwargs: str(out))
+    app, _box = make_app(monkeypatch)
+    try:
+        app._on_finding(finding("smtpprobe", host="10.0.0.1", port=25, severity="high",
+                                summary="220 test, ESMTP"))
+        app._on_finding(finding("portscan", host="10.0.0.2", port=None, summary="open"))
+        app._export_csv()
+        rows = list(csv.reader(io.StringIO(out.read_text(encoding="utf-8"))))
+        assert rows[0] == ["severity", "module", "host", "port", "summary"]
+        assert len(rows) == 3
+        assert rows[1][0] == "high" and rows[1][4] == "220 test, ESMTP"
+        assert rows[2][3] == ""  # port None -> empty cell
+        assert app.status_var.get() == i18n.tr("exported", count=2, path=str(out))
+    finally:
+        app._on_close()
+
+
+def test_export_html_writes_a_document(monkeypatch, tmp_path) -> None:
+    """Export HTML produces a self-contained page with tinted severity cells."""
+    out = tmp_path / "findings.html"
+    monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **_kwargs: str(out))
+    app, _box = make_app(monkeypatch)
+    try:
+        app._on_finding(finding("smtpprobe", host="10.0.0.1", port=25, severity="high",
+                                summary="<script>alert(1)</script>"))
+        app._export_html()
+        doc = out.read_text(encoding="utf-8")
+        assert doc.startswith("<!DOCTYPE html>")
+        assert "</html>" in doc
+        assert "<script>" not in doc  # hostile content is escaped
+        assert 'class="high"' in doc
+        assert app.status_var.get() == i18n.tr("exported", count=1, path=str(out))
+    finally:
+        app._on_close()
+
+
 def test_export_without_findings_shows_info() -> None:
     app, box = make_app(pytest.MonkeyPatch())
     try:
         app._export()
         assert box.calls and box.calls[-1][0] == "info"
+    finally:
+        app._on_close()
+
+
+def test_export_csv_without_findings_shows_info() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._export_csv()
+        assert box.calls and box.calls[-1][0] == "info"
+    finally:
+        app._on_close()
+
+
+def test_export_html_without_findings_shows_info() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._export_html()
+        assert box.calls and box.calls[-1][0] == "info"
+    finally:
+        app._on_close()
+
+
+def test_export_pcap_without_findings_shows_info() -> None:
+    app, box = make_app(pytest.MonkeyPatch())
+    try:
+        app._export_pcap()
+        assert box.calls and box.calls[-1][0] == "info"
+    finally:
+        app._on_close()
+
+
+def test_export_pcap_writes_a_readable_file(monkeypatch, tmp_path) -> None:
+    from stegolinopy.output import findings_to_pcap
+
+    out = tmp_path / "capture.pcap"
+    monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **_kwargs: str(out))
+    app, _box = make_app(monkeypatch)
+    try:
+        app._on_finding(finding("smtpprobe", host="10.0.0.1", port=25, capture=b"220 test ESMTP\r\n"))
+        app._on_finding(finding("portscan"))  # no capture: contributes no packet
+        app._export_pcap()
+        data = out.read_bytes()
+        assert data[:4] == b"\xd4\xc3\xb2\xa1"  # libpcap magic
+        assert len(data) == 24 + 16 + 14 + 20 + 20 + len(b"220 test ESMTP\r\n")
+        # The packet bytes are deterministic; only the record timestamps differ
+        # between two export invocations (base_time defaults to now). Compare
+        # everything after the global header + first record header (40 bytes).
+        assert data[40:] == findings_to_pcap(app._findings, base_time=0)[40:]
+        assert app.status_var.get() == i18n.tr("exported_pcap", packets=1, path=str(out))
+    finally:
+        app._on_close()
+
+
+def test_import_json_appends_the_saved_findings(monkeypatch, tmp_path) -> None:
+    """The Import JSON button reloads a saved report, captures included."""
+    src = tmp_path / "report.json"
+    findings = [
+        finding("smtpprobe", host="10.0.0.1", port=25, severity="high", summary="220 test",
+                capture=b"220 test ESMTP\r\n", frames=[("s2c", 16)]),
+        finding("portscan", host="10.0.0.2", port=22, summary="open"),
+    ]
+    src.write_text(ScanReport(targets=[], findings=findings).to_json(), encoding="utf-8")
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(src))
+    app, _box = make_app(monkeypatch)
+    try:
+        app._import_json()
+        assert len(app._findings) == 2
+        # Capture bytes and frames survive the round trip, so analysis works.
+        assert app._findings[0].capture == b"220 test ESMTP\r\n"
+        assert app._findings[0].frames == [("s2c", 16)]
+        assert app._findings[1].target == Target(host="10.0.0.2", port=22)
+        assert len(app.tree.get_children()) == 2
+        assert app.status_var.get() == i18n.tr("imported", count=2, path=str(src))
+        # Import appends: a second import doubles the model, never replaces it.
+        app._import_json()
+        assert len(app._findings) == 4
+    finally:
+        app._on_close()
+
+
+def test_import_json_reports_a_malformed_file(monkeypatch, tmp_path) -> None:
+    """A corrupt or foreign JSON file raises an error dialog, model untouched."""
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(bad))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_json()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert str(bad) in box.calls[-1][2]
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_json_empty_file_shows_info(monkeypatch, tmp_path) -> None:
+    """A valid report without findings informs instead of importing nothing."""
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"targets": [], "findings": []}', encoding="utf-8")
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(empty))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_json()
+        assert box.calls and box.calls[-1][0] == "info"
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_json_cancelled_dialog_changes_nothing(monkeypatch) -> None:
+    """Cancelling the file dialog (empty path) is a silent no-op."""
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: "")
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_json()
+        assert box.calls == []
+        assert app._findings == []
     finally:
         app._on_close()
 
@@ -1230,12 +1418,12 @@ def test_empty_placeholders_track_the_findings_model() -> None:
         assert len(app._placeholders) == 2
         app._on_finding(finding("portscan"))
         app.update_idletasks()
-        for placeholder in app._placeholders:
+        for _tree, placeholder in app._placeholders:
             assert placeholder.place_info() == {}
         app._clear()
         app._render_rows()  # _clear() does not re-show placeholders; render does
         app.update_idletasks()
-        for placeholder in app._placeholders:
+        for _tree, placeholder in app._placeholders:
             assert placeholder.place_info() != {}
     finally:
         app._on_close()
@@ -1403,3 +1591,324 @@ def test_run_tests_button_opens_dedicated_window() -> None:
         assert app._test_runner_window is None
     finally:
         mp.undo()
+
+
+# ---------------------------------------------------------------------------
+# Scan history window (the History button)
+# ---------------------------------------------------------------------------
+
+
+def _hist_report(findings: list[Finding]) -> ScanReport:
+    """A ScanReport with one target, for the history-store tests below."""
+    return ScanReport(targets=[Target(host="127.0.0.1", port=22)], findings=findings)
+
+
+def test_history_button_opens_window_and_lists_scans() -> None:
+    mp = pytest.MonkeyPatch()
+    box = FakeMessagebox()
+    mp.setattr(gui_history, "messagebox", box)
+    app, _box = make_app(mp)
+    try:
+        with HistoryStore() as store:
+            store.record(_hist_report([finding("bannerprobe", summary="one")]))
+            store.record(_hist_report([finding("tlsprobe", summary="two")]))
+        btn = static_widget(app, "history")
+        btn.invoke()
+        win = app._history_window
+        assert win is not None
+        # Newest scan first; both runs are listed.
+        iids = win._tree.get_children()
+        assert len(iids) == 2
+        # Treeview cell values are strings; the findings column is index 4.
+        assert int(win._tree.item(iids[0], "values")[4]) == 1
+        btn.invoke()  # a second click refocuses, no duplicate window
+        assert app._history_window is win
+        win._on_close()
+        assert app._history_window is None
+    finally:
+        mp.undo()
+
+
+def test_history_window_language_switch_rerenders() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._open_history()
+        win = app._history_window
+        assert win is not None
+        assert win.title() == i18n.tr("history_window_title")
+        i18n.set_language("de")
+        assert win.title() == i18n.tr("history_window_title")
+        assert win._refresh_btn.cget("text") == i18n.tr("history_refresh")
+        i18n.set_language("en")
+        win._on_close()
+        assert app._history_window is None
+    finally:
+        pass
+
+
+def test_history_window_delete_flow() -> None:
+    mp = pytest.MonkeyPatch()
+    box = FakeMessagebox(answer=True)
+    mp.setattr(gui_history, "messagebox", box)
+    app, _box = make_app(mp)
+    try:
+        with HistoryStore() as store:
+            store.record(_hist_report([finding("bannerprobe")]))
+            store.record(_hist_report([finding("bannerprobe")]))
+        app._open_history()
+        win = app._history_window
+        assert win is not None
+        # No selection: the window asks for exactly one scan.
+        win._delete_selected()
+        assert box.calls[-1][2] == i18n.tr("history_need_one")
+        # One selected + confirmed: the scan is gone from the table.
+        iid = win._tree.get_children()[0]
+        win._tree.selection_set(iid)
+        win._delete_selected()
+        assert box.calls[-1][0] == "askyesno"
+        assert len(win._tree.get_children()) == 1
+        win._on_close()
+    finally:
+        mp.undo()
+
+
+def test_history_window_compare_opens_diff_window() -> None:
+    mp = pytest.MonkeyPatch()
+    box = FakeMessagebox()
+    mp.setattr(gui_history, "messagebox", box)
+    app, _box = make_app(mp)
+    try:
+        with HistoryStore() as store:
+            old_id = store.record(_hist_report([
+                finding("m1", summary="same"),
+                finding("m2", summary="goes away"),
+            ]))
+            new_id = store.record(_hist_report([
+                finding("m1", summary="same"),
+                finding("m3", summary="appears"),
+            ]))
+        app._open_history()
+        win = app._history_window
+        assert win is not None
+        iids = sorted(win._tree.get_children())
+        # Fewer than two selected: the window explains what it needs.
+        win._compare_selected()
+        assert box.calls[-1][2] == i18n.tr("history_need_two")
+        win._tree.selection_set(*iids)
+        win._compare_selected()
+        # The diff window opens as a child of the history window.
+        diff_wins = [w for w in win.winfo_children() if isinstance(w, gui_history.ScanDiffWindow)]
+        assert len(diff_wins) == 1
+        assert diff_wins[0].title() == i18n.tr("history_diff_title", old=old_id, new=new_id)
+        win._on_close()
+    finally:
+        mp.undo()
+
+
+def test_scan_diff_window_renders_new_and_resolved() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
+    with HistoryStore() as store:
+        old_id = store.record(_hist_report([finding("m1", summary="same"),
+                                           finding("m2", summary="resolved")]))
+        new_id = store.record(_hist_report([finding("m1", summary="same"),
+                                           finding("m3", summary="new")]))
+        diff = store.diff(old_id, new_id)
+    win = gui_history.ScanDiffWindow(app, old_id=old_id, new_id=new_id, diff=diff)
+    try:
+        assert len(win._new_tree.get_children()) == 1
+        assert len(win._resolved_tree.get_children()) == 1
+        assert win._new_label.cget("text") == i18n.tr("history_diff_new", count=1)
+        assert win._resolved_label.cget("text") == i18n.tr("history_diff_resolved", count=1)
+        i18n.set_language("de")
+        assert win._new_label.cget("text") == i18n.tr("history_diff_new", count=1)
+        i18n.set_language("en")
+    finally:
+        win._on_close()
+
+
+def test_scan_worker_records_history(sync_banner_server: int) -> None:
+    """A completed GUI scan lands in the history database (best effort)."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        targets = [Target(host="127.0.0.1", port=sync_banner_server)]
+        modules = [default_registry().get("banner")]
+        app._scan_worker(targets, modules, ScanContext(timeout=1.0), 1)
+        with HistoryStore() as store:
+            scans = store.list_scans()
+            assert len(scans) == 1
+            assert scans[0].n_targets == 1
+            assert scans[0].n_findings >= 1
+            assert store.load_findings(scans[0].id)
+    finally:
+        app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Findings filter bar + row context menu
+# ---------------------------------------------------------------------------
+
+
+def test_filter_text_entry_hides_nonmatching_rows() -> None:
+    """The free-text filter matches any cell of either table, live."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", host="10.0.0.1", port=22, severity="high", summary="SSH open"))
+        app._on_finding(finding("portscan", host="10.0.0.2", port=80, severity="low", summary="HTTP open"))
+        app._on_finding(finding("cve", host="10.0.0.3", port=None, severity="high", summary="CVE found",
+                                 data={"cve": {"id": "CVE-2024-0001"}}))
+        app.update_idletasks()
+        assert len(app.tree.get_children()) == 2
+        assert len(app.cve_tree.get_children()) == 1
+        # Case-insensitive substring over every displayed cell.
+        app._filter_var.set("SSH")
+        app.update_idletasks()
+        assert app.tree.get_children() == (app._row_iid(0),)
+        assert app.cve_tree.get_children() == ()
+        app._filter_var.set("cve-2024")
+        app.update_idletasks()
+        assert app.tree.get_children() == ()
+        assert len(app.cve_tree.get_children()) == 1
+        # Host text filters the main table too.
+        app._filter_var.set("10.0.0.2")
+        app.update_idletasks()
+        assert app.tree.get_children() == (app._row_iid(1),)
+    finally:
+        app._on_close()
+
+
+def test_severity_combo_filter_and_clear_button() -> None:
+    """The dropdown narrows to one severity; the ✕ button drops both filters."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", severity="high", summary="a"))
+        app._on_finding(finding("portscan", severity="low", summary="b"))
+        app._on_finding(finding("portscan", severity="info", summary="c"))
+        app.update_idletasks()
+        assert len(app.tree.get_children()) == 3
+        # Severity words stay raw in the dropdown (the tables show the same).
+        assert list(app._sev_combo.cget("values")) == [EN_TABLE["filter_severity_all"], *gui._SEVERITY_ORDER]
+        app._sev_filter_var.set("low")
+        app.update_idletasks()
+        assert app.tree.get_children() == (app._row_iid(1),)
+        # Text + severity combine; a hopeless text hides everything...
+        app._filter_var.set("zzz-no-such-text")
+        app.update_idletasks()
+        assert app.tree.get_children() == ()
+        # ...and the ✕ button restores the full table.
+        app._clear_filter()
+        app.update_idletasks()
+        assert len(app.tree.get_children()) == 3
+        assert app._sev_filter_var.get() == EN_TABLE["filter_severity_all"]
+    finally:
+        app._on_close()
+
+
+def test_filter_no_matches_placeholder() -> None:
+    """An active filter that hides a table swaps in the 'no matches' text."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", summary="only finding"))
+        app.update_idletasks()
+        # No filter: placeholders stay hidden with a non-empty model.
+        for _tree, placeholder in app._placeholders:
+            assert placeholder.place_info() == {}
+        app._filter_var.set("nothing-matches-this")
+        app.update_idletasks()
+        for _tree, placeholder in app._placeholders:
+            assert placeholder.place_info() != {}
+            assert placeholder.cget("text") == EN_TABLE["filter_no_matches"]
+        app._filter_var.set("")
+        app.update_idletasks()
+        for _tree, placeholder in app._placeholders:
+            assert placeholder.place_info() == {}
+    finally:
+        app._on_close()
+
+
+def test_filter_state_survives_language_switch() -> None:
+    """Switching language re-labels the dropdown but keeps the filter state."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("portscan", severity="high", summary="a"))
+        app._on_finding(finding("portscan", severity="low", summary="b"))
+        app.update_idletasks()
+        app._sev_filter_var.set("low")
+        app.update_idletasks()
+        assert len(app.tree.get_children()) == 1
+        i18n.set_language("de")
+        # Severity words are raw; only the "all" entry is localized.
+        assert app._sev_filter_var.get() == "low"
+        assert len(app.tree.get_children()) == 1
+        app._sev_filter_var.set(DE_TABLE["filter_severity_all"])
+        app.update_idletasks()
+        assert len(app.tree.get_children()) == 2
+        i18n.set_language("en")
+        # Back to EN: the observer re-localizes the "all" entry in place.
+        assert app._sev_filter_var.get() == EN_TABLE["filter_severity_all"]
+        assert list(app._sev_combo.cget("values"))[0] == EN_TABLE["filter_severity_all"]
+        assert len(app.tree.get_children()) == 2
+    finally:
+        app._on_close()
+
+
+def test_context_menu_copy_and_filter_actions() -> None:
+    """The right-click menu copies, filters, and analyzes via its own table."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        f0 = finding("portscan", host="10.0.0.1", port=22, severity="high", summary="SSH open")
+        f1 = finding("portscan", host="10.0.0.2", port=80, severity="low", summary="HTTP open")
+        app._on_finding(f0)
+        app._on_finding(f1)
+        app.update_idletasks()
+        app.tree.selection_set(app._row_iid(0))
+        menu = app._build_findings_menu(f0, app.tree)
+        try:
+            # Entry order: analyze, copy summary, copy target, separator,
+            # filter severity, filter module, filter host.
+            menu.invoke(1)
+            assert app.clipboard_get() == "SSH open"
+            menu.invoke(2)
+            assert app.clipboard_get() == str(f0.target)
+            menu.invoke(5)  # filter by module
+            app.update_idletasks()
+            assert app._filter_var.get() == "portscan"
+            assert len(app.tree.get_children()) == 2
+            menu.invoke(4)  # filter by severity (f0 is high)
+            app.update_idletasks()
+            assert app._sev_filter_var.get() == "high"
+            assert app.tree.get_children() == (app._row_iid(0),)
+            menu.invoke(6)  # filter by host of f0
+            app.update_idletasks()
+            assert app._filter_var.get() == "10.0.0.1"
+            assert app.tree.get_children() == (app._row_iid(0),)
+            menu.invoke(0)  # analyze resolves through the clicked table
+            assert "SSH open" in app.detail.get("1.0", "end")
+        finally:
+            menu.destroy()
+    finally:
+        app._on_close()
+
+
+def test_context_menu_on_cve_row_resolves_own_table() -> None:
+    """A CVE-row menu must not resolve through a stale main-table selection."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        main = finding("portscan", host="10.0.0.1", port=22, summary="main row")
+        cve_hit = finding("cve", host="10.0.0.2", port=None, severity="high", summary="CVE row",
+                          data={"cve": {"id": "CVE-2024-9999", "base_score": 9.1, "status": "listed"}})
+        app._on_finding(main)
+        app._on_finding(cve_hit)
+        app.update_idletasks()
+        # Stale selection in the main table must not win over the CVE table.
+        app.tree.selection_set(app._row_iid(0))
+        app.cve_tree.selection_set(app._row_iid(1))
+        menu = app._build_findings_menu(cve_hit, app.cve_tree)
+        try:
+            menu.invoke(0)  # analyze -> CVE detail window for the CVE row
+        finally:
+            menu.destroy()
+        windows = [w for w in app._cve_detail_windows.values() if w[0].winfo_exists()]
+        assert len(windows) == 1
+        assert windows[0][1] is cve_hit
+    finally:
+        app._on_close()

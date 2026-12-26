@@ -1,10 +1,10 @@
 """Tests for the command-line interface (cli.py main()).
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-25 23:55
 
 What it is for:
     Drives the real CLI entry point (main()) end-to-end via monkeypatched
-    sys.argv: --self-test, --osi-model, text/JSON scan output, the target
-    restriction policy (exit code 2 on blocked public targets), the
+    sys.argv: --self-test, --osi-model, text/JSON/CSV/HTML scan output, the
+    target restriction policy (exit code 2 on blocked public targets), the
     no-targets path, and --lang validation. Scan tests use the real
     loopback servers from conftest.py (no mocks); the policy tests are
     rejected before any socket is opened, so they stay hermetic.
@@ -22,6 +22,8 @@ Flow:
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sys
 
@@ -75,6 +77,26 @@ def test_scan_json_output_is_valid_json(monkeypatch, capsys, banner_server: int)
     doc = json.loads(out)
     assert set(doc) == {"targets", "findings"}
     assert doc["targets"] == [{"host": "127.0.0.1", "port": banner_server}]
+
+
+def test_scan_csv_output_parses_with_csv_module(monkeypatch, capsys, banner_server: int) -> None:
+    rc = _run(["127.0.0.1", "-p", str(banner_server), "--format", "csv", "--timeout", "1"], monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0
+    rows = list(csv.reader(io.StringIO(out)))
+    assert rows[0] == ["severity", "module", "host", "port", "summary"]
+    assert len(rows) >= 2
+    for row in rows[1:]:
+        assert row[2] == "127.0.0.1"
+        assert row[3] == str(banner_server)
+
+
+def test_scan_html_output_is_a_document(monkeypatch, capsys, banner_server: int) -> None:
+    rc = _run(["127.0.0.1", "-p", str(banner_server), "--format", "html", "--timeout", "1"], monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert out.startswith("<!DOCTYPE html>")
+    assert "<table>" in out and "</html>" in out
 
 
 def test_public_target_blocked_by_default_policy(monkeypatch, capsys) -> None:

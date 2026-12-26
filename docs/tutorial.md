@@ -36,9 +36,9 @@ built-in scan modules:
 |---|---|---|---|
 | `portscan` | host:port | TCP connect scan (open / closed / filtered) | no |
 | `banner` | host:port | Grabs the banner from an open port | yes |
-| `httpprobe` | host:port | HTTP/HTTPS HEAD probe, parses the response | yes |
+| `httpprobe` | host:port | HTTP/HTTPS HEAD probe, parses the response; security headers rated by severity | yes |
 | `icmp` | host | ICMP echo (ping) host discovery | no |
-| `tlsprobe` | host:port | TLS certificate inspection, captures the real handshake | yes |
+| `tlsprobe` | host:port | TLS certificate inspection, captures the real handshake; cert issues rated by severity | yes |
 | `snmp` | host:port | SNMP v2c hardware discovery (sysDescr/sysName/sysObjectID, device classification) | yes |
 | `arpscan` | host | ARP cache → MAC discovery with OUI vendor lookup | no |
 | `cve` | host:port | NVD CVE lookup for the software behind each open port (port/banner → CPE product/version → NVD API) | no |
@@ -137,7 +137,7 @@ Useful flags:
 | `-p, --ports` | — | Ports: individual (`80 443`), lists (`80,443`), ranges (`1-1024`); omit for host-scoped modules only |
 | `--timeout` | `2.0` | Per-connection timeout in seconds |
 | `--concurrency` | `64` | Max concurrent connections (single source of truth: `DEFAULT_CONCURRENCY`) |
-| `--format` | `text` | `text` (default) or `json` |
+| `--format` | `text` | `text` (default), `json`, `csv` or `html` |
 | `--scan-range` | `private` | Restriction policy: `private`, `public`, or `any` |
 | `--allow-range` | — | Extra CIDR ranges that may be scanned even in `private` mode |
 | `--deny-range` | — | CIDR ranges that are never scanned (deny wins over allow/mode) |
@@ -214,6 +214,7 @@ Environment variables (all optional):
 | `NVD_API_KEY` | NVD API 2.0 key — lifts the CVE rate limit from ~5 to ~50 requests/30 s; never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button find the repository when running from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests (they open real windows); excluded by default |
+| `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history database (default `~/.stegolinopy/history.db`) |
 
 ## 6. The GUI tour
 
@@ -230,8 +231,8 @@ stegolinopy-gui
 | 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom** |
 | 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON` |
-| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means |
+| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `History` 🕘 |
+| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
 | 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 10 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
@@ -251,6 +252,7 @@ Tips:
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
 - **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
+- **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way.
 
 ## 7. The protocol dataflow animation
 

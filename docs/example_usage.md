@@ -15,6 +15,7 @@ This is the exhaustive reference: every CLI flag, exit code, environment variabl
 - [Host detail modules: rdns, osfingerprint, discovery](#host-detail-modules-rdns-osfingerprint-discovery)
 - [Protocol probe modules: sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe](#protocol-probe-modules-sshprobe-ntpprobe-quicprobe-wsprobe-dnsprobe)
 - [GUI](#gui)
+- [Scan history](#scan-history)
 - [Interface language (i18n)](#interface-language-i18n)
 - [Protocol dataflow animation](#protocol-dataflow-animation)
 - [Analysis pipeline animation + data explorer](#analysis-pipeline-animation--data-explorer)
@@ -63,7 +64,7 @@ stegolinopy --osi-model
 | `--ports` | `-p` | — | Port spec: individual (`80 443`), comma list (`80,443`), range (`1-1024`), any mix. Omit for host-scoped modules only |
 | `--timeout` | — | `2.0` | Per-connection timeout, seconds (float) |
 | `--concurrency` | — | `64` | Max concurrent in-flight probes (`DEFAULT_CONCURRENCY` is the single source of truth) |
-| `--format` | — | `text` | `text` or `json` |
+| `--format` | — | `text` | `text`, `json`, `csv` or `html` |
 | `--scan-range` | — | `private` | Restriction mode: `private` / `public` / `any` |
 | `--allow-range` | — | — | Comma-separated CIDRs allowed even in `private` mode |
 | `--deny-range` | — | — | Comma-separated CIDRs never scanned (deny > allow > mode) |
@@ -90,6 +91,7 @@ stegolinopy --osi-model
 | `NVD_API_KEY` | NVD API 2.0 key; lifts the CVE rate limit (~5 → ~50 requests/30 s). Never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button locate the repo from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
+| `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
 
 ## Scan restriction policy
 
@@ -109,9 +111,9 @@ Evaluation order per target: **deny list → allow list → mode**. The GUI mirr
 |---|---|---|---|---|
 | `portscan` | host:port | TCP connect scan | no | Classifies open/closed/filtered by connect behaviour + timeout |
 | `banner` | host:port | Banner grabbing | yes | Bounded line reads (`core.netio.read_line_bounded`) |
-| `httpprobe` | host:port | HTTP/HTTPS HEAD probe | yes | Parses status line + headers with byte offsets |
+| `httpprobe` | host:port | HTTP/HTTPS HEAD probe | yes | Parses status line + headers with byte offsets; security headers (HSTS, CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy) are rated findings (HSTS only over TLS, per RFC 6797) |
 | `icmp` | host | ICMP echo discovery | no | Raw socket; needs root/`CAP_NET_RAW` on Linux, unavailable for normal users on macOS — degrades gracefully |
-| `tlsprobe` | host:port | TLS certificate inspection | yes | Captures the real handshake via tee proxy; no privileges needed |
+| `tlsprobe` | host:port | TLS certificate inspection | yes | Captures the real handshake via tee proxy; no privileges needed. Cert issues (expired, self-signed, weak key/signature, hostname mismatch, expiring soon) are rated findings: high / medium / low |
 | `snmp` | host:port | SNMP v2c discovery | yes | MIB-2 sysDescr/sysName/sysObjectID; classifies routers/switches/APs/printers |
 | `arpscan` | host | ARP cache → MAC | no | OUI vendor lookup for the hardware address |
 | `cve` | host:port | NVD CVE lookup | no | See [next section](#cve-lookup-module); never blocks a scan |
@@ -186,11 +188,27 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 | OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and stegolinopy components, plus the findings from the last scan run at the selected layer) |
 | Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
+| Export CSV | Writes the findings as an RFC-4180 CSV table (spreadsheet-ready) |
+| Export HTML | Writes a self-contained HTML page with severity-tinted cells |
+| Import JSON | Appends the findings of a saved JSON report back into the tables (round trip keeps captures/frames) |
+| History 🕘 | Lists every recorded scan (sqlite3 store); compare exactly two runs to see new vs. resolved findings, delete old runs |
 | Language dropdown | Switches EN/DE at runtime; all open windows re-render immediately |
 
 Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
 
 The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
+
+**Filtering findings:** the filter bar above the tables has a free-text entry (case-insensitive substring match over every displayed cell of both tables) and a severity dropdown; both combine. Filtering is display-only — the model, sorting and the JSON/PCAP exports always cover the full findings list. Right-click (or ctrl-click) a findings row for quick actions: analyze, copy summary, copy target, filter by that finding's severity, module or host.
+
+## Scan history
+
+Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; default `~/.stegolinopy/history.db`, override with `STEGOLINOPYPY_HISTORY_DB`). Recording is best effort — a database problem never breaks a scan. The GUI's History button (🕘) opens the browser window:
+
+- the scan list shows id, start time, duration, target and finding counts (newest first);
+- **Compare** (exactly two selected runs) diffs them by finding identity — module, host, port, severity, summary — and lists what the newer run added and what it resolved. Findings with the same identity but a different multiplicity count as new/resolved accordingly;
+- **Delete** removes one run (findings included) after confirmation.
+
+The CLI records real scans too (not `--self-test`). Capture bytes and frames are deliberately not persisted — history is for comparison, not re-analysis. Note: finding summaries are translated at scan time, so diffing runs taken in different languages reports spurious changes.
 
 ## Interface language (i18n)
 
@@ -264,7 +282,16 @@ for pkt in parse_packets(data):    # IPv4/TCP/UDP/ICMP framing layers
 
 The parser identifies TLS record streams (with deep handshake field parsing: version, random, session ID, cipher suites, extensions like SNI/ALPN), HTTP responses (headers with offsets), SSH banners, and falls back to generic raw-data stats. `parse_packets()` adds wire-level framing on top: it scans the capture for IPv4 datagram boundaries and decodes each header plus its transport layer (TCP ports/seq/ack/flags/window, UDP ports/length, ICMP type/code) with well-known port names.
 
-Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
+Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `CertFacts`, `cert_facts`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
+
+`cert_facts()` projects one DER certificate into a machine-readable `CertFacts` record (version, serial, signature algorithm, issuer/subject DN, validity window, SPKI algorithm, key bits, SAN DNS names and IP addresses) without any crypto library — malformed input degrades to empty fields instead of raising. `tlsprobe` feeds it into its severity policy; use it directly to audit certificates you obtained by other means:
+
+```python
+from stegolinopy.analysis.certs import cert_facts
+
+facts = cert_facts(der_bytes)          # CertFacts | None (None = unreadable)
+print(facts.key_bits, facts.san_dns)   # 2048 ['example.com', ...]
+```
 
 ## Raw wire capture
 
@@ -322,7 +349,9 @@ Scanned 3 targets, 5 findings
  "frames": [{"direction": "c2s", "size": 621}], "osi_layer": 7}
 ```
 
-`capture` is hex-encoded (or `null`), `frames` is a list of `{direction, size}` objects, `osi_layer` is the layer number or `null`.
+`capture` is hex-encoded (or `null`), `frames` is a list of `{direction, size}` objects, `osi_layer` is the layer number or `null`. The GUI's **Import JSON** button reads this format back (via `stegolinopy.importer.findings_from_json`), accepting both the full report shape and a bare findings list; unknown extra keys are ignored, malformed input raises a `ValueError` naming the offending finding index.
+
+**CSV** (`--format csv`, GUI Export CSV): RFC-4180 table, header row `severity,module,host,port,summary`, one row per finding (`port` empty when the finding is host-scoped). **HTML** (`--format html`, GUI Export HTML): a self-contained page (inline CSS, no external assets) with a severity-count summary line and one table row per finding, severity cells tinted with the same palette as the GUI table. Both shapes escape hostile content (commas, quotes, HTML metacharacters) and reject unknown severities with a `ValueError`.
 
 ## Recipes
 

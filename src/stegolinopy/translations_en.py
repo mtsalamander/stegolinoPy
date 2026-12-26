@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-25 23:55
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -36,6 +36,10 @@ TABLE: dict[str, str] = {
     "findings_count": "{count} findings",
     "nothing_to_export": "Nothing to export",
     "exported": "Exported {count} findings to {path}",
+    "exported_pcap": "Exported {packets} packets to {path}",
+    "imported": "Imported {count} findings from {path}",
+    "import_failed": "Could not import {path}: {error}",
+    "import_empty": "The imported file contains no findings",
     "select_finding_first": "Select a finding first",
     "no_findings_yet": "(no findings yet — run a scan first)",
     "no_finding": "(no finding)",
@@ -137,11 +141,35 @@ TABLE: dict[str, str] = {
     "analyze": "Analyze",
     "clear": "Clear",
     "export_json": "Export JSON",
+    "export_pcap": "Export PCAP",
+    "export_csv": "Export CSV",
+    "export_html": "Export HTML",
+    "import_json": "Import JSON",
+    "history": "History",
     "play": "Play",
     "pause": "Pause",
     "step": "Step",
     "reset": "Reset",
     "speed": "Speed:",
+    # --- history window ---
+    "history_window_title": "Scan history",
+    "history_col_id": "scan #",
+    "history_col_started": "started",
+    "history_col_duration": "duration",
+    "history_col_targets": "targets",
+    "history_col_findings": "findings",
+    "history_compare": "Compare",
+    "history_delete": "Delete",
+    "history_refresh": "Refresh",
+    "history_need_two": "Select exactly two scans to compare.",
+    "history_need_one": "Select exactly one scan to delete.",
+    "history_confirm_delete": "Delete scan #{id} from the history?",
+    "history_deleted": "Deleted scan #{id}.",
+    "history_empty": "No scans recorded yet.",
+    "history_db": "History database: {path}",
+    "history_diff_title": "Scan {old} → Scan {new}: new vs. resolved",
+    "history_diff_new": "New findings ({count})",
+    "history_diff_resolved": "Resolved findings ({count})",
     # --- module labels/columns ---
     "modules_frame": "Modules (click a name to learn what it probes)",
     "connection_frame": "Connection",
@@ -170,6 +198,9 @@ TABLE: dict[str, str] = {
     "pytest_not_found": "pytest is not installed or not on PATH",
     "json": "JSON",
     "all_files": "All files",
+    "pcap_files": "PCAP capture",
+    "csv_files": "CSV table",
+    "html_files": "HTML page",
     "details_frame": "Details (double-click a row)",
     "protocol_analysis": "Protocol analysis (double-click a row with capture)",
     "severity": "Severity",
@@ -184,7 +215,7 @@ TABLE: dict[str, str] = {
     "cli_ports_help": "Ports to scan (e.g. 80 443 1-1024)",
     "cli_timeout_help": "Timeout in seconds",
     "cli_concurrency_help": "Max concurrent connections",
-    "cli_format_help": "Output format",
+    "cli_format_help": "Output format: text, json, csv, html",
     "cli_self_test_help": "Scan a local loopback server",
     "cli_osi_model_help": "Print the ISO/OSI 7-layer mapping of stegolinopy's protocols and exit",
     "cli_verbose_help": "Verbose logging",
@@ -255,6 +286,20 @@ TABLE: dict[str, str] = {
     "osi.map.snmp.note": "Network device management protocol (UDP/161); queries MIB objects like sysDescr",
     "osi.map.ntp.name": "NTP",
     "osi.map.ntp.note": "Time synchronization (UDP/123)",
+    "osi.map.smtpprobe.name": "SMTP",
+    "osi.map.smtpprobe.note": "Mail delivery protocol (TCP/25): greeting + EHLO extensions",
+    "osi.map.ftpprobe.name": "FTP",
+    "osi.map.ftpprobe.note": "File transfer control protocol (TCP/21): command channel",
+    "osi.map.redisprobe.name": "Redis",
+    "osi.map.redisprobe.note": "In-memory data store protocol (TCP/6379): RESP commands",
+    "osi.map.mqttprobe.name": "MQTT",
+    "osi.map.mqttprobe.note": "IoT publish/subscribe messaging (TCP/1883): CONNECT/CONNACK",
+    "osi.map.modbusprobe.name": "Modbus TCP",
+    "osi.map.modbusprobe.note": "ICS/SCADA fieldbus protocol (TCP/502): MBAP framing, function codes",
+    "osi.map.vncprobe.name": "VNC (RFB)",
+    "osi.map.vncprobe.note": "Remote framebuffer protocol (TCP/5900): version + security handshake",
+    "osi.map.ldapprobe.name": "LDAP",
+    "osi.map.ldapprobe.note": "Directory access protocol (TCP/389): BER-encoded BindRequest/Response",
     "osi.map.tls.name": "TLS",
     "osi.map.tls.note": "Cryptographic protocol for HTTP/HTTPS; handshake at L7, records across L6/L4",
     "osi.map.modules.name": "stegolinopy modules",
@@ -308,11 +353,12 @@ TABLE: dict[str, str] = {
     ),
     "help.httpprobe": (
         "What does the web server say? HTTP status, server header, and redirects reveal the "
-        "stack and misconfigurations."
+        "stack and misconfigurations. Security headers (HSTS, CSP, X-Content-Type-Options, "
+        "X-Frame-Options, Referrer-Policy) are rated as findings."
     ),
     "help.tlsprobe": (
-        "Is TLS configured correctly? Certificate chain, issuer, and cipher suites show "
-        "encryption strength and trust problems."
+        "Is TLS configured correctly? Certificate chain, issuer, expiry, key strength, and "
+        "hostname checks reveal trust and strength problems."
     ),
     "help.icmp": (
         "Is the host reachable at all? Echo round-trip time measures latency and packet loss "
@@ -370,6 +416,39 @@ TABLE: dict[str, str] = {
         "query to UDP/53 and reports the RCODE, answers and recursion behaviour — handy for "
         "spotting open resolvers and DNS filtering."
     ),
+    "help.smtpprobe": (
+        "Is this host an SMTP mail server? Reads the 220 greeting, sends EHLO and reports the "
+        "advertised extensions (STARTTLS, AUTH, SIZE, ...) — read-only by design, no mail is "
+        "ever queued."
+    ),
+    "help.ftpprobe": (
+        "Is this host an FTP server? Reads the 220 greeting, asks SYST for the system type, "
+        "then says QUIT — proves the control channel and fingerprints the server software "
+        "without logging in or transferring files."
+    ),
+    "help.redisprobe": (
+        "Is this host a Redis data store? Sends PING (expects +PONG), then INFO server, and "
+        "decodes version, mode, uptime and client count — read-only, no keys are written."
+    ),
+    "help.mqttprobe": (
+        "Is this host an MQTT broker? Sends a clean-session CONNECT (MQTT 3.1.1) and decodes "
+        "the CONNACK return code — accepted, bad credentials, not authorized. Publishes and "
+        "subscribes to nothing."
+    ),
+    "help.modbusprobe": (
+        "Is this host a Modbus TCP server (ICS/SCADA fieldbus)? Sends a Read Exception Status "
+        "request (function 0x07) inside an MBAP frame and reports the status byte or exception "
+        "code — read-only, writes nothing."
+    ),
+    "help.vncprobe": (
+        "Is this host a VNC server? Reads the RFB version greeting, echoes it back and lists "
+        "the security types offered (None, VNC Auth, ARD, ...) — never authenticates."
+    ),
+    "help.ldapprobe": (
+        "Is this host an LDAP directory server? Sends an anonymous BindRequest (version 3, "
+        "empty name) and decodes the result code — success, invalid credentials, insufficient "
+        "access. Reads nothing."
+    ),
     "help.custom": "custom module (no built-in explanation)",
     # --- control tooltips ---
     "help.start_scan": "Start the scan (Cmd/Ctrl+Enter)",
@@ -382,6 +461,14 @@ TABLE: dict[str, str] = {
     "help.osi_model": "ISO/OSI 7-layer teaching window",
     "help.analyze": "Analyze the selected finding (hexdump + layer tree)",
     "help.export_json": "Export all findings to a JSON file",
+    "help.export_pcap": "Export the captured wire bytes as a .pcap file (openable in Wireshark)",
+    "help.export_csv": "Export all findings as a CSV table (spreadsheet-ready)",
+    "help.export_html": "Export all findings as a self-contained HTML page",
+    "help.import_json": "Append the findings of a saved JSON report back into the tables",
+    "help.history": "Browse recorded scans: compare two runs to see what changed, or delete old runs",
+    "help.history_compare": "Compare the two selected scans: new vs. resolved findings",
+    "help.history_delete": "Delete the selected scan from the history",
+    "help.history_refresh": "Reload the scan list from the database",
     "help.clear": "Clear all findings (Cmd/Ctrl+L)",
     "preset_help_all": "Explain all four port presets",
     # --- finding summaries ---
@@ -389,6 +476,19 @@ TABLE: dict[str, str] = {
     "summary.host_alive": "host is alive (RTT: {rtt:.2f} ms)",
     "summary.banner": "banner: {text}",
     "summary.tls_cert": "TLS certificate for {subject} issued by {issuer}",
+    "summary.cert_expired": "TLS certificate for {subject} expired on {not_after}",
+    "summary.cert_not_yet_valid": "TLS certificate for {subject} is not valid before {not_before}",
+    "summary.cert_self_signed": "TLS certificate for {subject} is self-signed",
+    "summary.cert_hostname_mismatch": "TLS certificate for {subject} does not cover {host}",
+    "summary.cert_weak_signature": "TLS certificate for {subject} uses weak signature algorithm {algorithm}",
+    "summary.cert_weak_key": "TLS certificate for {subject} uses a weak {bits}-bit RSA key",
+    "summary.cert_expiring_soon": "TLS certificate for {subject} expires on {not_after} (in {days} days)",
+    "summary.header_hsts_missing": "HTTP response has no Strict-Transport-Security (HSTS)",
+    "summary.header_hsts_weak": "HSTS max-age is only {max_age} s (recommended: at least 31536000)",
+    "summary.header_csp_missing": "HTTP response has no Content-Security-Policy",
+    "summary.header_xcto_missing": "HTTP response has no X-Content-Type-Options: nosniff",
+    "summary.header_xfo_missing": "HTTP response has no clickjacking protection (XFO / CSP frame-ancestors)",
+    "summary.header_referrer_missing": "HTTP response has no Referrer-Policy",
     "summary.mac": "MAC {mac}",
     "summary.mac_vendor": "MAC {mac} ({vendor})",
     "summary.snmp_device": "device: {device}",
@@ -411,6 +511,15 @@ TABLE: dict[str, str] = {
     "summary.quic_response": "QUIC {ptype} packet, version {version}",
     "summary.wsprobe_status": "WebSocket probe: {status}",
     "summary.dnsprobe_answer": "DNS {rcode} for {query}",
+    # --- service probe modules (smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe) ---
+    "summary.smtpprobe": "SMTP server: {extensions} EHLO extension(s); greeting: {greeting}",
+    "summary.ftpprobe": "FTP server: system {syst}; greeting: {greeting}",
+    "summary.redis_server": "Redis server: version {version}, mode {mode}",
+    "summary.mqtt_connack": "MQTT broker: CONNACK code {code} ({meaning})",
+    "summary.modbus_status": "Modbus TCP: unit {unit}, exception status 0x{status:02x}",
+    "summary.modbus_exception": "Modbus TCP: unit {unit} answered exception code 0x{code:02x}",
+    "summary.vnc_version": "VNC server: RFB {version}, {types} security type(s)",
+    "summary.ldapprobe": "LDAP bind: result code {code} ({name})",
     # --- CVE lookup module ---
     "summary.cve": "{id} [{severity}, CVSS {score}]: {description}",
     "summary.cve_query": "NVD lookup for {product} {version}: {count} matching CVE(s)",
@@ -486,6 +595,26 @@ TABLE: dict[str, str] = {
     "flow.ws_response": "Server accepts (101 Switching Protocols) or declines (e.g. 400/426)",
     "flow.dnsprobe_query": "DNS query: A record for the probe name (UDP/53, recursion desired)",
     "flow.dnsprobe_answer": "DNS response: RCODE, answer and authority records",
+    "flow.smtpprobe_greeting": "SMTP greeting: 220 service ready (TCP/25)",
+    "flow.smtpprobe_ehlo": "EHLO client identity: offers to start TLS/authentication",
+    "flow.smtpprobe_extensions": "250 response: advertised extensions (STARTTLS, AUTH, SIZE, ...)",
+    "flow.ftpprobe_greeting": "FTP greeting: 220 service ready (TCP/21)",
+    "flow.ftpprobe_syst": "SYST: asks the server for its system type",
+    "flow.ftpprobe_quit": "QUIT: 221 goodbye, control channel closes",
+    "flow.redisprobe_ping": "PING: is the data store alive? (TCP/6379)",
+    "flow.redisprobe_pong": "+PONG: RESP simple-string reply",
+    "flow.redisprobe_info": "INFO server: asks for version, mode, uptime",
+    "flow.redisprobe_info_response": "$<len> bulk reply: key:value server fields",
+    "flow.mqttprobe_connect": "CONNECT: protocol name MQTT, level 4, clean session (TCP/1883)",
+    "flow.mqttprobe_connack": "CONNACK: session-present flag + return code",
+    "flow.mqttprobe_disconnect": "DISCONNECT: client hangs up politely",
+    "flow.modbusprobe_request": "MBAP frame: Read Exception Status, function 0x07 (TCP/502)",
+    "flow.modbusprobe_response": "MBAP reply: exception status byte or exception code",
+    "flow.vncprobe_greeting": "RFB version greeting: 'RFB 003.008' (TCP/5900)",
+    "flow.vncprobe_client_version": "client echoes the server's version greeting",
+    "flow.vncprobe_security_types": "security type list: None, VNC Auth, ARD, ...",
+    "flow.ldapprobe_bind_request": "BER BindRequest: anonymous bind, LDAP version 3 (TCP/389)",
+    "flow.ldapprobe_bind_response": "BindResponse: result code, matchedDN, diagnostic message",
     "flow.http_head": "HTTP/1.1 request: HEAD / with Host header",
     "flow.http_200": "HTTP response: status line and headers",
     "flow.tls_clienthello": "TLS: client version, cipher suites, SNI",
@@ -547,6 +676,7 @@ TABLE: dict[str, str] = {
     "svc.https": "HTTPS / TLS: encrypted web traffic",
     "svc.microsoft-ds": "SMB: Windows file/printer sharing",
     "svc.submissions": "SMTPS: mail submission over TLS",
+    "svc.modbus": "Modbus TCP: ICS/SCADA fieldbus gateway",
     "svc.syslog": "syslog: system log forwarding (UDP)",
     "svc.submission": "SMTP submission: message submission (RFC 8314)",
     "svc.ldaps": "LDAPS: LDAP over TLS",
@@ -558,6 +688,7 @@ TABLE: dict[str, str] = {
     "svc.ms-sql-s": "Microsoft SQL Server: database listener",
     "svc.oracle": "Oracle TNS: database listener",
     "svc.pptp": "PPTP: VPN tunnelling",
+    "svc.mqtt": "MQTT: IoT publish/subscribe broker",
     "svc.nfs": "NFS: network file system",
     "svc.zookeeper": "Apache ZooKeeper: distributed coordination",
     "svc.docker": "Docker API: unauthenticated Docker daemon API",
@@ -615,6 +746,21 @@ TABLE: dict[str, str] = {
     "stats.data_fields": "Data fields:",
     "finding_combo_none": "(no findings)",
     "empty_table_placeholder": "no findings yet — run a scan or click a module checkbox",
+    # --- findings filter bar ---
+    "filter_label": "Filter",
+    "filter_placeholder": "type to filter findings…",
+    "filter_severity_all": "all severities",
+    "filter_no_matches": "no findings match the current filter",
+    "findings_shown_of_total": "{shown} of {total} findings",
+    "help.filter_findings": "Live-filter both tables over every cell; the dropdown narrows to one severity.",
+    # --- findings-row context menu ---
+    "ctx_analyze": "Analyze finding",
+    "ctx_copy_summary": "Copy summary",
+    "ctx_copy_target": "Copy target (host:port)",
+    "ctx_filter_severity": "Filter by this severity",
+    "ctx_filter_module": "Filter by this module",
+    "ctx_filter_host": "Filter by this host",
+    "copied_to_clipboard": "Copied to clipboard",
     # --- findings-row help block ---
     "finding_row_header": "[{severity}] {module} -> {target}",
     "osi_model_prefix": "OSI model:",
@@ -658,6 +804,26 @@ TABLE: dict[str, str] = {
     "flow.label.quic_response": "QUIC response",
     "flow.label.ws_upgrade_request": "WS upgrade",
     "flow.label.ws_upgrade_response": "101 / error",
+    "flow.label.smtp_greeting": "220 greeting",
+    "flow.label.ehlo_request": "EHLO",
+    "flow.label.smtp_extensions": "250 extensions",
+    "flow.label.ftp_greeting": "220 greeting",
+    "flow.label.ftp_syst": "SYST",
+    "flow.label.ftp_quit": "QUIT / 221",
+    "flow.label.redis_ping": "PING",
+    "flow.label.redis_pong": "+PONG",
+    "flow.label.redis_info": "INFO server",
+    "flow.label.redis_info_response": "$bulk info",
+    "flow.label.mqtt_connect": "CONNECT",
+    "flow.label.mqtt_connack": "CONNACK",
+    "flow.label.mqtt_disconnect": "DISCONNECT",
+    "flow.label.modbus_request": "Read Exception Status",
+    "flow.label.modbus_response": "MBAP reply",
+    "flow.label.vnc_greeting": "RFB greeting",
+    "flow.label.vnc_client_version": "client version",
+    "flow.label.vnc_security_types": "security types",
+    "flow.label.ldap_bind_request": "BindRequest",
+    "flow.label.ldap_bind_response": "BindResponse",
     # --- flow directions (display labels; internals keep the raw form) ---
     "flow.dir.client_to_server": "client -> server",
     "flow.dir.server_to_client": "server -> client",
