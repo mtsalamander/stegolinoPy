@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 19:42
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -214,6 +214,7 @@ Environment variables (all optional):
 | `NVD_API_KEY` | NVD API 2.0 key — lifts the CVE rate limit from ~5 to ~50 requests/30 s; never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button find the repository when running from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests (they open real windows); excluded by default |
+| `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history database (default `~/.stegolinopy/history.db`) |
 
 ## 6. The GUI tour

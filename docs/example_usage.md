@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-26 18:50
+Last updated: 2026-12-26 19:42
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -91,6 +91,7 @@ stegolinopy --osi-model
 | `NVD_API_KEY` | NVD API 2.0 key; lifts the CVE rate limit (~5 → ~50 requests/30 s). Never logged |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Lets the GUI's **Run Tests** button locate the repo from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
+| `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
 
 ## Scan restriction policy

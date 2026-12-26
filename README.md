@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 19:42
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -149,6 +149,7 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 | `NVD_API_KEY` | API key for the NVD CVE API 2.0; lifts the unauthenticated rate limit from ~5 requests/30 s to ~50 requests/30 s. Never logged, never echoed in errors |
 | `STEGOLINOPYPY_PROJECT_ROOT` | Used by the GUI's **Run Tests** button to locate the repository when running from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
+| `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus (`tests/test_fuzz.py`); default `20261226` keeps CI reproducible — change it to explore new garbage locally |
 
 ### CVE module & NVD rate limits
 
