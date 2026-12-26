@@ -1,5 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-26 22:17
 
 What it is for:
     Two linked views in one window:
@@ -307,7 +307,11 @@ class PipelineAnimator(tk.Toplevel):
 
     def _on_language_changed(self) -> None:
         """Language switched: _reset_pipeline() redraws in the new language."""
-        if not self.winfo_exists():
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:  # interpreter already destroyed
+            alive = False
+        if not alive:
             return
         self._reset_pipeline()
 

@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-26 22:17
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -635,7 +635,11 @@ class FlowAnimator(tk.Toplevel):
 
     def _on_language_changed(self) -> None:
         """Language switched: _reset() rebuilds steps and redraws translated."""
-        if not self.winfo_exists():
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:  # interpreter already destroyed
+            alive = False
+        if not alive:
             return
         self._reset()
 

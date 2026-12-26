@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-26 21:31
+Last updated: 2026-12-26 22:17
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -1283,35 +1283,51 @@ def test_on_error_shows_the_message_and_reenables() -> None:
 
 
 def test_toplevel_windows_open_with_the_full_screen_width() -> None:
-    """The flow/pipeline/OSI Toplevels span the full screen width.
+    """The flow/pipeline/OSI Toplevels request full-screen geometry.
 
-    A withdrawn root never maps, so the window geometry is a WM placeholder
-    (1x1); the fullscreen geometry is applied by the after(150) callback and
-    is verified through app.geometry() plus the callback-driven _enforce_geometry.
-    The +0 y-offset is WM-dependent (Linux/Xvfb places the window below the
-    menu bar), so only the width contract is asserted here.
+    The window manager decides how much of a geometry request it honours:
+    Linux/Xvfb offsets the window below the menu bar, and macOS CI runners
+    constrain the width to fit their virtual display (observed: 988 against
+    a 1024 screen on py3.10). The realized geometry is therefore WM-dependent;
+    the contract the code controls is the request itself, so this test spies
+    on geometry() and asserts each window asks for the full screen size.
+    The withdrawn root never maps, so its geometry stays the requested one.
     """
+    import tkinter as tk
+
     app, _box = make_app(pytest.MonkeyPatch())
+    requests: list[str] = []
+    # The geometry() method lives on different base classes across Tcl/Tk
+    # versions (Misc on older Pythons, the Wm mixin on 3.14+), so find its
+    # owner via the MRO instead of hard-coding a class name.
+    owner = next(c for c in tk.Toplevel.__mro__ if "geometry" in vars(c))
+    real_geometry = owner.geometry
+
+    def spy(self, newgeometry=None, **kwargs):
+        if newgeometry is not None:
+            requests.append(str(newgeometry))
+        return real_geometry(self, newgeometry, **kwargs)
+
     try:
+        owner.geometry = spy
         screen_width = app.winfo_screenwidth()
         geometry = app.geometry()
         width = geometry.split("x")[0].lstrip("0")
         assert width == str(screen_width), geometry
 
+        expected = f"{screen_width}x{app.winfo_screenheight()}+0+0"
         for opener in (app._open_flow, app._open_pipeline, app._open_osi):
             before = len(toplevels(app))
+            mark = len(requests)
             opener()
             assert len(toplevels(app)) == before + 1
+            assert expected in requests[mark:], requests[mark:]
             win = toplevels(app)[-1]
-            # The fullscreen geometry is requested via geometry(); reading it
-            # back before the WM maps the window yields the placeholder.
-            geom = win.geometry()
-            parts = geom.split("x")[0].lstrip("0")
-            assert parts in (str(screen_width), "1"), geom
             # The child window registers an i18n observer; closing it removes
             # that observer again, which is what the next iteration expects.
             win._on_close()
     finally:
+        owner.geometry = real_geometry
         app._on_close()
 
 
