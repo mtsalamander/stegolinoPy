@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-26 20:10
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -404,7 +404,7 @@ STEGOLINOPYPY_GUI_TESTS=1 pytest tests/ -v --cov=stegolinopy --cov-report=term-m
 GUI tests are excluded from a plain `pytest tests/` run (they open real
 windows and would scramble the desktop); set `STEGOLINOPYPY_GUI_TESTS=1`
 to include them, which the coverage gate needs — without them, gui.py
-coverage drops the total below the 65% fail-under. They also need a
+coverage drops the total below the 75% fail-under. They also need a
 display; on headless machines they skip anyway (CI uses `xvfb-run` on
 Ubuntu to keep them).
 
