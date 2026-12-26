@@ -1,11 +1,12 @@
 """Built-in scan modules and the default registry.
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-25 18:12
 
 What it is for:
     The module home: one file per scan type (portscan, banner, httpprobe,
     tlsprobe, icmp, snmp, arpscan, cve, rdns, osfingerprint, discovery,
-    sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe), all sharing the
-    ScanModule contract from core.module. Adding a new scan type means
+    sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe,
+    redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe), all sharing
+    the ScanModule contract from core.module. Adding a new scan type means
     adding a file here and registering it in default_registry() — the engine
     and GUI pick it up automatically.
 
@@ -27,16 +28,23 @@ from .banner import BannerGrabModule
 from .cve import CveScanModule
 from .discovery import DiscoveryModule
 from .dnsprobe import DnsProbeModule
+from .ftpprobe import FtpProbeModule
 from .httpprobe import HttpProbeModule
 from .icmp import IcmpPingModule
+from .ldapprobe import LdapProbeModule
+from .modbusprobe import ModbusProbeModule
+from .mqttprobe import MqttProbeModule
 from .ntpprobe import NtpProbeModule
 from .osfingerprint import OsFingerprintModule
 from .portscan import PortScanModule
 from .quicprobe import QuicProbeModule
 from .rdns import RdnsModule
+from .redisprobe import RedisProbeModule
+from .smtpprobe import SmtpProbeModule
 from .snmp import SnmpProbeModule
 from .sshprobe import SshProbeModule
 from .tlsprobe import TlsProbeModule
+from .vncprobe import VncProbeModule
 from .wsprobe import WsProbeModule
 
 
@@ -59,4 +67,11 @@ def default_registry() -> ModuleRegistry:
     registry.register(QuicProbeModule())
     registry.register(WsProbeModule())
     registry.register(DnsProbeModule())
+    registry.register(SmtpProbeModule())
+    registry.register(FtpProbeModule())
+    registry.register(RedisProbeModule())
+    registry.register(MqttProbeModule())
+    registry.register(ModbusProbeModule())
+    registry.register(VncProbeModule())
+    registry.register(LdapProbeModule())
     return registry

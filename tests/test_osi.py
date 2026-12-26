@@ -41,6 +41,13 @@ _EXPECTED = {
     "quicprobe": 7,     # QUIC long header -> Application
     "wsprobe": 7,       # WebSocket upgrade handshake -> Application
     "dnsprobe": 7,      # DNS query/response -> Application
+    "smtpprobe": 7,     # SMTP greeting + EHLO -> Application
+    "ftpprobe": 7,      # FTP greeting + SYST -> Application
+    "redisprobe": 7,     # Redis PING + INFO -> Application
+    "mqttprobe": 7,      # MQTT CONNECT + CONNACK -> Application
+    "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
+    "vncprobe": 7,       # VNC RFB greeting -> Application
+    "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
 }
 
 

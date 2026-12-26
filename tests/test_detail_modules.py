@@ -1,6 +1,7 @@
 """Tests for the detail modules: rdns, osfingerprint, discovery and the
-protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe).
-Last updated: 2026-12-25 13:19
+protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe,
+ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe).
+Last updated: 2026-12-25 18:47
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
@@ -43,11 +44,18 @@ from stegolinopy.modules.discovery import (
     parse_ssdp_response,
 )
 from stegolinopy.modules.dnsprobe import DnsProbeModule
+from stegolinopy.modules.ftpprobe import FtpProbeModule
+from stegolinopy.modules.ldapprobe import LdapProbeModule
+from stegolinopy.modules.modbusprobe import ModbusProbeModule
+from stegolinopy.modules.mqttprobe import MqttProbeModule
 from stegolinopy.modules.ntpprobe import NtpProbeModule
 from stegolinopy.modules.osfingerprint import OsFingerprintModule, classify_banner, initial_ttl_for
 from stegolinopy.modules.quicprobe import QuicProbeModule
 from stegolinopy.modules.rdns import RdnsModule, _is_ip
+from stegolinopy.modules.redisprobe import RedisProbeModule
+from stegolinopy.modules.smtpprobe import SmtpProbeModule
 from stegolinopy.modules.sshprobe import SshProbeModule
+from stegolinopy.modules.vncprobe import VncProbeModule
 from stegolinopy.modules.wsprobe import WsProbeModule
 
 LOOPBACK = "127.0.0.1"
@@ -561,8 +569,10 @@ def test_discovery_registered_in_default_registry() -> None:
     assert {
         "rdns", "osfingerprint", "discovery",
         "sshprobe", "ntpprobe", "quicprobe", "wsprobe", "dnsprobe",
+        "smtpprobe", "ftpprobe", "redisprobe", "mqttprobe",
+        "modbusprobe", "vncprobe", "ldapprobe",
     } <= set(names)
-    assert len(names) == 16
+    assert len(names) == 23
 
 
 # ---------------------------------------------------------------------------
@@ -1000,3 +1010,567 @@ def test_dnsprobe_module_silence_is_not_an_error() -> None:
         assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
     finally:
         stop.set()
+
+
+# ---------------------------------------------------------------------------
+# smtpprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_smtpprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"220 test.local ESMTP stegolinopy-test\r\n")
+            buf = b""
+            while b"EHLO" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            received.append(buf)
+            # RFC 5321 multi-line reply: every continuation line carries "-"
+            # in the fourth position, the final line carries a space.
+            conn.sendall(
+                b"250-test.local\r\n"
+                b"250-STARTTLS\r\n"
+                b"250-AUTH PLAIN LOGIN\r\n"
+                b"250 SIZE 35882496\r\n"
+            )
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(SmtpProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "smtpprobe"
+        assert finding.severity == "info"
+        assert finding.data["greeting"] == "220 test.local ESMTP stegolinopy-test"
+        assert finding.data["extensions"] == ["test.local", "STARTTLS", "AUTH", "SIZE"]
+        assert "STARTTLS" in finding.data["ehlo_response"]
+        # The probe must announce itself with a syntactically valid EHLO.
+        assert received and received[0].startswith(b"EHLO stegolinopy\r\n")
+        assert finding.capture is not None and finding.capture.startswith(b"220")
+    finally:
+        stop.set()
+
+
+def test_smtpprobe_module_ignores_non_smtp_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"NOT-SMTP 1.0\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(SmtpProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_smtpprobe_module_skips_portless_target() -> None:
+    assert _run_module(SmtpProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_smtpprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(SmtpProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# ftpprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_ftpprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"220 test.local FTP server (StegolinoFTPD 1.0)\r\n")
+            for expected, reply in ((b"SYST", b"213 UNIX Type: L8\r\n"), (b"QUIT", b"221 Goodbye.\r\n")):
+                buf = b""
+                while expected not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        return
+                    buf += chunk
+                received.append(buf)
+                conn.sendall(reply)
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(FtpProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "ftpprobe"
+        assert finding.severity == "info"
+        assert finding.data["greeting"] == "220 test.local FTP server (StegolinoFTPD 1.0)"
+        assert finding.data["system"] == "213 UNIX Type: L8"
+        assert finding.data["quit"] == "221 Goodbye."
+        # Exactly the two read-only commands, in order — never USER/PASS.
+        assert received == [b"SYST\r\n", b"QUIT\r\n"]
+        assert finding.capture is not None and finding.capture.startswith(b"220")
+    finally:
+        stop.set()
+
+
+def test_ftpprobe_module_ignores_non_ftp_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"NOT-FTP 1.0\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(FtpProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_ftpprobe_module_skips_portless_target() -> None:
+    assert _run_module(FtpProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_ftpprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(FtpProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# redisprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_redisprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+        info_payload = (
+            b"# Server\r\n"
+            b"redis_version:7.2.4\r\n"
+            b"redis_mode:standalone\r\n"
+            b"os:Linux 5.15.0\r\n"
+            b"connected_clients:1\r\n"
+            b"no-colon-line-is-skipped\r\n"
+        )
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            buf = b""
+            while b"PING" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            received.append(buf)
+            conn.sendall(b"+PONG\r\n")
+            buf = b""
+            while b"INFO" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            received.append(buf)
+            # One sendall: bulk header and payload coalesce into a single
+            # TCP segment — the case a raw reader.readexactly() would
+            # strand inside BoundedLineReader's buffer (see netio.py).
+            conn.sendall(b"$" + str(len(info_payload)).encode() + b"\r\n" + info_payload + b"\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(RedisProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "redisprobe"
+        assert finding.severity == "info"
+        assert finding.data["ping"] == "+PONG"
+        assert finding.data["info"]["redis_version"] == "7.2.4"
+        assert finding.data["info"]["redis_mode"] == "standalone"
+        assert finding.data["info"]["os"] == "Linux 5.15.0"
+        assert finding.data["info"]["connected_clients"] == "1"
+        assert received == [b"PING\r\n", b"INFO server\r\n"]
+        assert finding.capture == b"+PONG\r\n"
+    finally:
+        stop.set()
+
+
+def test_redisprobe_module_ignores_non_resp_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"NOT-RESP\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(RedisProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_redisprobe_module_skips_portless_target() -> None:
+    assert _run_module(RedisProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_redisprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(RedisProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# mqttprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_mqttprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            received.append(conn.recv(4096))
+            # CONNACK: fixed header 0x20, remaining length 2, session
+            # present 0, return code 0 (accepted).
+            conn.sendall(b"\x20\x02\x00\x00")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(MqttProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "mqttprobe"
+        assert finding.severity == "info"
+        assert finding.data["return_code"] == 0
+        assert finding.data["return_code_name"] == "connection accepted"
+        assert finding.data["session_present"] is False
+        # The CONNECT must be a MQTT 3.1.1 packet with our client id.
+        assert received and received[0].startswith(b"\x10")
+        assert b"\x00\x04MQTT\x04" in received[0]
+        assert b"stegolinopy" in received[0]
+        # Capture is fixed header + body (remaining-length byte excluded).
+        assert finding.capture == b"\x20\x00\x00"
+    finally:
+        stop.set()
+
+
+def test_mqttprobe_module_decodes_rejected_connect() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(b"\x20\x02\x00\x05")  # return code 5: not authorized
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(MqttProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        assert findings[0].data["return_code"] == 5
+        assert findings[0].data["return_code_name"] == "not authorized"
+    finally:
+        stop.set()
+
+
+def test_mqttprobe_module_ignores_non_mqtt_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(MqttProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_mqttprobe_module_skips_portless_target() -> None:
+    assert _run_module(MqttProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_mqttprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(MqttProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# modbusprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_modbusprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            received.append(conn.recv(4096))
+            # MBAP reply: tid 1, protocol 0, length 3 (unit + 2-byte PDU),
+            # unit 0xFF, function 0x07, exception status 0x00.
+            conn.sendall(b"\x00\x01\x00\x00\x00\x03\xff\x07\x00")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(ModbusProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "modbusprobe"
+        assert finding.severity == "info"
+        assert finding.data["unit_id"] == 0xFF
+        assert finding.data["exception_status"] == 0x00
+        assert "exception_code" not in finding.data
+        # The request must be the documented MBAP frame with function 0x07.
+        request = received[0]
+        assert request[:2] == b"\x00\x01"  # transaction id
+        assert request[2:4] == b"\x00\x00"  # protocol identifier
+        assert request[4:6] == b"\x00\x02"  # length: unit id + PDU
+        assert request[6] == 0xFF  # unit identifier
+        assert request[7] == 0x07  # function code
+        assert finding.capture is not None
+    finally:
+        stop.set()
+
+
+def test_modbusprobe_module_decodes_exception_reply() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(b"\x00\x01\x00\x00\x00\x03\xff\x87\x04")  # function 0x87, code 4
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(ModbusProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        assert findings[0].data["exception_code"] == 0x04
+        assert "exception_status" not in findings[0].data
+    finally:
+        stop.set()
+
+
+def test_modbusprobe_module_ignores_non_modbus_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            # Protocol identifier 1 (not 0) marks this as not Modbus TCP.
+            conn.sendall(b"\x00\x01\x00\x01\x00\x03\xff\x07\x00")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(ModbusProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_modbusprobe_module_skips_portless_target() -> None:
+    assert _run_module(ModbusProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_modbusprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(ModbusProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# vncprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def test_vncprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"RFB 003.008\n")
+            received.append(conn.recv(4096))  # the echoed client version
+            conn.sendall(b"\x02\x01\x02")  # 2 types: None, VNC Auth
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(VncProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "vncprobe"
+        assert finding.severity == "info"
+        assert finding.data["version"] == "003.008"
+        assert finding.data["security_types"] == [1, 2]
+        assert finding.data["security_type_names"] == [
+            "None (no authentication)",
+            "VNC Authentication",
+        ]
+        # The client must echo the server's own version greeting back.
+        assert received == [b"RFB 003.008\n"]
+        assert finding.capture == b"RFB 003.008\n"
+    finally:
+        stop.set()
+
+
+def test_vncprobe_module_ignores_non_rfb_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.sendall(b"NOT-RFB-GREET!!")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(VncProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_vncprobe_module_skips_portless_target() -> None:
+    assert _run_module(VncProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_vncprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(VncProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+
+
+# ---------------------------------------------------------------------------
+# ldapprobe: end-to-end against a real loopback TCP server
+# ---------------------------------------------------------------------------
+
+
+def _ber_response(result_code: int) -> bytes:
+    """Hand-built BER LDAPMessage BindResponse (independent of the module).
+
+    Layout: SEQUENCE { messageID INTEGER 1, [APPLICATION 1] BindResponse {
+    resultCode ENUMERATED, matchedDN OCTET STRING "", diagnosticMessage "" } }.
+    """
+    bind_response = (
+        bytes([0x0A, 0x01, result_code])  # resultCode ENUMERATED
+        + bytes([0x04, 0x00])  # matchedDN: empty
+        + bytes([0x04, 0x00])  # diagnosticMessage: empty
+    )
+    body = bytes([0x02, 0x01, 0x01]) + bytes([0x61, len(bind_response)]) + bind_response
+    return bytes([0x30, len(body)]) + body
+
+
+def test_ldapprobe_module_end_to_end() -> None:
+    stop = threading.Event()
+    try:
+        received: list[bytes] = []
+
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            received.append(conn.recv(4096))
+            conn.sendall(_ber_response(0))  # success
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(LdapProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        finding = findings[0]
+        assert finding.module == "ldapprobe"
+        assert finding.severity == "info"
+        assert finding.data["result_code"] == 0
+        assert finding.data["result_name"] == "success"
+        assert finding.data["matched_dn"] == ""
+        assert finding.data["diagnostic_message"] == ""
+        # The request must be a BER SEQUENCE (LDAPMessage).
+        assert received and received[0][:1] == b"\x30"
+        assert finding.capture is not None
+    finally:
+        stop.set()
+
+
+def test_ldapprobe_module_decodes_invalid_credentials() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(_ber_response(49))  # invalid credentials
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        findings = _run_module(LdapProbeModule(), Target(LOOPBACK, port), timeout=1.0)
+
+        assert len(findings) == 1
+        assert findings[0].data["result_code"] == 49
+        assert findings[0].data["result_name"] == "invalid credentials"
+    finally:
+        stop.set()
+
+
+def test_ldapprobe_module_ignores_non_ldap_service() -> None:
+    stop = threading.Event()
+    try:
+        def handler(conn: socket.socket) -> None:
+            conn.settimeout(2.0)
+            conn.recv(4096)
+            conn.sendall(b"NOT-LDAP-AT-ALL\r\n")
+            while conn.recv(4096):
+                pass
+
+        port = _tcp_server(handler, stop)
+        assert _run_module(LdapProbeModule(), Target(LOOPBACK, port), timeout=0.5) == []
+    finally:
+        stop.set()
+
+
+def test_ldapprobe_module_skips_portless_target() -> None:
+    assert _run_module(LdapProbeModule(), Target(LOOPBACK)) == []
+
+
+def test_ldapprobe_module_silent_on_closed_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((LOOPBACK, 0))
+        port = s.getsockname()[1]
+    assert _run_module(LdapProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []

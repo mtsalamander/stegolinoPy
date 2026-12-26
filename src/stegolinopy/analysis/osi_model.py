@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-25 18:12
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -175,6 +175,13 @@ _MODULE_LAYER: dict[str, int] = {
     "quicprobe": 7,     # QUIC long-header fields -> Application
     "wsprobe": 7,       # WebSocket upgrade handshake -> Application
     "dnsprobe": 7,      # DNS query/response analysis -> Application
+    "smtpprobe": 7,     # SMTP greeting + EHLO -> Application
+    "ftpprobe": 7,      # FTP greeting + SYST -> Application
+    "redisprobe": 7,     # Redis PING + INFO -> Application
+    "mqttprobe": 7,      # MQTT CONNECT + CONNACK -> Application
+    "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
+    "vncprobe": 7,       # VNC RFB greeting + security types -> Application
+    "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
 }
 
 

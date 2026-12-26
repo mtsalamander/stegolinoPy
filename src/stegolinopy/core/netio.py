@@ -1,5 +1,5 @@
 """Shared network-IO hardening helpers.
-Last updated: 2026-12-25 15:40
+Last updated: 2026-12-25 18:47
 
 What it is for:
     Cross-module primitives for talking to untrusted peers safely:
@@ -111,7 +111,9 @@ class BoundedLineReader:
     includes its terminating b"\\n"; b"" means the stream is exhausted; a
     silent peer raises asyncio.TimeoutError after `timeout`; a line longer
     than max_bytes is handed back capped (the rest stays buffered for the
-    next call).
+    next call). read_exactly() draws fixed-size payloads (RESP bulk
+    strings and friends) from the same buffer, so bytes the peer coalesced
+    into one segment with a previous line are not stranded there.
     """
 
     def __init__(
@@ -150,6 +152,27 @@ class BoundedLineReader:
                 self._buf.clear()
                 return line
             self._buf.extend(chunk)
+
+    async def read_exactly(self, n: int) -> bytes:
+        """Read exactly n bytes, or fewer only when the peer closes (EOF).
+
+        Serves the same purpose as StreamReader.readexactly() but draws from
+        this reader's own buffer, so a peer that coalesces a header and its
+        payload into one TCP segment does not strand the payload inside the
+        line reader. Raises asyncio.TimeoutError when no data arrives within
+        `timeout` (per chunk, same semantics as next_line()).
+        """
+        while len(self._buf) < n:
+            chunk = await asyncio.wait_for(
+                self._reader.read(min(_CHUNK, n - len(self._buf))),
+                timeout=self._timeout,
+            )
+            if not chunk:
+                break  # EOF: hand back what arrived
+            self._buf.extend(chunk)
+        out = bytes(self._buf[:n])
+        del self._buf[: len(out)]
+        return out
 
 
 def sanitize_header_value(value: str) -> str:

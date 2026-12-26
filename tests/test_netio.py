@@ -1,13 +1,15 @@
 """Tests for core/netio.py: bounded line reads and header sanitization.
-Last updated: 2026-12-25 15:40
+Last updated: 2026-12-25 18:47
 
 What it is for:
     Verifies the shared hardening primitives every network-facing module
     relies on: read_line_bounded() (hard byte cap against a peer streaming
     data without newlines), BoundedLineReader (the stateful per-connection
-    line reader whose leftover bytes survive a close-after-response race)
-    and sanitize_header_value() (CR/LF and control-character stripping so
-    user-controlled target strings cannot inject header lines).
+    line reader whose leftover bytes survive a close-after-response race,
+    plus read_exactly() for fixed-size payloads that arrive coalesced with
+    a preceding line) and sanitize_header_value() (CR/LF and
+    control-character stripping so user-controlled target strings cannot
+    inject header lines).
 
 Flow:
     read_line_bounded() and BoundedLineReader are driven through a real
@@ -134,6 +136,37 @@ class TestBoundedLineReader:
         lines = BoundedLineReader(reader, timeout=0.05)
         with pytest.raises(asyncio.TimeoutError):
             await lines.next_line()
+
+    async def test_read_exactly_drains_coalesced_payload(self):
+        # Regression for the redisprobe bug: a peer sends the RESP bulk
+        # header and its payload in one TCP segment; with a raw
+        # reader.readexactly() the payload sits stranded in the line
+        # reader's buffer and the read hangs. read_exactly() must draw
+        # from the same buffer as next_line().
+        reader = _reader(b"$9\r\nredis_ver\r\n", eof=True)
+        lines = BoundedLineReader(reader, timeout=1.0)
+        assert await lines.next_line() == b"$9\r\n"
+        assert await lines.read_exactly(9 + 2) == b"redis_ver\r\n"
+        assert await lines.next_line() == b""
+
+    async def test_read_exactly_across_chunks_keeps_position(self):
+        reader = _reader(b"abc", b"defgh", b"ijk", eof=True)  # 11 bytes
+        lines = BoundedLineReader(reader, timeout=1.0)
+        assert await lines.read_exactly(9) == b"abcdefghi"
+        assert await lines.read_exactly(2) == b"jk"
+        assert await lines.read_exactly(1) == b""  # exhausted
+
+    async def test_read_exactly_returns_partial_at_eof(self):
+        reader = _reader(b"abc", eof=True)
+        lines = BoundedLineReader(reader, timeout=1.0)
+        assert await lines.read_exactly(10) == b"abc"
+        assert await lines.read_exactly(4) == b""
+
+    async def test_read_exactly_timeout_when_silent_peer(self):
+        reader = asyncio.StreamReader()  # nothing fed, no EOF
+        lines = BoundedLineReader(reader, timeout=0.05)
+        with pytest.raises(asyncio.TimeoutError):
+            await lines.read_exactly(4)
 
 
 class TestSanitizeHeaderValue:

@@ -191,6 +191,54 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
             Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dnsprobe_query")),
             Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dnsprobe_answer")),
         ]
+    if module_name == "smtpprobe":
+        return [
+            Step("APP", "server->client", tr("flow.label.smtp_greeting"), tr("flow.smtpprobe_greeting")),
+            Step("APP", "client->server", tr("flow.label.ehlo_request"), tr("flow.smtpprobe_ehlo")),
+            Step("APP", "server->client", tr("flow.label.smtp_extensions"), tr("flow.smtpprobe_extensions")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "ftpprobe":
+        return [
+            Step("APP", "server->client", tr("flow.label.ftp_greeting"), tr("flow.ftpprobe_greeting")),
+            Step("APP", "client->server", tr("flow.label.ftp_syst"), tr("flow.ftpprobe_syst")),
+            Step("APP", "server->client", tr("flow.label.ftp_quit"), tr("flow.ftpprobe_quit")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "redisprobe":
+        return [
+            Step("APP", "client->server", tr("flow.label.redis_ping"), tr("flow.redisprobe_ping")),
+            Step("APP", "server->client", tr("flow.label.redis_pong"), tr("flow.redisprobe_pong")),
+            Step("APP", "client->server", tr("flow.label.redis_info"), tr("flow.redisprobe_info")),
+            Step("APP", "server->client", tr("flow.label.redis_info_response"), tr("flow.redisprobe_info_response")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "mqttprobe":
+        return [
+            Step("APP", "client->server", tr("flow.label.mqtt_connect"), tr("flow.mqttprobe_connect")),
+            Step("APP", "server->client", tr("flow.label.mqtt_connack"), tr("flow.mqttprobe_connack")),
+            Step("APP", "client->server", tr("flow.label.mqtt_disconnect"), tr("flow.mqttprobe_disconnect")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "modbusprobe":
+        return [
+            Step("APP", "client->server", tr("flow.label.modbus_request"), tr("flow.modbusprobe_request")),
+            Step("APP", "server->client", tr("flow.label.modbus_response"), tr("flow.modbusprobe_response")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "vncprobe":
+        return [
+            Step("APP", "server->client", tr("flow.label.vnc_greeting"), tr("flow.vncprobe_greeting")),
+            Step("APP", "client->server", tr("flow.label.vnc_client_version"), tr("flow.vncprobe_client_version")),
+            Step("APP", "server->client", tr("flow.label.vnc_security_types"), tr("flow.vncprobe_security_types")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
+    if module_name == "ldapprobe":
+        return [
+            Step("APP", "client->server", tr("flow.label.ldap_bind_request"), tr("flow.ldapprobe_bind_request")),
+            Step("APP", "server->client", tr("flow.label.ldap_bind_response"), tr("flow.ldapprobe_bind_response")),
+            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
+        ]
 
     steps: list[Step] = []
     if not _is_ip(host):
