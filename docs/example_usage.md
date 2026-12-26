@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-26 19:42
+Last updated: 2026-12-26 20:01
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -70,7 +70,7 @@ stegolinopy --osi-model
 | `--deny-range` | — | — | Comma-separated CIDRs never scanned (deny > allow > mode) |
 | `--self-test` | — | off | Scan local loopback fixtures with every registered module |
 | `--osi-model` | — | off | Print the 7-layer mapping table, exit 0 |
-| `--lang` | — | system locale | UI language (`en`, `de`) |
+| `--lang` | — | system locale | UI language (`en`, `de`, `fr`) |
 | `--verbose` | `-v` | off | DEBUG logging |
 
 ### Exit codes
@@ -213,7 +213,7 @@ The CLI records real scans too (not `--self-test`). Capture bytes and frames are
 
 ## Interface language (i18n)
 
-English and German ship out of the box. `--lang {en,de}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (451 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (633 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -368,4 +368,7 @@ stegolinopy example.com -p 1-1024 --format json | jq '.findings[] | select(.seve
 
 # German output for screenshots/docs
 STEGOLINOPYPY_LANG=de stegolinopy 127.0.0.1 -p 22
+
+# French output for screenshots/docs
+STEGOLINOPYPY_LANG=fr stegolinopy 127.0.0.1 -p 22
 ```

@@ -1,8 +1,8 @@
 """Tests for the i18n runtime (i18n.py) and the translation tables.
-Last updated: 2026-12-20 16:08
+Last updated: 2026-12-26 20:01
 
 What it is for:
-    Verifies the translation layer behaves: EN/DE tables are key-symmetric,
+    Verifies the translation layer behaves: EN/DE/FR tables are key-symmetric,
     tr() resolves keys with placeholder interpolation, unknown codes fall
     back to English, set_language() notifies observers, and every table
     value is a non-empty string.
@@ -17,6 +17,8 @@ Flow:
 # Repository     : https://github.com/mtsalamander/stegolinopy
 # ------------------------------------------------------------------------------
 
+from string import Formatter
+
 import pytest
 
 from stegolinopy.i18n import (
@@ -29,6 +31,7 @@ from stegolinopy.i18n import (
 )
 from stegolinopy.translations_de import TABLE as DE_TABLE
 from stegolinopy.translations_en import TABLE as EN_TABLE
+from stegolinopy.translations_fr import TABLE as FR_TABLE
 
 
 @pytest.fixture(autouse=True)
@@ -38,19 +41,43 @@ def _reset_language():
     set_language("en")
 
 
-def test_supported_languages_include_en_and_de() -> None:
-    assert set(SUPPORTED_LANGUAGES) >= {"en", "de"}
+def test_supported_languages_include_en_de_and_fr() -> None:
+    assert set(SUPPORTED_LANGUAGES) >= {"en", "de", "fr"}
 
 
-def test_en_and_de_tables_are_key_symmetric() -> None:
+def test_all_language_tables_are_key_symmetric() -> None:
     assert set(EN_TABLE) == set(DE_TABLE), (
         f"EN-only keys: {sorted(set(EN_TABLE) - set(DE_TABLE))}; "
         f"DE-only keys: {sorted(set(DE_TABLE) - set(EN_TABLE))}"
     )
+    assert set(EN_TABLE) == set(FR_TABLE), (
+        f"EN-only keys: {sorted(set(EN_TABLE) - set(FR_TABLE))}; "
+        f"FR-only keys: {sorted(set(FR_TABLE) - set(EN_TABLE))}"
+    )
+
+
+def test_all_language_tables_placeholder_symmetry() -> None:
+    # Every translation must use exactly the same {name} placeholders as EN
+    # (including format specs and conversions like {elapsed:.1f} / {spec!r}).
+    def fields(template: str) -> set[tuple[str | None, str | None, str | None]]:
+        # Only named placeholders count; literal-only segments (name=None) are
+        # not format fields and must not influence the comparison.
+        return {
+            (name, spec, conv)
+            for _, name, spec, conv in Formatter().parse(template)
+            if name is not None
+        }
+
+    for name, table in (("de", DE_TABLE), ("fr", FR_TABLE)):
+        for key, en_value in EN_TABLE.items():
+            assert fields(table[key]) == fields(en_value), (
+                f"placeholder mismatch for {name}:{key!r}: "
+                f"EN {sorted(fields(en_value))} vs {name} {sorted(fields(table[key]))}"
+            )
 
 
 def test_table_values_are_non_empty_strings() -> None:
-    for name, table in (("en", EN_TABLE), ("de", DE_TABLE)):
+    for name, table in (("en", EN_TABLE), ("de", DE_TABLE), ("fr", FR_TABLE)):
         for key, value in table.items():
             assert isinstance(value, str) and value, f"translation {name}:{key!r} is empty"
 
@@ -73,6 +100,9 @@ def test_set_language_switches_and_falls_back_for_unknown() -> None:
     set_language("de")
     assert get_language() == "de"
     assert tr("start_scan") == DE_TABLE["start_scan"]
+    set_language("fr")
+    assert get_language() == "fr"
+    assert tr("start_scan") == FR_TABLE["start_scan"]
     set_language("xx")  # unsupported -> English
     assert get_language() == "en"
 
@@ -105,11 +135,12 @@ def test_trailing_keys_used_in_gui_are_present() -> None:
     for key in keys:
         assert key in EN_TABLE, f"EN missing {key!r}"
         assert key in DE_TABLE, f"DE missing {key!r}"
+        assert key in FR_TABLE, f"FR missing {key!r}"
 
 
 def test_package_import_registers_languages() -> None:
-    # importing stegolinopy must make both tables live (already true here)
+    # importing stegolinopy must make all tables live (already true here)
     from stegolinopy.i18n import available_languages
 
     langs = available_languages()
-    assert "en" in langs and "de" in langs
+    assert "en" in langs and "de" in langs and "fr" in langs

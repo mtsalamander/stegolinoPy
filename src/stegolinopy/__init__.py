@@ -1,5 +1,5 @@
 """Public API of stegolinopy: a modular network scanner (stdlib only).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-26 20:01
 
 What it is for:
     The package entry point: exposes the pieces external users need
@@ -24,6 +24,7 @@ Flow:
 # Importing the translation modules registers the language tables.
 from stegolinopy import translations_de as _translations_de  # noqa: F401
 from stegolinopy import translations_en as _translations_en  # noqa: F401
+from stegolinopy import translations_fr as _translations_fr  # noqa: F401
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.targets import parse_targets
 from stegolinopy.modules import default_registry

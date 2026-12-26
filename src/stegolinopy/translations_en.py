@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 20:01
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -246,7 +246,7 @@ TABLE: dict[str, str] = {
         "Comma-separated CIDR list explicitly blocked from scanning (deny wins over allow "
         "and --scan-range)"
     ),
-    "cli_lang_help": "Output language: en, de (default: system locale)",
+    "cli_lang_help": "Output language: en, de, fr (default: system locale)",
     "self_test_ok": "Self-test OK: {count} findings against local server",
     "interrupted": "Interrupted",
     "no_targets_parsed_err": "No targets parsed",

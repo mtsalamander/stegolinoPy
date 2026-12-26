@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-26 20:01
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -218,7 +218,7 @@ TABLE: dict[str, str] = {
                             "(überschreibt den --scan-range-Modus für diese Bereiche)",
     "cli_deny_range_help": "Kommagetrennte CIDR-Liste, die ausdrücklich vom Scannen blockiert wird "
                            "(deny gewinnt gegenüber allow und --scan-range)",
-    "cli_lang_help": "Sprache für die Ausgabe: en, de (Standard: Systemsprache)",
+    "cli_lang_help": "Sprache für die Ausgabe: en, de, fr (Standard: Systemsprache)",
     "self_test_ok": "Selbsttest OK: {count} Findings gegen lokalen Server",
     "interrupted": "Unterbrochen",
     "no_targets_parsed_err": "Keine Ziele geparst",

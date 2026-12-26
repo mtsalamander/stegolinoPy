@@ -1,5 +1,5 @@
-"""Runtime internationalization (i18n) for stegolinopy: English + German.
-Last updated: 2026-12-20 09:45
+"""Runtime internationalization (i18n) for stegolinopy: English + German + French.
+Last updated: 2026-12-26 20:01
 
 What it is for:
     A small, dependency-free translation layer so every user-facing string
@@ -16,7 +16,7 @@ Flow:
     the system locale when available.
 
 Extending:
-    Add a new language by calling register_language("fr", {...}) from a
+    Add a new language by calling register_language("xx", {...}) from a
     translations module and appending the code to SUPPORTED_LANGUAGES.
 """
 
@@ -27,19 +27,20 @@ import os
 from collections.abc import Callable
 
 #: Language codes this build ships. Order matters for the GUI dropdown.
-SUPPORTED_LANGUAGES: list[str] = ["en", "de"]
+SUPPORTED_LANGUAGES: list[str] = ["en", "de", "fr"]
 
 #: Human-readable names shown in the language selector.
 LANGUAGE_NAMES: dict[str, str] = {
     "en": "English",
     "de": "Deutsch",
+    "fr": "Français",
 }
 
 _current: str = "en"
 
 # Translation tables. English is the fallback source of truth: any key missing
 # from a language falls back to English, then to the key itself.
-_TRANSLATIONS: dict[str, dict[str, str]] = {"en": {}, "de": {}}
+_TRANSLATIONS: dict[str, dict[str, str]] = {"en": {}, "de": {}, "fr": {}}
 
 # Observers notified whenever the active language changes (GUI re-renders).
 _observers: list[Callable[[], None]] = []
