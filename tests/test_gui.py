@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-26 22:17
+Last updated: 2026-12-26 22:59
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -1283,39 +1283,46 @@ def test_on_error_shows_the_message_and_reenables() -> None:
 
 
 def test_toplevel_windows_open_with_the_full_screen_width() -> None:
-    """The flow/pipeline/OSI Toplevels request full-screen geometry.
+    """The main window and the flow/pipeline/OSI Toplevels request
+    full-screen geometry.
 
     The window manager decides how much of a geometry request it honours:
-    Linux/Xvfb offsets the window below the menu bar, and macOS CI runners
-    constrain the width to fit their virtual display (observed: 988 against
-    a 1024 screen on py3.10). The realized geometry is therefore WM-dependent;
-    the contract the code controls is the request itself, so this test spies
-    on geometry() and asserts each window asks for the full screen size.
-    The withdrawn root never maps, so its geometry stays the requested one.
+    Linux/Xvfb offsets windows below the menu bar, and macOS CI runners
+    variously constrain the width (988 against a 1024 screen) or report a
+    tiny placeholder for withdrawn windows (187x52 observed on py3.10).
+    The realized geometry is therefore WM- and runner-dependent; the
+    contract the code controls is the request itself, so this test spies on
+    geometry() and asserts every window asks for the full screen size. The
+    owner class is found via the MRO because tkinter moves geometry()
+    between base classes across versions (Misc on older Pythons, the Wm
+    mixin on 3.14+).
     """
     import tkinter as tk
 
-    app, _box = make_app(pytest.MonkeyPatch())
     requests: list[str] = []
-    # The geometry() method lives on different base classes across Tcl/Tk
-    # versions (Misc on older Pythons, the Wm mixin on 3.14+), so find its
-    # owner via the MRO instead of hard-coding a class name.
-    owner = next(c for c in tk.Toplevel.__mro__ if "geometry" in vars(c))
-    real_geometry = owner.geometry
+    owners = {
+        next(c for c in cls.__mro__ if "geometry" in vars(c))
+        for cls in (tk.Tk, tk.Toplevel)
+    }
 
-    def spy(self, newgeometry=None, **kwargs):
-        if newgeometry is not None:
-            requests.append(str(newgeometry))
-        return real_geometry(self, newgeometry, **kwargs)
+    def make_spy(original):
+        def spy(self, newgeometry=None, **kwargs):
+            if newgeometry is not None:
+                requests.append(str(newgeometry))
+            return original(self, newgeometry, **kwargs)
+        return spy
 
+    originals = {}
+    app = None
     try:
-        owner.geometry = spy
-        screen_width = app.winfo_screenwidth()
-        geometry = app.geometry()
-        width = geometry.split("x")[0].lstrip("0")
-        assert width == str(screen_width), geometry
-
-        expected = f"{screen_width}x{app.winfo_screenheight()}+0+0"
+        for owner in owners:
+            original = owner.__dict__["geometry"]
+            originals[owner] = original
+            owner.geometry = make_spy(original)
+        app, _box = make_app(pytest.MonkeyPatch())
+        expected = f"{app.winfo_screenwidth()}x{app.winfo_screenheight()}+0+0"
+        # The main window requests the full screen size during __init__.
+        assert expected in requests, requests
         for opener in (app._open_flow, app._open_pipeline, app._open_osi):
             before = len(toplevels(app))
             mark = len(requests)
@@ -1327,8 +1334,10 @@ def test_toplevel_windows_open_with_the_full_screen_width() -> None:
             # that observer again, which is what the next iteration expects.
             win._on_close()
     finally:
-        owner.geometry = real_geometry
-        app._on_close()
+        for owner, original in originals.items():
+            owner.geometry = original
+        if app is not None:
+            app._on_close()
 
 
 # ---------------------------------------------------------------------------
