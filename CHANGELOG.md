@@ -45,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Seven new translation keys (tab labels + tool-group titles), EN/DE/FR tables
   stay key-symmetric (645 keys each)
 
+### Fixed
+
+- The Analysis tab's protocol-analysis pane (hexdump + OSI layer tree) looked
+  empty on the dark palette: the hexdump `tk.Text` left its foreground at Tk's
+  default (`systemTextColor` — black on a light Aqua appearance), painting
+  black-on-black. `HexdumpView` now sets an explicit palette foreground and
+  re-colors itself on every theme flip (regression test in test_gui.py)
+
 ## [0.2.0] - 2026-12-26
 
 First public release. Zero runtime dependencies (Python standard library only),

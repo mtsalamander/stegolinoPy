@@ -1,5 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-26 22:17
+Last updated: 2026-12-27 19:47
 
 What it is for:
     Two linked views in one window:
@@ -441,6 +441,7 @@ class DataExplorer(tk.Frame):
         """Theme observer: repaint the plain tk panes with the new palette."""
         for pane in (self._stats, self._json):
             pane.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT)
+        self._hexdump_view.apply_palette()
         if ctk is not None and getattr(self, "_finding_combo", None) is not None:
             self._finding_combo.configure(
                 fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,

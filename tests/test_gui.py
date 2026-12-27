@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 18:35
+Last updated: 2026-12-27 19:42
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -356,6 +356,27 @@ def test_theme_observer_flips_the_main_window_palette() -> None:
         gui_theme.set_dark_mode(True)
         app.update_idletasks()
         assert app.cget("bg") == "#0f172a"
+    finally:
+        app._on_close()
+
+
+def test_hexdump_view_follows_theme_flips() -> None:
+    # Regression: HexdumpView left fg at Tk's default (systemTextColor, which
+    # is black on a light Aqua appearance), so the Analysis tab's protocol
+    # analysis pane looked completely empty on the dark palette. The widget
+    # must track the palette on every flip, in both directions.
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        hx = app.hexdump_view._text
+        assert hx.cget("fg") == gui_theme.TEXT
+        was_dark = gui_theme.is_dark()
+        gui_theme.set_dark_mode(not was_dark)
+        app.update_idletasks()
+        assert hx.cget("fg") == gui_theme.TEXT
+        assert hx.cget("bg") == gui_theme.BG
+        gui_theme.set_dark_mode(was_dark)
+        app.update_idletasks()
+        assert hx.cget("fg") == gui_theme.TEXT
     finally:
         app._on_close()
 

@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 18:35
+Last updated: 2026-12-27 19:47
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -2199,6 +2199,7 @@ class App(tk.Tk):
         for text in (getattr(self, "detail", None), getattr(self, "help_text", None)):
             if text is not None:
                 text.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED)
+        self.hexdump_view.apply_palette()
         if ctk is not None and hasattr(self, "_lang_box"):
             self._lang_box.configure(
                 fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,

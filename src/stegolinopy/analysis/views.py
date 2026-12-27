@@ -1,5 +1,5 @@
 """Tkinter views for captured bytes: hexdump and layer tree.
-Last updated: 2026-12-25 17:12
+Last updated: 2026-12-27 19:42
 
 What it is for:
     The GUI presentation of captured wire bytes: a monospace hexdump pane
@@ -32,14 +32,24 @@ class HexdumpView(tk.Frame):
 
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
+        # fg must be set explicitly: Tk's default foreground (systemTextColor)
+        # is black on a light Aqua appearance, which is invisible on the dark
+        # palette's BG. The owning window re-invokes apply_palette() on every
+        # theme flip (same convention as gui_analysis.DataExplorer).
         self._text = tk.Text(
             self, font=("Menlo", 10), width=18, height=5, wrap="none",
-            state="disabled", bg=gui_theme.BG,
+            state="disabled", bg=gui_theme.BG, fg=gui_theme.TEXT,
+            insertbackground=gui_theme.TEXT,
         )
         scroll = ttk.Scrollbar(self, orient="vertical", command=self._text.yview)
         self._text.configure(yscrollcommand=scroll.set)
         self._text.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
+
+    def apply_palette(self) -> None:
+        """Re-color from the (possibly flipped) palette globals."""
+        self._text.configure(bg=gui_theme.BG, fg=gui_theme.TEXT,
+                             insertbackground=gui_theme.TEXT)
 
     def set_data(self, data: bytes) -> None:
         self._text.configure(state="normal")
