@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 19:12
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -177,6 +177,7 @@ TABLE: dict[str, str] = {
     "history_diff_title": "Scan {old} → Scan {new} : nouveau vs. résolu",
     "history_diff_new": "Nouvelles détections ({count})",
     "history_diff_resolved": "Détections résolues ({count})",
+    "history_scan_missing": "Aucun scan d'identifiant {id} dans la base d'historique.",
     # --- module labels/columns ---
     "modules_frame": "Modules (cliquez sur un nom pour découvrir ce qu'il sonde)",
     "connection_frame": "Connexion",
@@ -265,6 +266,9 @@ TABLE: dict[str, str] = {
         "--scan-range)"
     ),
     "cli_lang_help": "Langue de sortie : en, de, fr (par défaut : locale système)",
+    "cli_history_list_help": "Liste les scans récents de la base d'historique puis quitte",
+    "cli_history_limit_help": "Nombre de scans récents affichés par --history-list (par défaut : 20)",
+    "cli_history_diff_help": "Compare deux scans enregistrés par identifiant (ANCIEN NOUVEAU) puis quitte",
     "self_test_ok": "Auto-test OK : {count} détections contre le serveur local",
     "interrupted": "Interrompu",
     "no_targets_parsed_err": "Aucune cible analysée",

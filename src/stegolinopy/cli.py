@@ -1,5 +1,5 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-26 21:24
+Last updated: 2026-12-27 19:12
 
 What it is for:
     Non-GUI access to all scan modules: parse targets/ports, run the
@@ -12,14 +12,16 @@ What it is for:
 
 Flow:
     1. Parse arguments: hosts, --ports, --timeout, --concurrency, --format,
-       --self-test, --osi-model, --analyze-pcap, --verbose, --scan-range,
-       --allow-range, --deny-range.
+       --self-test, --osi-model, --analyze-pcap, --history-list,
+       --history-diff, --verbose, --scan-range, --allow-range, --deny-range.
     2. Build a RestrictionPolicy from the flags; parse_targets() enforces it.
-    3. --self-test: spin up a local loopback server and scan it (sanity check).
-    4. --analyze-pcap: read a classic libpcap file (analysis/pcapreader) and
+    3. --history-list / --history-diff: read the sqlite3 scan history
+       (history.py) and print recent runs or a new-vs-resolved diff; no scan.
+    4. --self-test: spin up a local loopback server and scan it (sanity check).
+    5. --analyze-pcap: read a classic libpcap file (analysis/pcapreader) and
        print its conversations as a report in the chosen --format; no scan,
        no history recording.
-    5. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
+    6. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
        modules -> format_text/json/csv/html to stdout; the report is recorded
        in the history database (best effort, failures are logged and ignored).
 """
@@ -31,6 +33,7 @@ Flow:
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 import time
@@ -97,6 +100,79 @@ def _analyze_pcap(path: str, fmt: str) -> int:
     return 0
 
 
+def _history_list(fmt: str, limit: int) -> int:
+    """Print the most recent recorded scans as a text table or JSON list."""
+    try:
+        with HistoryStore() as store:
+            scans = store.list_scans(limit=max(1, limit))
+    except Exception as exc:
+        print(tr("error_prefix", message=exc), file=sys.stderr)
+        return 1
+    if fmt == "json":
+        payload = {
+            "scans": [
+                {
+                    "id": s.id,
+                    "started_at": s.started_at,
+                    "finished_at": s.finished_at,
+                    "duration": s.finished_at - s.started_at,
+                    "n_targets": s.n_targets,
+                    "n_findings": s.n_findings,
+                }
+                for s in scans
+            ]
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+    if not scans:
+        print(tr("history_empty"))
+        return 0
+    print(
+        f"{tr('history_col_id'):>5}  {tr('history_col_started'):<19}  "
+        f"{tr('history_col_duration'):>8}  {tr('history_col_targets'):>7}  "
+        f"{tr('history_col_findings'):>8}"
+    )
+    for s in scans:
+        started = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s.started_at))
+        print(
+            f"{s.id:>5}  {started:<19}  {s.finished_at - s.started_at:>7.1f}s  "
+            f"{s.n_targets:>7}  {s.n_findings:>8}"
+        )
+    return 0
+
+
+def _history_diff(old_id: int, new_id: int, fmt: str) -> int:
+    """Print what changed between two recorded scans (text sections or JSON)."""
+    try:
+        with HistoryStore() as store:
+            missing = [scan_id for scan_id in (old_id, new_id) if not store.scan_exists(scan_id)]
+            if missing:
+                for scan_id in missing:
+                    print(tr("history_scan_missing", id=scan_id), file=sys.stderr)
+                return 1
+            diff = store.diff(old_id, new_id)
+    except Exception as exc:
+        print(tr("error_prefix", message=exc), file=sys.stderr)
+        return 1
+    if fmt == "json":
+        payload = {
+            "old": old_id,
+            "new": new_id,
+            "new_findings": [f.to_json() for f in diff.new],
+            "resolved_findings": [f.to_json() for f in diff.resolved],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(tr("history_diff_title", old=old_id, new=new_id))
+    print("")
+    print(tr("history_diff_new", count=len(diff.new)))
+    print(format_text(ScanReport(findings=diff.new)))
+    print("")
+    print(tr("history_diff_resolved", count=len(diff.resolved)))
+    print(format_text(ScanReport(findings=diff.resolved)))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=tr("cli_description"))
     parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
@@ -140,6 +216,25 @@ def main() -> int:
         default=None,
         help=tr("cli_lang_help"),
     )
+    parser.add_argument(
+        "--history-list",
+        action="store_true",
+        help=tr("cli_history_list_help"),
+    )
+    parser.add_argument(
+        "--history-limit",
+        type=int,
+        default=20,
+        help=tr("cli_history_limit_help"),
+    )
+    parser.add_argument(
+        "--history-diff",
+        nargs=2,
+        type=int,
+        metavar=("OLD", "NEW"),
+        default=None,
+        help=tr("cli_history_diff_help"),
+    )
 
     args = parser.parse_args()
 
@@ -148,6 +243,12 @@ def main() -> int:
     setup_logging(logging.DEBUG if args.verbose else logging.INFO)
     logger.info("stegolinopy starting: %d target(s), timeout=%.1fs, concurrency=%d, format=%s",
                 len(args.hosts), args.timeout, args.concurrency, args.format)
+
+    if args.history_list:
+        return _history_list(args.format, args.history_limit)
+
+    if args.history_diff is not None:
+        return _history_diff(args.history_diff[0], args.history_diff[1], args.format)
 
     if args.self_test:
         return _self_test()

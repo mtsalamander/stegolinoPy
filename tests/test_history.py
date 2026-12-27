@@ -1,5 +1,5 @@
 """Tests for the sqlite3 scan history (history.py) and its CLI wiring.
-Last updated: 2026-12-25 22:09
+Last updated: 2026-12-27 19:12
 
 What it is for:
     Regression coverage for the scan-history store: record/list/load
@@ -123,6 +123,15 @@ def test_delete_scan_removes_scan_and_findings(tmp_path) -> None:
         store.delete_scan(drop)
         assert [s.id for s in store.list_scans()] == [keep]
         assert store.load_findings(drop) == []
+
+
+def test_scan_exists(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        scan_id = store.record(_report([_finding()]))
+        assert store.scan_exists(scan_id)
+        assert not store.scan_exists(scan_id + 99)
+        store.delete_scan(scan_id)
+        assert not store.scan_exists(scan_id)
 
 
 # ---------------------------------------------------------------------------

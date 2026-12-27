@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 18:51
+Last updated: 2026-12-27 19:12
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -105,6 +105,11 @@ stegolinopy 0.0.0.0/0 -p 1-1024 --deny-range 192.168.0.0/16  # extra deny list
 
 # Force the UI language (default: system locale; STEGOLINOPYPY_LANG env works too)
 stegolinopy example.com -p 80 --lang de
+
+# Scan history: list recent runs, compare two of them
+stegolinopy --history-list                    # newest first
+stegolinopy --history-list --format json --history-limit 5
+stegolinopy --history-diff 3 7                 # new vs. resolved findings
 
 # Analyze a classic libpcap capture instead of scanning (no scan, no history)
 stegolinopy --analyze-pcap capture.pcap --format json

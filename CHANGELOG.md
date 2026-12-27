@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once per animation tick (window capped at 120 samples)
 - Emoji tab icons (📡 Scan / 🔬 Analysis / 🧰 Tools) and a row hover tint in
   both findings tables
+- CLI scan-history access: `--history-list` / `--history-limit` print the
+  recent recorded runs (text table or `--format json`), and
+  `--history-diff OLD NEW` prints what the newer run added and what it
+  resolved — the GUI's Compare view, now scriptable; backed by a new
+  `HistoryStore.scan_exists()` validator
 
 ### Changed
 

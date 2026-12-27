@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 19:12
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -171,6 +171,7 @@ TABLE: dict[str, str] = {
     "history_diff_title": "Scan {old} → Scan {new}: new vs. resolved",
     "history_diff_new": "New findings ({count})",
     "history_diff_resolved": "Resolved findings ({count})",
+    "history_scan_missing": "No scan with id {id} in the history database.",
     # --- module labels/columns ---
     "modules_frame": "Modules (click a name to learn what it probes)",
     "connection_frame": "Connection",
@@ -256,6 +257,9 @@ TABLE: dict[str, str] = {
         "and --scan-range)"
     ),
     "cli_lang_help": "Output language: en, de, fr (default: system locale)",
+    "cli_history_list_help": "List the most recent scans from the history database and exit",
+    "cli_history_limit_help": "How many recent scans --history-list shows (default: 20)",
+    "cli_history_diff_help": "Compare two recorded scans by id (OLD NEW) and exit",
     "self_test_ok": "Self-test OK: {count} findings against local server",
     "interrupted": "Interrupted",
     "no_targets_parsed_err": "No targets parsed",

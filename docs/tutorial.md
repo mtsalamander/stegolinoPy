@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-27 18:51
+Last updated: 2026-12-27 19:12
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -144,6 +144,9 @@ Useful flags:
 | `--self-test` | off | Loopback smoke test, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols, then exit |
 | `--analyze-pcap` | — | Read a classic libpcap capture and print its conversations as a report (`--format` applies); no scan, no history recording |
+| `--history-list` | off | Print the most recent recorded scans and exit; `--history-limit` caps the rows, `--format json` makes it machine-readable |
+| `--history-diff` | — | Compare two recorded scans by id (`OLD NEW`): what the newer run added and what it resolved; no scan |
+| `--history-limit` | `20` | How many recent scans `--history-list` shows |
 | `--lang` | system locale | UI language: `en`, `de`, `fr` (or `STEGOLINOPYPY_LANG` env) |
 | `-v, --verbose` | off | DEBUG logging |
 
@@ -257,7 +260,7 @@ Tips:
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
 - **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
-- **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way.
+- **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way and reads them back with `--history-list` / `--history-diff OLD NEW`.
 
 ## 7. The protocol dataflow animation
 

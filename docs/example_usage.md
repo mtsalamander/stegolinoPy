@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-27 18:51
+Last updated: 2026-12-27 19:12
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -74,6 +74,9 @@ stegolinopy --analyze-pcap capture.pcap --format json
 | `--self-test` | — | off | Scan local loopback fixtures with every registered module |
 | `--osi-model` | — | off | Print the 7-layer mapping table, exit 0 |
 | `--analyze-pcap` | — | — | Read a classic libpcap capture (DLT_EN10MB) and print its conversations as a report (`--format` applies); no scan, no history recording |
+| `--history-list` | — | off | Print the most recent recorded scans, then exit (`--history-limit` caps the rows; `--format json` for machine-readable output) |
+| `--history-diff` | — | — | Compare two recorded scans by id (`OLD NEW`): new vs. resolved findings; no scan |
+| `--history-limit` | — | `20` | How many recent scans `--history-list` shows |
 | `--lang` | — | system locale | UI language (`en`, `de`, `fr`) |
 | `--verbose` | `-v` | off | DEBUG logging |
 
@@ -214,7 +217,15 @@ Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; 
 - **Compare** (exactly two selected runs) diffs them by finding identity — module, host, port, severity, summary — and lists what the newer run added and what it resolved. Findings with the same identity but a different multiplicity count as new/resolved accordingly;
 - **Delete** removes one run (findings included) after confirmation.
 
-The CLI records real scans too (not `--self-test`). Capture bytes and frames are deliberately not persisted — history is for comparison, not re-analysis. Note: finding summaries are translated at scan time, so diffing runs taken in different languages reports spurious changes.
+The CLI records real scans too (not `--self-test`) and reads the database back:
+
+```bash
+stegolinopy --history-list                    # newest runs first
+stegolinopy --history-list --history-limit 5 --format json
+stegolinopy --history-diff 3 7                 # what changed between scan #3 and #7
+```
+
+Capture bytes and frames are deliberately not persisted — history is for comparison, not re-analysis. Note: finding summaries are translated at scan time, so diffing runs taken in different languages reports spurious changes.
 
 ## Interface language (i18n)
 

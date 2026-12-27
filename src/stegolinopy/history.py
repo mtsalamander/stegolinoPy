@@ -1,5 +1,5 @@
 """Scan history persistence (sqlite3) and scan-to-scan diff.
-Last updated: 2026-12-25 22:09
+Last updated: 2026-12-27 19:12
 
 What it is for:
     Every completed scan is recorded in a small sqlite3 database so the GUI
@@ -11,8 +11,9 @@ Flow:
     at STEGOLINOPYPY_HISTORY_DB or ~/.stegolinopy/history.db. record()
     stores one ScanReport as a scans row plus one findings row per finding;
     list_scans() returns the newest runs; load_findings() reconstructs the
-    Finding objects; delete_scan() removes a run; diff() compares two runs
-    by finding identity (module, host, port, severity, summary).
+    Finding objects; delete_scan() removes a run; scan_exists() checks
+    whether an id is recorded; diff() compares two runs by finding identity
+    (module, host, port, severity, summary).
 
 Threading:
     One connection (check_same_thread=False) guarded by a threading.Lock —
@@ -219,6 +220,14 @@ class HistoryStore:
             self._conn.execute("DELETE FROM findings WHERE scan_id = ?", (scan_id,))
             self._conn.execute("DELETE FROM scans WHERE id = ?", (scan_id,))
             self._conn.commit()
+
+    def scan_exists(self, scan_id: int) -> bool:
+        """Whether a scan with this id is recorded (CLI validation helper)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM scans WHERE id = ?", (scan_id,)
+            ).fetchone()
+        return row is not None
 
     def diff(self, old_scan_id: int, new_scan_id: int) -> ScanDiff:
         """Compare two runs: what appeared in the new one, what vanished.

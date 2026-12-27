@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 19:12
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -163,6 +163,7 @@ TABLE: dict[str, str] = {
     "history_diff_title": "Scan {old} → Scan {new}: neu vs. behoben",
     "history_diff_new": "Neue Befunde ({count})",
     "history_diff_resolved": "Behobene Befunde ({count})",
+    "history_scan_missing": "Kein Scan mit der ID {id} in der Verlauf-Datenbank.",
     # --- module labels/columns ---
     "modules_frame": "Module (Klicke auf einen Namen, um zu erfahren, was er prüft)",
     "connection_frame": "Verbindung",
@@ -228,6 +229,9 @@ TABLE: dict[str, str] = {
     "cli_deny_range_help": "Kommagetrennte CIDR-Liste, die ausdrücklich vom Scannen blockiert wird "
                            "(deny gewinnt gegenüber allow und --scan-range)",
     "cli_lang_help": "Sprache für die Ausgabe: en, de, fr (Standard: Systemsprache)",
+    "cli_history_list_help": "Listet die letzten Scans aus der Verlauf-Datenbank auf und beendet sich",
+    "cli_history_limit_help": "Wie viele der letzten Scans --history-list anzeigt (Standard: 20)",
+    "cli_history_diff_help": "Vergleicht zwei aufgezeichnete Scans per ID (ALT NEU) und beendet sich",
     "self_test_ok": "Selbsttest OK: {count} Findings gegen lokalen Server",
     "interrupted": "Unterbrochen",
     "no_targets_parsed_err": "Keine Ziele geparst",

@@ -1,13 +1,15 @@
 """Tests for the command-line interface (cli.py main()).
-Last updated: 2026-12-26 21:24
+Last updated: 2026-12-27 19:12
 
 What it is for:
     Drives the real CLI entry point (main()) end-to-end via monkeypatched
     sys.argv: --self-test, --osi-model, --analyze-pcap, text/JSON/CSV/HTML
     scan output, the target restriction policy (exit code 2 on blocked
-    public targets), the no-targets path, and --lang validation. Scan tests
-    use the real loopback servers from conftest.py (no mocks); the policy
-    tests are rejected before any socket is opened, so they stay hermetic.
+    public targets), the no-targets path, --lang validation, and the
+    --history-list/--history-diff read-only history views (hermetic via
+    STEGOLINOPYPY_HISTORY_DB). Scan tests use the real loopback servers
+    from conftest.py (no mocks); the policy tests are rejected before any
+    socket is opened, so they stay hermetic.
 
 Flow:
     Each test patches sys.argv, calls main(), and asserts on the exit code
@@ -31,7 +33,8 @@ import pytest
 
 from stegolinopy import i18n
 from stegolinopy.cli import main
-from stegolinopy.core.models import Finding, Target
+from stegolinopy.core.models import Finding, ScanReport, Target
+from stegolinopy.history import HistoryStore
 from stegolinopy.output.pcap import findings_to_pcap
 
 
@@ -187,4 +190,111 @@ def test_unknown_lang_rejected_by_argparse(monkeypatch, capsys) -> None:
     # does any work (SystemExit code 2 from argparse itself).
     with pytest.raises(SystemExit) as excinfo:
         _run(["--lang", "xx", "--self-test"], monkeypatch)
+    assert excinfo.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# Scan-history access (--history-list / --history-diff / --history-limit)
+# ---------------------------------------------------------------------------
+
+
+def _hist_report(*summaries: str) -> ScanReport:
+    """A minimal scan report for seeding the history database."""
+    target = Target(host="127.0.0.1", port=22)
+    findings = [
+        Finding(module="bannerprobe", target=target, severity="info", summary=s)
+        for s in summaries
+    ]
+    return ScanReport(targets=[target], findings=findings)
+
+
+def _seed_history(db_path, reports: list[ScanReport]) -> None:
+    with HistoryStore(db_path) as store:
+        for report in reports:
+            store.record(report)
+
+
+def test_cli_history_list_text(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [_hist_report("a"), _hist_report("b", "c")])
+    rc = _run(["--history-list", "--lang", "en"], monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0
+    lines = out.strip().splitlines()
+    assert len(lines) == 3  # header + two scan rows
+    assert "scan #" in lines[0] and "findings" in lines[0]
+
+
+def test_cli_history_list_json_newest_first(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [_hist_report("a"), _hist_report("b", "c")])
+    rc = _run(["--history-list", "--format", "json"], monkeypatch)
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert [s["n_findings"] for s in payload["scans"]] == [2, 1]
+    assert {s["id"] for s in payload["scans"]} == {1, 2}
+    assert all(s["duration"] >= 0 for s in payload["scans"])
+
+
+def test_cli_history_list_empty_database(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(tmp_path / "history.db"))
+    rc = _run(["--history-list", "--lang", "en"], monkeypatch)
+    assert rc == 0
+    assert "No scans recorded yet." in capsys.readouterr().out
+
+
+def test_cli_history_limit_caps_the_rows(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [_hist_report("a"), _hist_report("b"), _hist_report("c")])
+    rc = _run(["--history-list", "--history-limit", "2", "--lang", "en"], monkeypatch)
+    assert rc == 0
+    assert len(capsys.readouterr().out.strip().splitlines()) == 3  # header + 2 rows
+
+
+def test_cli_history_diff_text_sections(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [
+        _hist_report("same", "goes away"),
+        _hist_report("same", "appears"),
+    ])
+    rc = _run(["--history-diff", "1", "2", "--lang", "en"], monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "Scan 1 → Scan 2" in out
+    assert "New findings (1)" in out and "appears" in out
+    assert "Resolved findings (1)" in out and "goes away" in out
+
+
+def test_cli_history_diff_json_payload(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [
+        _hist_report("same", "goes away"),
+        _hist_report("same", "appears"),
+    ])
+    rc = _run(["--history-diff", "1", "2", "--format", "json"], monkeypatch)
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert payload["old"] == 1 and payload["new"] == 2
+    assert [f["summary"] for f in payload["new_findings"]] == ["appears"]
+    assert [f["summary"] for f in payload["resolved_findings"]] == ["goes away"]
+
+
+def test_cli_history_diff_missing_scan_exits_1(monkeypatch, capsys, tmp_path) -> None:
+    db = tmp_path / "history.db"
+    monkeypatch.setenv("STEGOLINOPYPY_HISTORY_DB", str(db))
+    _seed_history(db, [_hist_report("a")])
+    rc = _run(["--history-diff", "1", "99", "--lang", "en"], monkeypatch)
+    assert rc == 1
+    assert "No scan with id 99" in capsys.readouterr().err
+
+
+def test_cli_history_diff_rejects_non_integer_ids(monkeypatch, capsys) -> None:
+    # argparse type=int rejects garbage ids before any database is opened.
+    with pytest.raises(SystemExit) as excinfo:
+        _run(["--history-diff", "abc", "1"], monkeypatch)
     assert excinfo.value.code == 2
