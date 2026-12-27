@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-26 22:17
+Last updated: 2026-12-27 23:26
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -137,6 +137,10 @@ def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
         return [
             Step("ARP", "client->broadcast", tr("flow.label.arp_who_has", ip="<ip>"), tr("flow.arp_req")),
             Step("ARP", "host->client", tr("flow.label.arp_is_at", mac="<mac>"), tr("flow.arp_reply")),
+        ]
+    if module_name == "wol":
+        return [
+            Step("UDP", "client->broadcast", tr("flow.label.wol_magic"), tr("flow.wol_magic")),
         ]
     if module_name == "rdns":
         if _is_ip(host):

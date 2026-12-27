@@ -1,5 +1,5 @@
 """Tests for the ISO/OSI model mapping (analysis/osi_model.py) and Finding.osi_layer().
-Last updated: 2026-12-24 20:24
+Last updated: 2026-12-27 23:26
 
 What it is for:
     Verifies the OSI model data (OSI_LAYERS, LAYER_MAP, layer_of,
@@ -48,6 +48,7 @@ _EXPECTED = {
     "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
     "vncprobe": 7,       # VNC RFB greeting -> Application
     "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
+    "wol": 2,         # WoL magic packet broadcast -> Data Link
 }
 
 

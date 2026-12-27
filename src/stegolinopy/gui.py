@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 23:06
+Last updated: 2026-12-27 23:26
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -146,6 +146,7 @@ _MODULE_ICON = {
     "modbusprobe": "\U0001f3ed",      # 🏭
     "vncprobe": "\U0001f5b5",         # 🖥️
     "ldapprobe": "\U0001f4d6",        # 📖
+    "wol": "\U000026a1",         # ⚡
 }
 
 #: Maximum module checkboxes per row in the control bar. Bounding the row
@@ -218,6 +219,7 @@ _MODULE_HELP_KEYS = {
     "modbusprobe": "help.modbusprobe",
     "vncprobe": "help.vncprobe",
     "ldapprobe": "help.ldapprobe",
+    "wol": "help.wol",
 }
 
 _PRESET_HELP_KEYS = {

@@ -1,11 +1,11 @@
 """Built-in scan modules and the default registry.
-Last updated: 2026-12-25 18:12
+Last updated: 2026-12-27 23:26
 
 What it is for:
     The module home: one file per scan type (portscan, banner, httpprobe,
     tlsprobe, icmp, snmp, arpscan, cve, rdns, osfingerprint, discovery,
     sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe,
-    redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe), all sharing
+    redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol), all sharing
     the ScanModule contract from core.module. Adding a new scan type means
     adding a file here and registering it in default_registry() — the engine
     and GUI pick it up automatically.
@@ -45,6 +45,7 @@ from .snmp import SnmpProbeModule
 from .sshprobe import SshProbeModule
 from .tlsprobe import TlsProbeModule
 from .vncprobe import VncProbeModule
+from .wol import WolModule
 from .wsprobe import WsProbeModule
 
 
@@ -74,4 +75,5 @@ def default_registry() -> ModuleRegistry:
     registry.register(ModbusProbeModule())
     registry.register(VncProbeModule())
     registry.register(LdapProbeModule())
+    registry.register(WolModule())
     return registry

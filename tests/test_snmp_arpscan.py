@@ -1,5 +1,5 @@
 """Tests for the SNMP client (BER encode/decode) and the snmp/arpscan modules.
-Last updated: 2026-12-19 20:11
+Last updated: 2026-12-27 23:26
 """
 from __future__ import annotations
 
@@ -271,3 +271,106 @@ def test_arpscan_module_ignores_public_ips() -> None:
     module = ArpScanModule()
     findings = asyncio.run(module.run(Target("8.8.8.8"), ScanContext()))
     assert findings == []
+
+
+# ---------------------------------------------------------------------------
+# wol module: Wake-on-LAN magic packets (L2 fire-and-forget)
+# ---------------------------------------------------------------------------
+
+
+def _udp_listener() -> tuple[socket.socket, int]:
+    """A loopback UDP listener; the WOL module is pointed at it via monkeypatch."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.settimeout(2.0)
+    return sock, sock.getsockname()[1]
+
+
+def test_parse_mac_normalises_and_rejects() -> None:
+    from stegolinopy.modules.wol import parse_mac
+
+    expected = bytes.fromhex("3c22fb001122")
+    assert parse_mac("3c:22:fb:00:11:22") == expected, "colon form"
+    assert parse_mac("3C-22-FB-00-11-22") == expected, "dash form, uppercase"
+    assert parse_mac("  3c:22:fb:00:11:22  ") == expected, "surrounding whitespace"
+    assert parse_mac("3c:22:fb:00:11") is None, "five groups is not a MAC"
+    assert parse_mac("3c:22:fb:00:11:22:33") is None, "seven groups is not a MAC"
+    assert parse_mac("zz:22:fb:00:11:22") is None, "non-hex groups"
+    assert parse_mac("3c22fb001122") is None, "no separator is not a MAC literal"
+    assert parse_mac("") is None
+
+
+def test_magic_packet_layout() -> None:
+    from stegolinopy.modules.wol import magic_packet
+
+    mac = bytes.fromhex("3c22fb001122")
+    packet = magic_packet(mac)
+    assert len(packet) == 102, "the classic WoL payload is 102 bytes"
+    assert packet[:6] == b"\xff" * 6, "the sync stream leads"
+    assert packet[6:] == mac * 16, "the MAC repeats sixteen times"
+    with pytest.raises(ValueError):
+        magic_packet(b"\x00" * 5)
+
+
+def test_wol_module_end_to_end_via_mac_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A MAC-literal target fires three identical magic packets at the listener."""
+    import asyncio
+
+    from stegolinopy import i18n
+    from stegolinopy.modules import wol
+
+    listener, port = _udp_listener()
+    monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
+    module = wol.WolModule()
+    findings = asyncio.run(module.run(Target("3C:22:FB:00:11:22"), ScanContext()))
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.module == "wol"
+    assert finding.severity == "info"
+    assert finding.data["mac"] == "3c:22:fb:00:11:22", "the MAC normalises to lowercase"
+    assert finding.data["packets"] == 3
+    assert finding.data["bytes_per_packet"] == 102
+    assert finding.capture == b"\xff" * 6 + bytes.fromhex("3c22fb001122") * 16
+    assert i18n.tr("summary.wol", mac="3c:22:fb:00:11:22", addr=f"127.0.0.1:{port}") == finding.summary
+    expected = finding.capture
+    received = []
+    for _ in range(3):
+        received.append(listener.recvfrom(200)[0])
+    listener.close()
+    assert received == [expected] * 3, "three identical copies go out"
+
+
+def test_wol_module_resolves_an_ip_through_the_arp_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An IP-literal target wakes the MAC the OS ARP cache associates with it."""
+    import asyncio
+
+    from stegolinopy.modules import wol
+
+    listener, port = _udp_listener()
+    monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
+    monkeypatch.setattr(wol, "read_arp_cache", lambda: [("10.0.0.5", "3c:22:fb:00:11:22")])
+    module = wol.WolModule()
+    findings = asyncio.run(module.run(Target("10.0.0.5"), ScanContext()))
+    assert len(findings) == 1
+    assert findings[0].data["mac"] == "3c:22:fb:00:11:22"
+    data, _addr = listener.recvfrom(200)
+    listener.close()
+    assert data == b"\xff" * 6 + bytes.fromhex("3c22fb001122") * 16
+
+
+def test_wol_module_skips_unresolvable_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hostnames and IPs missing from the ARP cache produce no findings, no packets."""
+    import asyncio
+
+    from stegolinopy.modules import wol
+
+    listener, port = _udp_listener()
+    monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
+    monkeypatch.setattr(wol, "read_arp_cache", lambda: [("10.0.0.5", "3c:22:fb:00:11:22")])
+    module = wol.WolModule()
+    assert asyncio.run(module.run(Target("printer.local"), ScanContext())) == []
+    assert asyncio.run(module.run(Target("8.8.8.8"), ScanContext())) == []
+    listener.settimeout(0.25)
+    with pytest.raises(TimeoutError):
+        listener.recvfrom(200)
+    listener.close()

@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-27 23:06
+Last updated: 2026-12-27 23:26
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -393,6 +393,8 @@ TABLE: dict[str, str] = {
     "osi.map.arpscan.note": "Lit le cache ARP du système pour mapper IP -> MAC (avec recherche OUI du fabricant)",
     "osi.map.mac.name": "Adresses MAC",
     "osi.map.mac.note": "Adresses matérielles gravées ; le préfixe OUI identifie le fabricant",
+    "osi.map.wol.name": "Wake-on-LAN",
+    "osi.map.wol.note": "Magic packet : sync 6×0xFF + MAC×16, diffusion pour réveiller une carte réseau (UDP/9)",
     "osi.map.phy.name": "Câbles / radio / hubs",
     "osi.map.phy.note": "Le support physique : bits, niveaux de signal, voyants de lien",
     # --- module help ---
@@ -502,6 +504,12 @@ TABLE: dict[str, str] = {
         "Cet hôte est-il un serveur d'annuaire LDAP ? Envoie un BindRequest anonyme (version 3, nom vide) et "
         "décode le code de résultat — succès, identifiants invalides, accès insuffisant. Ne lit rien."
     ),
+    "help.wol": (
+        "Cet hôte peut-il être réveillé ? Envoie le magic packet Wake-on-LAN "
+        "(6×0xFF + MAC×16, trois fois) à l'adresse de diffusion. Cible : une adresse "
+        "MAC (3c:22:fb:00:11:22) ou une IP présente dans le cache ARP du système. "
+        "Fire-and-forget — aucune réponse attendue."
+    ),
     "help.custom": "module personnalisé (pas d'explication intégrée)",
     # --- control tooltips ---
     "help.start_scan": "Lance le scan (Cmd/Ctrl+Entrée)",
@@ -578,6 +586,7 @@ TABLE: dict[str, str] = {
     "summary.modbus_exception": "Modbus TCP : l'unité {unit} a répondu au code d'exception 0x{code:02x}",
     "summary.vnc_version": "serveur VNC : RFB {version}, {types} type(s) de sécurité",
     "summary.ldapprobe": "bind LDAP : code de résultat {code} ({name})",
+    "summary.wol": "Magic packet Wake-on-LAN envoyé à {mac} via {addr}",
     "summary.cve": "{id} [{severity}, CVSS {score}] : {description}",
     "summary.cve_query": "Recherche NVD pour {product} {version} : {count} CVE correspondante(s)",
     "summary.cve_no_product": "aucun mapping produit connu pour le service « {service} » ; recherche CVE ignorée",
@@ -672,6 +681,8 @@ TABLE: dict[str, str] = {
     "flow.vncprobe_security_types": "liste des types de sécurité : None, VNC Auth, ARD, ...",
     "flow.ldapprobe_bind_request": "BindRequest BER : bind anonyme, LDAP version 3 (TCP/389)",
     "flow.ldapprobe_bind_response": "BindResponse : code de résultat, matchedDN, message de diagnostic",
+    "flow.label.wol_magic": "Magic packet WOL",
+    "flow.wol_magic": "Sync 6×0xFF + MAC×16 = 102 octets, diffusion ×3 vers 255.255.255.255:9",
     "flow.http_head": "requête HTTP/1.1 : HEAD / avec en-tête Host",
     "flow.http_200": "réponse HTTP : ligne de statut et en-têtes",
     "flow.tls_clienthello": "TLS : version client, suites cryptographiques, SNI",

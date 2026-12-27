@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-25 18:12
+Last updated: 2026-12-27 23:26
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -120,6 +120,7 @@ LAYER_MAP: list[LayerEntry] = [
     LayerEntry("ARP", 2, "Resolves IP addresses to MAC addresses on the local link", "arp"),
     LayerEntry("arpscan module", 2, "Reads the OS ARP cache to map IP -> MAC (and OUI vendor)", "arpscan"),
     LayerEntry("MAC addresses", 2, "Burned-in hardware addresses; OUI prefix identifies the vendor", "mac"),
+    LayerEntry("Wake-on-LAN magic packet", 2, "Fire-and-forget broadcast (UDP/9) that wakes a sleeping NIC", "wol"),
     # --- Layer 1: Physical ---
     LayerEntry("Cables / radio / hubs", 1, "The physical medium: bits, signal levels, link lights", "phy"),
 ]
@@ -182,6 +183,7 @@ _MODULE_LAYER: dict[str, int] = {
     "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
     "vncprobe": 7,       # VNC RFB greeting + security types -> Application
     "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
+    "wol": 2,         # WoL magic packet broadcast -> Data Link
 }
 
 

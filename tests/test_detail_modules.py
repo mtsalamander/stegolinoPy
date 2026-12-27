@@ -574,9 +574,9 @@ def test_discovery_registered_in_default_registry() -> None:
         "rdns", "osfingerprint", "discovery",
         "sshprobe", "ntpprobe", "quicprobe", "wsprobe", "dnsprobe",
         "smtpprobe", "ftpprobe", "redisprobe", "mqttprobe",
-        "modbusprobe", "vncprobe", "ldapprobe",
+        "modbusprobe", "vncprobe", "ldapprobe", "wol",
     } <= set(names)
-    assert len(names) == 23
+    assert len(names) == 24
 
 
 # ---------------------------------------------------------------------------

@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in as they answer; devices are plotted as pills around the applied CIDR
   cover's hub node, and clicking one pins its MAC/vendor/open ports in the
   info row
+- Wake-on-LAN scan module (`modules/wol.py`): wakes sleeping hosts over the
+  local link — targets are MAC literals (colon- or dash-separated) or IPs
+  resolved through the OS ARP cache; the module sends the classic 102-byte
+  magic packet (6×0xFF + MAC×16) three times to 255.255.255.255:9 over a
+  broadcast UDP socket, keeps the sent packet as the finding's capture, and
+  maps to OSI layer 2 in the model views
 
 ### Changed
 
@@ -61,9 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the new hybrid network graph (see Added); the Tools tab groups the tool
   buttons into labeled sections (Diagnostics / Visualizers / Import-Export /
   Findings), each group wrapping independently to the window width
-- Sixteen new translation keys across the CVE and Devices tabs (tab labels,
-  tool-group titles, CVE + device strings), EN/DE/FR tables stay key-symmetric
-  (658 keys each)
+- Twenty-seven new translation keys across the CVE, Devices and Wake-on-LAN
+  features (tab labels, tool-group titles, CVE + device + WOL strings),
+  EN/DE/FR tables stay key-symmetric (664 keys each)
 
 ### Fixed
 

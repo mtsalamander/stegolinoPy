@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 23:06
+Last updated: 2026-12-27 23:26
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -60,7 +60,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 
 Four dataclasses define everything that flows through the system (`src/stegolinopy/core/models.py`):
 
-- **`Target`** — frozen `(host, port | None)` pair produced by `parse_targets()`. `port=None` means host-scoped (used by `rdns`, `osfingerprint`, `discovery`, `arpscan`, `icmp`, `ntpprobe`, `quicprobe`, `dnsprobe`).
+- **`Target`** — frozen `(host, port | None)` pair produced by `parse_targets()`. `port=None` means host-scoped (used by `rdns`, `osfingerprint`, `discovery`, `arpscan`, `wol`, `icmp`, `ntpprobe`, `quicprobe`, `dnsprobe`).
 - **`Finding`** — one observation: `module`, `target`, `severity`, `summary`, JSON-serializable `data` dict, optional `capture` (raw wire bytes) and `frames` (per-segment `(direction, size)` records). `to_json()` hex-encodes the capture and adds the OSI layer number.
 - **`ScanReport`** — aggregates `targets` + `findings` for a run; `to_json()` for export.
 - **`ScanContext`** — per-run shared state: `timeout`, `ssl_context`, `concurrency`, cooperative cancellation (`cancel()` / `check()` — modules call `check()` in loops and raise `CancelledError`).
@@ -220,12 +220,13 @@ Features:
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — selecting a CVE row shows its full record in the inline pane at the bottom of the CVE tab; double-clicking opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported (both views render through one shared field builder)
 - **Devices tab — hybrid network discovery** — applying an IP range (the 📐 range helper) populates the Devices tab in two passes: first the OS ARP cache is read passively and every in-range entry is plotted instantly (no packets sent), then a bounded TCP-connect sweep (22/80/443/445/3389, gated by the restriction policy, capped at 4096 addresses per range) upgrades hosts to "live" as they answer; the graph plots each device as a pill around the CIDR cover's hub node — click one to pin its MAC/vendor/open ports
-- **Two findings tables, two tabs** — CVE findings live only in the dedicated CVE table (CVE tab); the Protocol Findings table (Scan tab) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe). Both share the same model, sorting, severity colours and filter bar.
+- **Wake-on-LAN module** — the `wol` scan wakes sleeping hosts over the local link: targets are MAC literals (`3c:22:fb:00:11:22`, colon- or dash-separated) or IPs resolved through the OS ARP cache; the module sends the classic 102-byte magic packet three times to 255.255.255.255:9 and keeps the sent packet as its capture, so the analysis pane hexdumps the sync stream
+- **Two findings tables, two tabs** — CVE findings live only in the dedicated CVE table (CVE tab); the Protocol Findings table (Scan tab) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol). Both share the same model, sorting, severity colours and filter bar.
 - **Findings filter + row context menu** — the filter bar above the tables live-narrows both tables to rows matching the typed text (any cell, case-insensitive) and/or the chosen severity; the model, sorting and exports always see the full list. Right-click (or ctrl-click) a row for quick actions: analyze, copy summary/target, filter by that finding's severity, module or host.
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, a **Timing** column showing how long each probe ran (measured GUI-side per module+target; imported findings show `-`), and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — the OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there in its detail pane.
 
-Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`); `portscan` and `icmp` only check liveness.
+Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`, `wol`); `portscan` and `icmp` only check liveness.
 
 ### Protocol dataflow animation
 
@@ -313,6 +314,7 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 | **modbusprobe** | host:port | Modbus TCP probe (TCP/502): MBAP frame, Read Exception Status (function 0x07) | yes |
 | **vncprobe** | host:port | VNC/RFB probe (TCP/5900): version greeting, security-type list — never authenticates | yes |
 | **ldapprobe** | host:port | LDAP probe (TCP/389): BER-encoded anonymous BindRequest, result code decoded | yes |
+| **wol** | host | Wake-on-LAN: sends the classic magic packet (6×0xFF + MAC×16, three times) to 255.255.255.255:9; targets are MAC literals or IPs resolved via the OS ARP cache | yes |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer. The GUI's module checkboxes are generated from the registry automatically.
 
