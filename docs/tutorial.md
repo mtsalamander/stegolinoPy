@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-27 17:56
+Last updated: 2026-12-27 18:51
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -194,7 +194,7 @@ stegolinopy example.com -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy example.com    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (644 keys each; `tests/test_i18n.py` enforces parity). See [section 11](#11-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (645 keys each; `tests/test_i18n.py` enforces parity). See [section 11](#11-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -229,17 +229,19 @@ stegolinopy-gui
 
 | # | Area | What to try |
 |---|---|---|
-| 1 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
-| 2 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
-| 3 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 4 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
-| 5 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 6 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
-| 7 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
-| 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
-| 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
-| 10 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
-| 11 | **Scan animation** | While a scan runs, a galloping pixel-art stegosaurus shimmers alongside a progress bar and live finding counter |
+| 1 | **Hero banner** | The gradient indigo→cyan strip across the top: brand title, tagline, a `v…` version chip and the silhouette stegosaurus standing guard on the right; it repaints when you flip the theme or switch language |
+| 2 | **Tabs** | 📡 Scan / 🔬 Analysis / 🧰 Tools — the Scan tab holds the connection card and findings tables, the Analysis tab the hexdump + layer tree, the Tools tab groups the utility buttons into labeled sections |
+| 3 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
+| 4 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
+| 5 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
+| 6 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
+| 7 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
+| 8 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
+| 9 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. Rows light up under the pointer. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown + a **severity-chip dashboard**: one live count pill per level, click a pill to filter, click it again to clear); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
+| 10 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
+| 11 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
+| 12 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
+| 13 | **Scan animation** | While a scan runs, a galloping pixel-art stegosaurus shimmers alongside a progress bar, a live finding counter and a sparkline of the findings count over time |
 
 Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 
@@ -382,7 +384,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 644 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 645 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 

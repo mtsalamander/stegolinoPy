@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Pixel-art stegosaurus mascot (`gui_mascot.py`): a 4-frame gallop sprite in
+  two palettes (neon for the dark activity canvas, silhouette for the hero
+  banner) replaces the old ASCII animation, stands guard on the banner and
+  becomes the window icon on X11/Windows
+- Dark palette is the first-launch default (the light palette remains one
+  toggle away, and every palette test covers both directions)
+- Gradient hero banner (`HeroBanner`): an indigo→cyan strip across the top of
+  the main window carrying the brand title, a tagline (new `tagline` key,
+  EN/DE/FR), a `v…` version chip and the silhouette mascot; it repaints on
+  theme flip and language switch
+- Severity-chip dashboard in the findings filter bar: one live count pill per
+  severity level, tinted with the active palette; clicking a pill narrows both
+  tables to that severity, clicking the active pill clears the filter
+- Findings-over-time sparkline above the activity canvas progress bar, sampled
+  once per animation tick (window capped at 120 samples)
+- Emoji tab icons (📡 Scan / 🔬 Analysis / 🧰 Tools) and a row hover tint in
+  both findings tables
+
 ### Changed
 
 - The main window is now a three-tab notebook (Scan / Analysis / Tools) so no
@@ -18,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Import-Export / Findings), each group wrapping independently to the window
   width
 - Seven new translation keys (tab labels + tool-group titles), EN/DE/FR tables
-  stay key-symmetric (644 keys each)
+  stay key-symmetric (645 keys each)
 
 ## [0.2.0] - 2026-12-26
 

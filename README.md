@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 17:56
+Last updated: 2026-12-27 18:51
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -192,6 +192,7 @@ Features:
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
 - **Galloping stegosaurus** — while a scan runs, a pixel-art stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
+- **Hero banner** — a gradient indigo→cyan strip across the top of the main window carries the brand title, a tagline, a `v…` version chip and the silhouette stegosaurus; it repaints on theme flip and language switch. The mascot doubles as the window icon on X11/Windows, and the dark palette is the first-launch default
 - **Language dropdown** — switch between English, German, and French at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`
@@ -267,7 +268,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (644 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric (645 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 
