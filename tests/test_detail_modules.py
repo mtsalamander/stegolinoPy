@@ -1,7 +1,7 @@
 """Tests for the detail modules: rdns, osfingerprint, discovery and the
 protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe,
 ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe).
-Last updated: 2026-12-26 21:26
+Last updated: 2026-12-27 20:32
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
@@ -726,7 +726,9 @@ def test_sshprobe_module_end_to_end() -> None:
         assert kex["Cookie"] == bytes(range(16)).hex()
         assert kex["Key Exchange Algorithms"] == "curve25519-sha256,ecdh-sha2-nistp256"
         assert kex["Encryption Algorithms (client->server)"] == "aes256-ctr,aes128-cbc"
-        assert finding.capture is not None and finding.capture.startswith(b"SSH-")
+        # The capture keeps the full wire exchange: banner line + the raw
+        # KEXINIT binary-packet frame (length header + payload + padding).
+        assert finding.capture == b"SSH-2.0-testserver_1.0\r\n" + frame
     finally:
         stop.set()
 

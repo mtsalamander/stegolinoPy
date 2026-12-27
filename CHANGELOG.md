@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- sshprobe keeps the full wire exchange as capture: the banner line plus the
+  raw KEXINIT binary-packet frame (length header + payload), so the Analysis
+  tab hexdump shows real SSH transport bytes next to the ASCII banner
+
 - The main window is now a three-tab notebook (Scan / Analysis / Tools) so no
   single page overflows a small screen: the Scan tab holds the connection card,
   module checkboxes + start/stop, the findings tables, the details/help strip

@@ -1,5 +1,5 @@
 """SSH server probe: identification banner + KEXINIT algorithm analysis.
-Last updated: 2026-12-25 12:43
+Last updated: 2026-12-27 20:32
 
 What it is for:
     Tells whether an SSH server is listening on a port and which algorithms
@@ -15,9 +15,10 @@ Flow:
     3. Try to read the server's first transport-packet frame (4-byte length
        + frame); if its payload starts with message number 20, parse the
        KEXINIT algorithm lists.
-    4. Emit one Finding with the banner + parsed KEXINIT fields (raw banner
-       bytes as the capture); connection errors, non-SSH services, and
-       timeouts emit nothing.
+    4. Emit one Finding with the banner + parsed KEXINIT fields (the capture
+       keeps the full wire exchange: banner line + the raw KEXINIT binary
+       packet frame); connection errors, non-SSH services, and timeouts emit
+       nothing.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -59,6 +60,7 @@ class SshProbeModule(ScanModule):
         banner = ""
         banner_line = b""
         kexinit: dict[str, str] = {}
+        kexinit_wire = b""
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(target.host, target.port),
@@ -69,7 +71,7 @@ class SshProbeModule(ScanModule):
                 await writer.drain()
                 banner_line = await read_line_bounded(reader, ctx.timeout)
                 banner = banner_line.decode("utf-8", errors="replace").strip()
-                kexinit = await self._read_kexinit(reader, ctx.timeout)
+                kexinit, kexinit_wire = await self._read_kexinit(reader, ctx.timeout)
             finally:
                 writer.close()
                 try:
@@ -97,6 +99,10 @@ class SshProbeModule(ScanModule):
         data: dict[str, object] = {"server_banner": banner}
         if kexinit:
             data["kexinit"] = kexinit
+        # Capture keeps the full wire exchange: the banner line plus the raw
+        # KEXINIT binary-packet frame (length header + payload), so the
+        # hexdump view shows real SSH transport bytes, not just the banner.
+        capture = (banner_line + kexinit_wire) or None
         return [
             Finding(
                 module=self.name,
@@ -104,34 +110,37 @@ class SshProbeModule(ScanModule):
                 severity="info",
                 summary="; ".join(summary_parts),
                 data=data,
-                capture=banner_line or None,
+                capture=capture,
             )
         ]
 
     async def _read_kexinit(
         self, reader: asyncio.StreamReader, timeout: float
-    ) -> dict[str, str]:
+    ) -> tuple[dict[str, str], bytes]:
         """Read the server's first transport packet and decode a KEXINIT payload.
 
-        The first packet after the version exchange is the server's KEXINIT
-        (message number 20), sent unencrypted — that is the whole point of
-        the message. Anything else (short read, timeout, wrong message
-        number) yields {} — the probe never fails hard on a weird peer.
+        Returns the parsed algorithm fields plus the raw wire bytes (the 4-byte
+        length header and the framed packet, exactly as the peer sent them) so
+        the caller can keep them as capture data. The first packet after the
+        version exchange is the server's KEXINIT (message number 20), sent
+        unencrypted — that is the whole point of the message. Anything else
+        (short read, timeout, wrong message number) yields ({}, b"") — the
+        probe never fails hard on a weird peer.
         """
         try:
             header = await asyncio.wait_for(reader.readexactly(4), timeout)
             length = struct.unpack(">I", header)[0]
             if length == 0 or length > _MAX_FRAME_BYTES:
-                return {}
+                return {}, b""
             frame = await asyncio.wait_for(reader.readexactly(length), timeout)
         except Exception:
             logger.debug("sshprobe: no KEXINIT frame from peer", exc_info=True)
-            return {}
+            return {}, b""
         padding_length = frame[0]
         if padding_length >= length:
-            return {}
+            return {}, b""
         payload = frame[1 : length - padding_length]
         layers = parse_ssh_kexinit(payload)
         if not layers:
-            return {}
-        return {field.name: field.value for field in layers[0].fields}
+            return {}, b""
+        return {field.name: field.value for field in layers[0].fields}, header + frame
