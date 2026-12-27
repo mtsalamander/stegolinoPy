@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 17:56
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -464,6 +464,67 @@ def test_cve_analysis_opens_a_window_and_stays_on_the_scan_tab() -> None:
         app._analyze_selected()
         assert app._notebook.index(app._notebook.select()) == 0, "the Scan tab must stay selected"
         assert len(toplevels(app)) == 1, "the CVE detail window must open"
+    finally:
+        app._on_close()
+
+
+def test_mascot_frames_are_well_formed() -> None:
+    """The gallop cycle is a uniform character grid inside the palettes."""
+    from stegolinopy import gui_mascot
+
+    frames = gui_mascot._FRAMES
+    assert len(frames) == 4, "the gallop cycle has four frames"
+    for frame in frames:
+        assert len(frame) == 12, "every frame has the same height"
+        for row in frame:
+            assert set(row) <= set(gui_mascot._PALETTES["neon"]) | {"."}, row
+    w, h = gui_mascot.sprite_size()
+    assert h == 12
+    assert w == max(len(row) for row in frames[0])
+    assert gui_mascot.frame_count() == 4
+    assert gui_mascot.palette_names() == ["neon", "silhouette"]
+
+
+def test_mascot_draw_merges_runs_and_the_icon_builds() -> None:
+    """draw() blits fewer canvas items than pixels; the icon PhotoImage builds."""
+    from stegolinopy import gui_mascot
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        canvas = tk.Canvas(root, height=80, width=200)
+        gui_mascot.draw(canvas, 0, 0, 4, frame=1, palette="silhouette")
+        colored = sum(ch != "." for row in gui_mascot._FRAMES[1] for ch in row)
+        items = len(canvas.find_all())
+        assert 0 < items < colored, "horizontal runs should merge into fewer rects"
+        photo = gui_mascot.photo_image(root, "neon", 0)
+        assert photo is not None
+        assert (photo.width(), photo.height()) == gui_mascot.sprite_size()
+        gui_mascot.set_window_icon(root)  # must not raise on any platform
+    finally:
+        root.destroy()
+
+
+def test_scan_activity_canvas_gallops_the_pixel_dino() -> None:
+    """The activity strip draws the mascot as rectangles, intro text while scanning."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        canvas = app.activity
+        canvas._redraw()
+        idle_texts = [canvas.itemcget(i, "text") for i in canvas.find_all()
+                      if canvas.type(i) == "text"]
+        assert any(canvas.type(i) == "rectangle" for i in canvas.find_all()), \
+            "the pixel dino is drawn as rectangles"
+        assert i18n.tr("stego_intro") not in idle_texts, "no intro text while idle"
+        canvas.start()
+        live_texts = [canvas.itemcget(i, "text") for i in canvas.find_all()
+                      if canvas.type(i) == "text"]
+        assert i18n.tr("stego_intro") in live_texts, "the galloping dino introduces itself"
+        canvas.stop()
+        canvas._redraw()
+        idle_texts = [canvas.itemcget(i, "text") for i in canvas.find_all()
+                      if canvas.type(i) == "text"]
+        assert i18n.tr("stego_intro") not in idle_texts, "stop() clears the intro"
     finally:
         app._on_close()
 

@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 17:56
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -239,7 +239,7 @@ stegolinopy-gui
 | 8 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 9 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 10 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
-| 11 | **Scan animation** | While a scan runs, a galloping ASCII stegosaurus shimmers alongside a progress bar and live finding counter |
+| 11 | **Scan animation** | While a scan runs, a galloping pixel-art stegosaurus shimmers alongside a progress bar and live finding counter |
 
 Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 

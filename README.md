@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 17:56
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -191,7 +191,7 @@ Features:
 - **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
-- **Galloping stegosaurus** — while a scan runs, an animated ASCII stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
+- **Galloping stegosaurus** — while a scan runs, a pixel-art stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
 - **Language dropdown** — switch between English, German, and French at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`

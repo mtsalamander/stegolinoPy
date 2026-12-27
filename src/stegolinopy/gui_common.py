@@ -1,5 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-27 17:56
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -29,7 +29,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from stegolinopy import gui_theme
+from stegolinopy import gui_mascot, gui_theme
 from stegolinopy.i18n import tr
 
 ctk = gui_theme.ctk
@@ -139,70 +139,13 @@ class TransportControls(ttk.Frame):
             self._on_speed(self._speed)
 
 
-# ASCII art frames for the galloping stegosaurus.
-# 4 frames form one gallop cycle: the four legs (front pair + hind pair,
-# drawn as two glyphs each so both sides of the body show) alternate between
-# planted (| / _|) and gathered (_/ / (_)), with one flight frame where all
-# four legs leave the ground. Meanwhile the tail (right, ending in the
-# thagomizer spikes ==) changes shape per frame — raised, mid, lowered — so
-# it appears to wag. The body stays fixed: 4 back plates on an arched back,
-# small head with eye (@) on the left. Block chars keep it readable on small
-# canvases.
-_STEGOSAURUS_FRAMES = [
-    # frame 0: front legs planted, hind legs gathered, tail raised
-    (
-        "            ##           ##           ##           ##             \n"
-        "           ####         ####         ####         ####            \n"
-        "          ######       ######       ######       ######           \n"
-        "    _____########_____########_____########_____########_____     \n"
-        "   /  @                                            __          __ \n"
-        "   \\___________________                             \\ \\        / /\n"
-        "       |      |          _/      |_                     \\ \\______ \n"
-        "      _|      |_        (_        (_))                        ==  \n"
-    ),
-    # frame 1: front legs gathered, hind legs planted, tail mid
-    (
-        "            ##           ##           ##           ##             \n"
-        "           ####         ####         ####         ####            \n"
-        "          ######       ######       ######       ######           \n"
-        "    _____########_____########_____########_____########_____     \n"
-        "   /  @                                            __             \n"
-        "   \\___________________                             \\ \\_______    \n"
-        "       _/      |_          |      |                     \\______/  \n"
-        "      (_        (_))      _|      |_                         ==   \n"
-    ),
-    # frame 2: all four legs gathered (flight phase), tail raised
-    (
-        "            ##           ##           ##           ##             \n"
-        "           ####         ####         ####         ####            \n"
-        "          ######       ######       ######       ######           \n"
-        "    _____########_____########_____########_____########_____     \n"
-        "   /  @                                            __          __ \n"
-        "   \\___________________                             \\ \\        / /\n"
-        "       _/      \\_          _/      \\_                  \\ \\______  \n"
-        "      (_)      (_)        (_)      (_)                       ==   \n"
-    ),
-    # frame 3: front legs reaching, hind legs planted, tail mid
-    (
-        "            ##           ##           ##           ##             \n"
-        "           ####         ####         ####         ####            \n"
-        "          ######       ######       ######       ######           \n"
-        "    _____########_____########_____########_____########_____     \n"
-        "   /  @                                            __             \n"
-        "   \\___________________                             \\ \\_______    \n"
-        "       |      \\_          |      |_                     \\______/  \n"
-        "      _|      (_)        _|      (_)                         ==   \n"
-    ),
-]
-
-
 class ScanActivityCanvas(tk.Canvas):
     """Animated "scan in progress" strip: galloping stegosaurus + progress.
 
     Pure Tk; the owner just calls start()/stop() around a scan and
-    update_counts() when findings arrive. The animation is a 4-frame ASCII
-    gallop cycle (legs alternate planted/gathered, tail wags) while a scan
-    runs.
+    update_counts() when findings arrive. The animation is the 4-frame
+    pixel-art gallop cycle from gui_mascot (legs alternate planted/gathered,
+    tail wags) while a scan runs.
     """
 
     def __init__(self, master, height: int = 120, **kwargs):
@@ -242,7 +185,7 @@ class ScanActivityCanvas(tk.Canvas):
         """Animation tick: rotate frames, redraw, reschedule."""
         if not self._active:
             return
-        self._frame = (self._frame + 1) % len(_STEGOSAURUS_FRAMES)
+        self._frame = (self._frame + 1) % gui_mascot.frame_count()
         self._phase = (self._phase + 1) % 60
         self._redraw()
         self.after(140, self._pump)
@@ -253,29 +196,27 @@ class ScanActivityCanvas(tk.Canvas):
         h = max(self.winfo_height(), 40)
         # Scope-fixed colors: the scan-activity canvas stays dark in both
         # palettes (like the flow/pipeline/OSI scope canvases), so the
-        # dino art uses fixed bright colors that read on the dark bg.
+        # neon pixel-art dino always reads on the dark bg.
+        scale = max(2, min(4, h // 16))
+        dino_w, dino_h = gui_mascot.sprite_size()
+        bob = (self._phase % 2) * scale if self._active else 0
+        gui_mascot.draw(
+            self, 16, (h - dino_h * scale) // 2 + bob, scale,
+            frame=self._frame % gui_mascot.frame_count(),
+        )
         if self._active:
-            frame = _STEGOSAURUS_FRAMES[self._frame]
-            bob = (self._phase % 2) * 2  # 0/2 px vertical bounce
-            self.create_text(
-                16, h // 2 + bob, text=frame, anchor="w",
-                fill="#a5d6a7", font=("Menlo", 9), justify="left",
-            )
             # the stegosaurus introduces itself while it gallops
             self.create_text(
-                460, h // 2 + bob, text=tr("stego_intro"), anchor="w",
-                fill="#ffe082", font=("TkDefaultFont", 9, "italic"), justify="left",
+                16 + dino_w * scale + 24, h // 2 + bob, text=tr("stego_intro"),
+                anchor="w", fill="#ffe082", font=("TkDefaultFont", 9, "italic"),
+                justify="left",
             )
             # little "notes" flying off while it gallops
             notes = ["~", "*", "~"]
             note_char = notes[self._phase // 20 % len(notes)]
             self.create_text(
-                320, 18 - bob, text=note_char, fill="#ffe082", font=("TkDefaultFont", 12, "bold")
-            )
-        else:
-            self.create_text(
-                16, h // 2, anchor="w", fill="#78909c", font=("Menlo", 9), justify="left",
-                text=_STEGOSAURUS_FRAMES[0],
+                16 + dino_w * scale // 2, 18 - bob, text=note_char,
+                fill="#ffe082", font=("TkDefaultFont", 12, "bold"),
             )
 
         # progress bar + finding counter on the right side
