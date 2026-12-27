@@ -1,5 +1,5 @@
 """Tests for the i18n runtime (i18n.py) and the translation tables.
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-27 18:12
 
 What it is for:
     Verifies the translation layer behaves: EN/DE/FR tables are key-symmetric,
@@ -127,7 +127,7 @@ def test_observers_fire_on_language_change() -> None:
 def test_trailing_keys_used_in_gui_are_present() -> None:
     # A smoke sample of keys exercised by the GUI re-render paths.
     keys = [
-        "window_title", "start_scan", "app_title", "finding",
+        "window_title", "start_scan", "app_title", "finding", "tagline",
         "finding_combo_none", "no_findings_yet", "no_finding",
         "stats.module", "stats.bytes", "stats.frame_records",
         "flow.lane_no_step", "osi_layer_line", "more_targets",

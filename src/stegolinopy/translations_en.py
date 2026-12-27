@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 18:12
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -756,6 +756,7 @@ TABLE: dict[str, str] = {
     "stego_intro": "I'm a mighty stegosaurus,\nin case you did not recognize\nme at first glance.",
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - network scanner",
+    "tagline": "Zero-dependency network scanning with a pixel-art heart",
     "language_label": "Language:",
     # --- data explorer stats pane ---
     "stats.module": "Module:",

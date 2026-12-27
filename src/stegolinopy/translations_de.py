@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 18:12
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -737,6 +737,7 @@ TABLE: dict[str, str] = {
     ),
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - Netzwerk-Scanner",
+    "tagline": "Netzwerk-Scanning ohne Abhängigkeiten — mit Pixel-Kunst-Herz",
     "ports_label": "Ports:",
     "port_presets": "Port-Presets:",
     "timing_templates": "Timing-Profile:",

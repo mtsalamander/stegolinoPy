@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 18:12
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -76,7 +76,7 @@ from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, is_private, p
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
-from stegolinopy.gui_common import ScanActivityCanvas, set_text
+from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, set_text
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
@@ -442,12 +442,18 @@ class App(tk.Tk):
         self._page = page
         body = page.body
 
-        # ---- top bar: title + language -------------------------------------
+        # ---- hero banner: gradient brand strip -------------------------------
+        # The wow surface: indigo->cyan gradient, brand title, tagline,
+        # version chip and the silhouette stegosaurus. Repainted by the
+        # theme/language observers below (via _apply_palette / redraw).
+        self._banner = HeroBanner(body)
+        self._banner.pack(fill="x")
+
+        # ---- top bar: language + theme toggle --------------------------------
         topbar = ttk.Frame(body, padding=(8, 4, 8, 0))
         topbar.pack(fill="x")
         topbar.columnconfigure(0, weight=1)
-        title = ttk.Label(topbar, text="stegolinopy", style="Title.TLabel")
-        title.grid(row=0, column=0, sticky="w")
+        ttk.Frame(topbar).grid(row=0, column=0, sticky="ew")  # spacer: keeps the picker right
         lang_frame = ttk.Frame(topbar)
         lang_frame.grid(row=0, column=1, sticky="e")
         ttk.Label(lang_frame, text=tr("language_label"), style="Muted.TLabel").pack(side="left")
@@ -490,7 +496,6 @@ class App(tk.Tk):
             lang_frame, _tool_label("theme"), "", self._toggle_theme, "help.theme"
         )
         self._static_text_map.append((theme_btn, "theme"))
-        self._static_text_map.append((title, "window_title"))
 
         # ---- three-tab notebook: Scan / Analysis / Tools -------------------------
         # The main content is split across three tabs so no single page overflows
@@ -2094,6 +2099,7 @@ class App(tk.Tk):
     def _apply_palette(self) -> None:
         """Re-read the active palette into this window's widgets."""
         self.configure(bg=gui_theme.BG)
+        self._banner.redraw()  # gradient follows ACCENT/ACCENT_2 of the new palette
         # The findings tables register severity/zebra row tags once at build
         # time; re-configure them so a dark-mode toggle re-tints the rows.
         for tree in self._trees():
@@ -2135,6 +2141,7 @@ class App(tk.Tk):
         if not alive:
             return
         self.title(tr("window_title"))
+        self._banner.redraw()  # tagline follows the active language
         self.start_btn.configure(text=_tool_label("start_scan"))
         if ctk is not None and hasattr(self, "_lang_box"):
             # Keep the CTk option menu in sync with the *active* language

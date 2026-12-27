@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 18:12
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -769,6 +769,7 @@ TABLE: dict[str, str] = {
     "stego_intro": "Je suis un puissant stégosaure,\nau cas où vous ne m'auriez\npas reconnu au premier regard.",
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - scanner réseau",
+    "tagline": "Analyse réseau sans dépendance, à l'âme pixelisée",
     "language_label": "Langue :",
     "stats.module": "Module :",
     "stats.target": "Cible :",

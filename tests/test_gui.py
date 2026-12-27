@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 18:02
+Last updated: 2026-12-27 18:12
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -18,7 +18,7 @@ Flow:
     button). With the env var set, every widget test builds a real
     App() on the process's Tk interpreter, stubs the messagebox (a real
     modal dialog would hang the suite), and withdraws the window. An
-    autouse fixture restores the light palette + English between tests
+    autouse fixture restores the dark palette + English between tests
     and asserts that no i18n/theme observer or scroll page leaks. The
     pure-ttk fallback (customtkinter unavailable) is exercised in a
     fresh subprocess, because the CTk import happens at module-import
@@ -532,6 +532,46 @@ def test_scan_activity_canvas_gallops_the_pixel_dino() -> None:
         idle_texts = [canvas.itemcget(i, "text") for i in canvas.find_all()
                       if canvas.type(i) == "text"]
         assert i18n.tr("stego_intro") not in idle_texts, "stop() clears the intro"
+    finally:
+        app._on_close()
+
+
+def test_hero_banner_paints_gradient_title_chip_and_mascot() -> None:
+    """The banner renders gradient strips, brand text, version chip, silhouette dino."""
+    from stegolinopy import __version__
+    from stegolinopy.gui_common import HeroBanner
+
+    root = tk.Tk()
+    root.geometry("480x120+50+50")
+    try:
+        banner = HeroBanner(root, height=76)
+        banner.pack(fill="x")
+        root.update_idletasks()
+        banner.redraw()
+        rects = [i for i in banner.find_all() if banner.type(i) == "rectangle"]
+        texts = [banner.itemcget(i, "text") for i in banner.find_all()
+                 if banner.type(i) == "text"]
+        assert len(rects) > 60, "gradient strips + version chip + mascot rectangles"
+        assert i18n.tr("app_title") in texts, "brand title on the banner"
+        assert i18n.tr("tagline") in texts, "tagline on the banner"
+        assert f"v{__version__}" in texts, "version chip on the banner"
+    finally:
+        root.destroy()
+
+
+def test_hero_banner_follows_theme_and_language() -> None:
+    """The theme/language observers repaint the banner (wiring, not pixels)."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        banner = app._banner
+        calls: list[int] = []
+        banner.redraw = lambda: calls.append(1)  # type: ignore[method-assign]
+        gui_theme.set_dark_mode(False)
+        assert calls, "theme flip repaints the banner gradient"
+        i18n.set_language("de")
+        assert len(calls) > 1, "language switch repaints the tagline"
+        i18n.set_language("en")
+        assert len(calls) > 2, "switching back repaints again"
     finally:
         app._on_close()
 

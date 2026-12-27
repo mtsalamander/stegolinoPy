@@ -1,5 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-27 17:56
+Last updated: 2026-12-27 18:12
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -29,7 +29,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any
 
-from stegolinopy import gui_mascot, gui_theme
+from stegolinopy import __version__, gui_mascot, gui_theme
 from stegolinopy.i18n import tr
 
 ctk = gui_theme.ctk
@@ -240,3 +240,75 @@ class ScanActivityCanvas(tk.Canvas):
             + (tr("stego_scanning") if self._active else ""),
             fill="#eceff1", font=("TkDefaultFont", 9, "bold"),
         )
+
+
+class HeroBanner(tk.Canvas):
+    """Gradient hero banner: brand title, tagline, version chip, mascot.
+
+    A horizontal indigo->cyan gradient strip across the top of the main
+    window. Every color is read from gui_theme at draw time (the owner calls
+    redraw() from its theme observer), the tagline from tr("tagline") and
+    the title from tr("app_title") (both refreshed on language switch), and
+    the version chip from the package __version__. The silhouette
+    stegosaurus stands guard on the right edge.
+    """
+
+    def __init__(self, master, height: int = 76, **kwargs):
+        super().__init__(master, height=height, highlightthickness=0, **kwargs)
+        self._last_width = -1
+        self.bind("<Configure>", self._on_configure)
+
+    def _on_configure(self, event: tk.Event) -> None:
+        # The height is fixed; only width changes trigger a repaint.
+        if event.width != self._last_width:
+            self._last_width = event.width
+            self.redraw()
+
+    def redraw(self) -> None:
+        """Repaint gradient, title, tagline, version chip and mascot."""
+        self.delete("all")
+        w = self.winfo_width()
+        h = self.winfo_height()
+        if w <= 1 or h <= 1:
+            return  # not mapped yet; <Configure> will fire then
+        self._draw_gradient(w, h)
+        self._draw_title(w, h)
+        self._draw_mascot(w, h)
+
+    def _draw_gradient(self, w: int, h: int) -> None:
+        step = 8  # px per strip: smooth enough, few canvas items
+        strips = max(1, (w + step - 1) // step)
+        for i in range(strips):
+            t = i / max(1, strips - 1)
+            self.create_rectangle(
+                i * step, 0, min(i * step + step, w), h,
+                fill=gui_theme.mix(gui_theme.ACCENT, gui_theme.ACCENT_2, t),
+                outline="",
+            )
+
+    def _draw_title(self, w: int, h: int) -> None:
+        # Brand title with a soft shadow so it stays readable on the bright
+        # cyan end of the gradient; tagline sits under it.
+        shadow = gui_theme.mix(gui_theme.ACCENT_DARK, "#000000", 0.4)
+        title_y = int(h * 0.36)
+        self.create_text(17, title_y + 1, text=tr("app_title"), anchor="w",
+                         fill=shadow, font=("TkDefaultFont", 18, "bold"))
+        self.create_text(16, title_y, text=tr("app_title"), anchor="w",
+                         fill="#ffffff", font=("TkDefaultFont", 18, "bold"))
+        self.create_text(16, int(h * 0.72), text=tr("tagline"), anchor="w",
+                         fill="#e0e7ff", font=gui_theme.FONT_SMALL)
+
+    def _draw_mascot(self, w: int, h: int) -> None:
+        if w < 420:
+            return  # too narrow: keep the tagline readable instead
+        scale = 3
+        dino_w, dino_h = gui_mascot.sprite_size()
+        dino_x = w - dino_w * scale - 16
+        gui_mascot.draw(self, dino_x, (h - dino_h * scale) // 2, scale,
+                        frame=0, palette="silhouette")
+        # version chip left of the mascot
+        chip_cx = dino_x - 46
+        self.create_rectangle(chip_cx - 32, h // 2 - 11, chip_cx + 32, h // 2 + 11,
+                              fill="#ffffff", outline="")
+        self.create_text(chip_cx, h // 2, text=f"v{__version__}", anchor="center",
+                         fill=gui_theme.ACCENT, font=("TkDefaultFont", 9, "bold"))
