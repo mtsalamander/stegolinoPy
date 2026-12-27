@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 18:24
+Last updated: 2026-12-27 18:35
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -209,6 +209,19 @@ def finding(module: str, host: str = "10.0.0.1", port: int | None = 22,
     )
 
 
+def probe_row_y(tree, iid: str) -> int:
+    """A y-coordinate that identify_row() maps to this row.
+
+    Works on a withdrawn window (identify_row is pure geometry there,
+    while bbox() returns empty), so the hover tests never flash a window.
+    Returns -1 when no y in [0, 400) maps to the row.
+    """
+    for y in range(400):
+        if tree.identify_row(y) == iid:
+            return y
+    return -1
+
+
 def static_widget(app, key: str):
     """The widget registered for one translated tool-label key."""
     for widget, name in app._static_text_map:
@@ -409,15 +422,18 @@ def test_notebook_has_three_translated_tabs() -> None:
     try:
         nb = app._notebook
         assert nb.index("end") == 3, "expected exactly three notebook tabs"
+        keys = ("tab_scan", "tab_analysis", "tab_tools")
         texts = [nb.tab(i, "text") for i in range(3)]
-        assert texts == [i18n.tr("tab_scan"), i18n.tr("tab_analysis"), i18n.tr("tab_tools")]
+        assert texts == [gui._tab_label(k) for k in keys]
+        assert all(t.startswith(gui._TAB_ICON[k]) for t, k in zip(texts, keys, strict=True)), \
+            "every tab carries its emoji glyph"
         i18n.set_language("de")
         assert [nb.tab(i, "text") for i in range(3)] == [
-            DE_TABLE["tab_scan"], DE_TABLE["tab_analysis"], DE_TABLE["tab_tools"],
+            f"{gui._TAB_ICON[k]} {DE_TABLE[k]}" for k in keys
         ]
         i18n.set_language("en")
         assert [nb.tab(i, "text") for i in range(3)] == [
-            EN_TABLE["tab_scan"], EN_TABLE["tab_analysis"], EN_TABLE["tab_tools"],
+            f"{gui._TAB_ICON[k]} {EN_TABLE[k]}" for k in keys
         ]
     finally:
         app._on_close()
@@ -637,6 +653,43 @@ def test_activity_canvas_sparklines_findings_over_time() -> None:
         canvas._redraw()
         assert not any(canvas.type(i) == "line" for i in canvas.find_all()), \
             "the sparkline clears with the samples"
+    finally:
+        app._on_close()
+
+
+def test_findings_rows_light_up_under_the_pointer() -> None:
+    """Motion tints the hovered row (hover tag first), Leave clears it.
+
+    identify_row() is pure geometry on a withdrawn window, so the probe
+    helper finds real row coordinates without flashing a window.
+    """
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("tls", severity="high"))
+        app._on_finding(finding("dns", severity="low"))
+        tree = app.tree
+        iids = tree.get_children()
+        assert len(iids) == 2
+        y0, y1 = probe_row_y(tree, iids[0]), probe_row_y(tree, iids[1])
+        assert y0 >= 0 and y1 > y0, "both rows are identifiable"
+        # pointer over the first row: it carries the hover tag, first in line
+        app._on_row_motion(types.SimpleNamespace(y=y0, widget=tree))
+        assert app._hover_iid == iids[0]
+        assert tree.item(iids[0], "tags")[0] == "hover"
+        # moving down moves the tint, never stacks a second lit row
+        app._on_row_motion(types.SimpleNamespace(y=y1, widget=tree))
+        assert app._hover_iid == iids[1]
+        assert "hover" not in tree.item(iids[0], "tags")
+        assert tree.item(iids[1], "tags")[0] == "hover"
+        # leaving the table clears the tint
+        app._on_table_leave(types.SimpleNamespace(widget=tree))
+        assert app._hover_iid == ""
+        assert "hover" not in tree.item(iids[1], "tags")
+        # a rebuild forgets the old iid; a stale clear must not raise
+        app._on_row_motion(types.SimpleNamespace(y=y0, widget=tree))
+        app._render_rows()
+        app._clear_row_hover()
+        assert app._hover_iid == ""
     finally:
         app._on_close()
 

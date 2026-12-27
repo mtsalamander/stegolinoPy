@@ -1,5 +1,5 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
-Last updated: 2026-12-27 18:02
+Last updated: 2026-12-27 18:35
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
@@ -502,3 +502,12 @@ def configure_severity_tags(tree: ttk.Treeview) -> None:
 def configure_zebra_tag(tree: ttk.Treeview) -> None:
     """Configure the alternating-row tag (odd rows get a faint slate fill)."""
     tree.tag_configure("odd", background=ROW_ZEBRA)
+
+
+def configure_hover_tag(tree: ttk.Treeview) -> None:
+    """Configure the pointer-hover tag (the row under the mouse lights up).
+
+    The hover tag is listed first on a row's tags so its background wins over
+    the severity tint and the zebra fill while the pointer is over the row.
+    """
+    tree.tag_configure("hover", background=ROW_HOVER)

@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 18:24
+Last updated: 2026-12-27 18:35
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -67,7 +67,7 @@ import types
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
-from stegolinopy import gui_theme
+from stegolinopy import gui_mascot, gui_theme
 from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext, ScanReport, Target
@@ -170,6 +170,13 @@ _TOOL_ICON = {
     "range_apply": "\U0001f4d0",  # 📐 triangular ruler (IP-range helper)
 }
 
+#: Emoji prefix per notebook tab, keyed by the tr() label key.
+_TAB_ICON = {
+    "tab_scan": "\U0001f4e1",      # 📡 satellite antenna (scanning the airwaves)
+    "tab_analysis": "\U0001f52c",  # 🔬 microscope (analysing the findings)
+    "tab_tools": "\U0001f9f0",     # 🧰 toolbox (the utility tools)
+}
+
 #: Emoji prefix per port-preset button, keyed by the preset name.
 _PRESET_ICON = {
     "top": "\U0001f51d",      # 🔝
@@ -244,6 +251,15 @@ def _module_help(name: str) -> str:
 def _tool_label(key: str) -> str:
     """Translated label for a tool button, prefixed with its emoji glyph."""
     return f"{_TOOL_ICON.get(key, '')} {tr(key)}".strip()
+
+
+def _tab_label(key: str) -> str:
+    """Translated label for a notebook tab, prefixed with its emoji glyph.
+
+    The translation tables stay emoji-free; the glyph lives here so a language
+    switch re-prefixes whatever the new language's label is.
+    """
+    return f"{_TAB_ICON.get(key, '')} {tr(key)}".strip()
 
 
 def _column_key(name: str) -> str:
@@ -358,6 +374,7 @@ class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title(tr("window_title"))
+        gui_mascot.set_window_icon(self)  # no-op on macOS; real icon on X11/Windows
         self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
         self._registry = default_registry()
@@ -400,6 +417,11 @@ class App(tk.Tk):
         # optional severity narrowing; the model list is never modified.
         self._filter_text = ""
         self._severity_filter = ""
+        # The row currently lit by the pointer in either findings table
+        # (iid + owning tree; both None/"" when the pointer is elsewhere);
+        # _render_rows clears them because the rebuild kills the row.
+        self._hover_iid = ""
+        self._hover_tree: ttk.Treeview | None = None
         # Timing templates (named timeout+concurrency presets); user templates
         # persist in the JSON file resolved by ProfileStore.
         self._profile_store = ProfileStore()
@@ -508,9 +530,9 @@ class App(tk.Tk):
         tab_scan = ttk.Frame(notebook)
         tab_analysis = ttk.Frame(notebook)
         tab_tools = ttk.Frame(notebook)
-        notebook.add(tab_scan, text=tr("tab_scan"))
-        notebook.add(tab_analysis, text=tr("tab_analysis"))
-        notebook.add(tab_tools, text=tr("tab_tools"))
+        notebook.add(tab_scan, text=_tab_label("tab_scan"))
+        notebook.add(tab_analysis, text=_tab_label("tab_analysis"))
+        notebook.add(tab_tools, text=_tab_label("tab_tools"))
         self._tab_analysis = tab_analysis
 
         # ---- connection card --------------------------------------------------
@@ -890,6 +912,7 @@ class App(tk.Tk):
             tree.column("summary", width=420)
         gui_theme.configure_severity_tags(tree)
         gui_theme.configure_zebra_tag(tree)
+        gui_theme.configure_hover_tag(tree)
 
         scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
@@ -897,6 +920,10 @@ class App(tk.Tk):
         scroll.grid(row=0, column=1, sticky="ns", pady=2)
         tree.bind("<Double-1>", self._on_row_double_click)
         tree.bind("<<TreeviewSelect>>", self._on_row_select)
+        # Pointer hover: the row under the mouse gets a light tint; leaving
+        # the table clears it (the iid lives in self._hover_iid).
+        tree.bind("<Motion>", self._on_row_motion)
+        tree.bind("<Leave>", self._on_table_leave)
         # Right-click (Button-3 on X11/Windows, Button-2 or ctrl-click on
         # macOS trackpads) opens the finding quick-actions menu.
         for sequence in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
@@ -1123,6 +1150,47 @@ class App(tk.Tk):
         if finding.module == "cve":
             self._show_cve_details(finding)
 
+    def _on_row_motion(self, event: tk.Event) -> None:
+        """Pointer moves over a findings table: light the row under it.
+
+        The hovered row's iid + owning tree are remembered so the tint moves
+        with the pointer instead of stacking up; the hover tag is listed
+        first so its background wins over the severity/zebra tints.
+        """
+        tree: ttk.Treeview = event.widget  # type: ignore[assignment]
+        iid = tree.identify_row(event.y)
+        if iid == self._hover_iid and tree is self._hover_tree:
+            return
+        self._clear_row_hover()
+        if iid:
+            self._hover_iid = iid
+            self._hover_tree = tree
+            tree.item(iid, tags=("hover", *tree.item(iid, "tags")))
+
+    def _on_table_leave(self, event: tk.Event) -> None:
+        """Pointer left a findings table: drop the hover tint.
+
+        Only clears when the lit row belongs to the leaving table: crossing
+        from one table to the other can deliver the incoming Motion before
+        the outgoing Leave, and that order must not erase the new tint.
+        """
+        if self._hover_tree is event.widget:
+            self._clear_row_hover()
+
+    def _clear_row_hover(self) -> None:
+        """Remove the hover tag from whichever row is currently lit."""
+        iid, tree = self._hover_iid, self._hover_tree
+        self._hover_iid = ""
+        self._hover_tree = None
+        if not iid or tree is None:
+            return
+        try:
+            tags = tree.item(iid, "tags")
+        except tk.TclError:
+            return  # row already gone (filter/sort cleared it)
+        if "hover" in tags:
+            tree.item(iid, tags=tuple(t for t in tags if t != "hover"))
+
     def _show_cve_details(self, finding: Finding) -> None:
         """Non-modal window with every recorded CVE field + applicability justification.
 
@@ -1307,6 +1375,8 @@ class App(tk.Tk):
         """
         for tree in self._trees():
             tree.delete(*tree.get_children())
+        self._hover_iid = ""  # the lit row is gone with the rebuild
+        self._hover_tree = None
         # Keep the severity dashboard in sync with the model (before the
         # empty-model early return, so the pills zero out with the tables).
         self._sev_chips.update_counts(
@@ -2119,11 +2189,12 @@ class App(tk.Tk):
         self._banner.redraw()  # gradient follows ACCENT/ACCENT_2 of the new palette
         self._sev_chips.configure(bg=gui_theme.BG)
         self._sev_chips.redraw()  # pill tints follow SEVERITY_TINTS of the new palette
-        # The findings tables register severity/zebra row tags once at build
-        # time; re-configure them so a dark-mode toggle re-tints the rows.
+        # The findings tables register severity/zebra/hover row tags once at
+        # build time; re-configure them so a dark-mode toggle re-tints rows.
         for tree in self._trees():
             gui_theme.configure_severity_tags(tree)
             gui_theme.configure_zebra_tag(tree)
+            gui_theme.configure_hover_tag(tree)
         # tk.Text detail/help panes hold palette-fixed colors; refresh them too.
         for text in (getattr(self, "detail", None), getattr(self, "help_text", None)):
             if text is not None:
@@ -2181,7 +2252,7 @@ class App(tk.Tk):
         attribute, so it cannot ride along in _static_text_map.
         """
         for i, key in enumerate(("tab_scan", "tab_analysis", "tab_tools")):
-            self._notebook.tab(i, text=tr(key))
+            self._notebook.tab(i, text=_tab_label(key))
 
     def _retranslate_policy_segmented(self) -> None:
         """Re-label the policy segmented control after a language switch."""
