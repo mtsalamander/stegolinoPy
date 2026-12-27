@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-26 21:31
+Last updated: 2026-12-27 17:18
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -182,6 +182,13 @@ TABLE: dict[str, str] = {
     "connection_frame": "Connexion",
     "findings_frame": "Détections de protocole (double-clic sur une ligne pour inspecter)",
     "cve_frame": "CVE (double-clic sur une ligne pour tous les détails)",
+    "tab_scan": "Scan",
+    "tab_analysis": "Analyse",
+    "tab_tools": "Outils",
+    "tools_group_diagnostics": "Diagnostic",
+    "tools_group_visualizers": "Visualisation",
+    "tools_group_import_export": "Import / Export",
+    "tools_group_findings": "Détections",
     "cve_id_col": "ID CVE",
     "cve_score_col": "CVSS",
     "cve_status_col": "Statut NVD",

@@ -5,6 +5,21 @@ All notable changes to stegolinopy are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The main window is now a three-tab notebook (Scan / Analysis / Tools) so no
+  single page overflows a small screen: the Scan tab holds the connection card,
+  module checkboxes + start/stop, the findings tables, the details/help strip
+  and the activity canvas; the Analysis tab holds the hexdump + OSI layer tree
+  and is selected automatically when a finding is analyzed; the Tools tab
+  groups the tool buttons into labeled sections (Diagnostics / Visualizers /
+  Import-Export / Findings), each group wrapping independently to the window
+  width
+- Seven new translation keys (tab labels + tool-group titles), EN/DE/FR tables
+  stay key-symmetric (644 keys each)
+
 ## [0.2.0] - 2026-12-26
 
 First public release. Zero runtime dependencies (Python standard library only),

@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-26 21:31
+Last updated: 2026-12-27 17:18
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -35,9 +35,14 @@ Flow:
       the model, sorting and exports are unaffected. Right-click (or
       ctrl-click) a row for quick actions: analyze, copy, filter by that
       finding's severity/module/host.
-    - The scan control bar is two rows: module checkboxes + start/stop on top,
-      the tool buttons below. The tool row wraps into as many rows as the window
-      width requires (_relayout_tool_buttons), so no button is ever clipped.
+    - The main window is a three-tab notebook (Scan / Analysis / Tools): the
+      Scan tab holds the connection card, the module checkboxes + start/stop,
+      the findings tables, the details/help strip and the activity canvas; the
+      Analysis tab holds the hexdump + OSI layer tree and is selected
+      automatically whenever a finding is analyzed; the Tools tab holds the
+      tool buttons grouped into labeled sections. Each tool group wraps into
+      as many rows as its width requires (_relayout_tool_buttons), so no
+      button is ever clipped.
     - All user-facing strings go through tr(); the language dropdown swaps the
       language and _on_language_changed() re-renders every static label.
 """
@@ -376,11 +381,17 @@ class App(tk.Tk):
         self._scan_start = 0.0
         self._queue: queue.Queue = queue.Queue()
         self._static_text_map: list[tuple[Any, str]] = []
-        # Tool buttons are created unmanaged; _relayout_tool_buttons grids them
-        # into rows of however many fit the current window width, so none is
-        # ever clipped off the right edge.
-        self._tool_buttons: list[Any] = []
-        self._tool_cols = -1
+        # Tool buttons live on the Tools tab, grouped into labeled sections;
+        # each group's buttons are created unmanaged and _relayout_tool_buttons
+        # grids them into rows that fit the group's width, so none is ever
+        # clipped off the right edge.
+        self._tool_groups: list[tuple[ttk.Frame, list[Any]]] = []
+        self._tool_cols: list[int] = []
+        # Three-tab notebook (Scan / Analysis / Tools); the Analysis tab is
+        # re-selected automatically whenever a finding is analyzed. Both are
+        # created in _build_ui().
+        self._notebook: ttk.Notebook
+        self._tab_analysis: ttk.Frame
         self._sort_column: str | None = None
         self._sort_reverse = False
         # (table, placeholder-label) pairs; one placeholder per findings table.
@@ -424,8 +435,8 @@ class App(tk.Tk):
         self.progress.pack(side="right")
 
         # ---- scrollable page body --------------------------------------------
-        # All page content is packed into page.body so the whole window
-        # scrolls when it is taller than the window (mouse wheel or bar).
+        # The page body holds the top bar plus the three-tab notebook; the whole
+        # window scrolls when it is taller than the window (mouse wheel or bar).
         page = ScrollablePage(self)
         page.pack()
         self._page = page
@@ -481,8 +492,24 @@ class App(tk.Tk):
         self._static_text_map.append((theme_btn, "theme"))
         self._static_text_map.append((title, "window_title"))
 
+        # ---- three-tab notebook: Scan / Analysis / Tools -------------------------
+        # The main content is split across three tabs so no single page overflows
+        # a small screen: Scan holds everything a scan produces, Analysis holds
+        # the byte-level views (auto-selected when a finding is analyzed), Tools
+        # holds the tool buttons grouped into labeled sections.
+        notebook = ttk.Notebook(body)
+        notebook.pack(fill="both", expand=True)
+        self._notebook = notebook
+        tab_scan = ttk.Frame(notebook)
+        tab_analysis = ttk.Frame(notebook)
+        tab_tools = ttk.Frame(notebook)
+        notebook.add(tab_scan, text=tr("tab_scan"))
+        notebook.add(tab_analysis, text=tr("tab_analysis"))
+        notebook.add(tab_tools, text=tr("tab_tools"))
+        self._tab_analysis = tab_analysis
+
         # ---- connection card --------------------------------------------------
-        conn = ttk.LabelFrame(body, text=tr("connection_frame"), style="Card.TLabelframe")
+        conn = ttk.LabelFrame(tab_scan, text=tr("connection_frame"), style="Card.TLabelframe")
         conn.pack(fill="x", padx=8, pady=(4, 0))
         conn.columnconfigure(1, weight=3)
         conn.columnconfigure(3, weight=2)
@@ -630,14 +657,12 @@ class App(tk.Tk):
             side="left", padx=(8, 0)
         )
 
-        # ---- scan control bar: two rows so no button is ever clipped -----------
-        # Row 1 holds the module checkboxes (wrapped into rows of at most
-        # _MODULE_ROW_CAP) plus the primary scan actions; row 2 holds the tool
-        # buttons, which wrap into as many rows as the window width requires
-        # (_relayout_tool_buttons). Keeping the tools on their own full-width
-        # row is what guarantees every button stays on screen, whatever the
-        # registry size, the language, or the window width.
-        control = ttk.Frame(body, padding=(8, 4, 8, 0))
+        # ---- scan control bar: module checkboxes + primary scan actions ----------
+        # The module checkboxes wrap into balanced rows of at most
+        # _MODULE_ROW_CAP, so extra modules add grid rows (the abundant axis),
+        # never strip width. The tool buttons live on the Tools tab, grouped
+        # into labeled sections (built below).
+        control = ttk.Frame(tab_scan, padding=(8, 4, 8, 0))
         control.pack(fill="x")
         control_row = ttk.Frame(control)
         control_row.pack(fill="x")
@@ -686,35 +711,56 @@ class App(tk.Tk):
         self._static_text_map.append((self.start_btn, "start_scan"))
         self._static_text_map.append((self.stop_btn, "stop"))
 
-        # Row 2: the tool buttons. They are created unmanaged (do_pack=False);
-        # _relayout_tool_buttons grids them into rows that fit the window width.
-        tools = ttk.Frame(control)
-        tools.pack(fill="x", pady=(4, 0))
-        for label_key, command, tip_key in (
-            ("self_test", self._start_self_test, "help.self_test"),
-            ("run_tests", self._start_test_runner, "help.run_tests"),
-            ("flow", self._open_flow, "help.flow"),
-            ("pipeline", self._open_pipeline, "help.pipeline"),
-            ("osi_model", self._open_osi, "help.osi_model"),
-            ("analyze", self._analyze_selected, "help.analyze"),
-            ("clear", self._clear, "help.clear"),
-            ("export_json", self._export, "help.export_json"),
-            ("export_pcap", self._export_pcap, "help.export_pcap"),
-            ("export_csv", self._export_csv, "help.export_csv"),
-            ("export_html", self._export_html, "help.export_html"),
-            ("import_json", self._import_json, "help.import_json"),
-            ("import_pcap", self._import_pcap, "help.import_pcap"),
-            ("history", self._open_history, "help.history"),
+        # ---- Tools tab: tool buttons grouped into labeled sections --------------
+        # Each group is a titled card section; its buttons are created unmanaged
+        # (do_pack=False) and _relayout_tool_buttons grids them into rows that
+        # fit the group's width, so no button is ever clipped, whatever the
+        # registry size, the language, or the window width.
+        for group_key, specs in (
+            ("tools_group_diagnostics", (
+                ("self_test", self._start_self_test, "help.self_test"),
+                ("run_tests", self._start_test_runner, "help.run_tests"),
+            )),
+            ("tools_group_visualizers", (
+                ("flow", self._open_flow, "help.flow"),
+                ("pipeline", self._open_pipeline, "help.pipeline"),
+                ("osi_model", self._open_osi, "help.osi_model"),
+            )),
+            ("tools_group_import_export", (
+                ("export_json", self._export, "help.export_json"),
+                ("export_pcap", self._export_pcap, "help.export_pcap"),
+                ("export_csv", self._export_csv, "help.export_csv"),
+                ("export_html", self._export_html, "help.export_html"),
+                ("import_json", self._import_json, "help.import_json"),
+                ("import_pcap", self._import_pcap, "help.import_pcap"),
+            )),
+            ("tools_group_findings", (
+                ("analyze", self._analyze_selected, "help.analyze"),
+                ("clear", self._clear, "help.clear"),
+                ("history", self._open_history, "help.history"),
+            )),
         ):
-            btn = self._make_action_button(tools, _tool_label(label_key), "", command, tip_key, do_pack=False)
-            self._static_text_map.append((btn, label_key))
-            self._tool_buttons.append(btn)
-        tools.bind("<Configure>", self._relayout_tool_buttons)
+            group = ttk.LabelFrame(tab_tools, text=tr(group_key), style="Card.TLabelframe")
+            group.pack(fill="x", padx=8, pady=(4, 6))
+            # The group title is a translated static label like every other one.
+            self._static_text_map.append((group, group_key))
+            inner = ttk.Frame(group, style="Card.TFrame")
+            inner.pack(fill="x")
+            buttons = []
+            for label_key, command, tip_key in specs:
+                btn = self._make_action_button(
+                    inner, _tool_label(label_key), "", command, tip_key, do_pack=False
+                )
+                self._static_text_map.append((btn, label_key))
+                buttons.append(btn)
+            self._tool_groups.append((inner, buttons))
+            self._tool_cols.append(-1)
+            inner.bind("<Configure>", self._relayout_tool_buttons)
 
         # ---- findings tables -------------------------------------------------------
         # Two tables: protocol/scan findings on the left, CVE hits on the right.
         # Both share the _findings model and the severity tag palette.
-        tables = ttk.Frame(body)
+        tables = ttk.Frame(tab_scan)
         tables.pack(fill="both", expand=True, padx=8, pady=(4, 0))
         tables.columnconfigure(0, weight=3)
         tables.columnconfigure(1, weight=2)
@@ -754,9 +800,9 @@ class App(tk.Tk):
         self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
 
         # ---- bottom: compact inspector strip ---------------------------------------
-        # Details + help share one row; the protocol-analysis pane (hexdump +
-        # layer tree) fills the next. Keeps the findings table (the main content) tall.
-        bottom = ttk.Frame(body)
+        # Details + help share one row on the Scan tab; the protocol-analysis pane
+        # (hexdump + layer tree) lives on the Analysis tab instead.
+        bottom = ttk.Frame(tab_scan)
         bottom.pack(fill="x", padx=8, pady=(4, 0))
         bottom.columnconfigure(0, weight=3)
         bottom.columnconfigure(1, weight=2)
@@ -774,7 +820,8 @@ class App(tk.Tk):
                                  bg="#fffbeb", fg=gui_theme.TEXT_MUTED, relief="flat", highlightthickness=0)
         self.help_text.pack(fill="x", padx=4, pady=1)
 
-        analysis_row = ttk.Frame(body)
+        # ---- Analysis tab: hexdump + OSI layer tree --------------------------------
+        analysis_row = ttk.Frame(tab_analysis)
         analysis_row.pack(fill="x", padx=8, pady=(4, 0))
         analysis_row.columnconfigure(0, weight=3)
         analysis_row.columnconfigure(1, weight=2)
@@ -792,7 +839,7 @@ class App(tk.Tk):
         paned.add(self.hexdump_view, weight=1)
         paned.add(self.layer_tree, weight=1)
 
-        self.activity = ScanActivityCanvas(body, height=130)
+        self.activity = ScanActivityCanvas(tab_scan, height=130)
         self.activity.pack(fill="x", padx=8, pady=(4, 0))
         page.bind_scrollregion()
         # Show the empty-table placeholders immediately (the model starts empty).
@@ -925,45 +972,48 @@ class App(tk.Tk):
         return btn
 
     def _relayout_tool_buttons(self, event: tk.Event | None = None) -> None:
-        """Wrap the tool buttons into as few rows as the window width allows.
+        """Wrap every tool-button group into as few rows as its width allows.
 
-        The tools frame spans the full window width, so its width is the budget
-        every button has to fit into: each button is measured by its requested
-        width and buttons are gridded into rows of however many fit. Re-gridding
-        only when the column count changes keeps resize events from feeding
-        themselves in a loop — a re-grid that changes the frame height fires
-        <Configure> again, but the unchanged column count makes that a no-op.
-        Widths below 2 mean an unmapped window; leave the buttons unmanaged
-        until the first real <Configure>.
+        Each group's frame spans the full tab width, so its width is the budget
+        every button of that group has to fit into: each button is measured by
+        its requested width and the group's buttons are gridded into rows of
+        however many fit. A group is only re-gridded when its column count
+        changes, which keeps resize events from feeding themselves in a loop —
+        a re-grid that changes a frame's height fires <Configure> again, but the
+        unchanged column count makes that a no-op. Widths below 2 mean an
+        unmapped window; leave the buttons unmanaged until the first real
+        <Configure>.
         """
-        if not self._tool_buttons:
+        if not self._tool_groups:
             return
         if event is not None:
             width = event.width
         else:
             # No event (e.g. scheduled after a language switch): measure the
-            # frame the buttons live in. A destroyed window raises TclError.
+            # first group's frame — every group spans the same width. A
+            # destroyed window raises TclError.
             try:
-                width = self._tool_buttons[0].master.winfo_width()
+                width = self._tool_groups[0][0].winfo_width()
             except tk.TclError:
                 width = 0
         if width < 2:
             return
         gap = 6  # matches the grid cell padx between buttons
-        cols = 0
-        used = 0
-        for btn in self._tool_buttons:
-            need = used + btn.winfo_reqwidth() + gap
-            if cols and need > width:
-                break
-            cols += 1
-            used = need
-        cols = max(cols, 1)
-        if cols == self._tool_cols:
-            return
-        self._tool_cols = cols
-        for i, btn in enumerate(self._tool_buttons):
-            btn.grid(row=i // cols, column=i % cols, sticky="w", padx=(0, gap), pady=(0, 4))
+        for gi, (_frame, buttons) in enumerate(self._tool_groups):
+            cols = 0
+            used = 0
+            for btn in buttons:
+                need = used + btn.winfo_reqwidth() + gap
+                if cols and need > width:
+                    break
+                cols += 1
+                used = need
+            cols = max(cols, 1)
+            if cols == self._tool_cols[gi]:
+                continue
+            self._tool_cols[gi] = cols
+            for i, btn in enumerate(buttons):
+                btn.grid(row=i // cols, column=i % cols, sticky="w", padx=(0, gap), pady=(0, 4))
 
     def _set_start_enabled(self, enabled: bool) -> None:
         """Enable/disable the primary scan button (ttk .state vs CTk .configure)."""
@@ -1840,6 +1890,9 @@ class App(tk.Tk):
         else:
             self.hexdump_view.set_data(b"")
             self.layer_tree.set_data(b"", frames=finding.frames)
+        # The byte-level views live on the Analysis tab: bring it to the front so
+        # the user actually sees the analysis they just triggered.
+        self._notebook.select(self._tab_analysis)
 
     def _clear(self) -> None:
         for tree in self._trees():
@@ -2089,10 +2142,20 @@ class App(tk.Tk):
             # dropdown does not snap back to the OS language after a manual pick.
             self._lang_box.set(language_name(get_language()))
         self._retranslate_policy_segmented()
+        self._retranslate_notebook_tabs()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
         self._refresh_severity_combo()
         self._render_rows()
+
+    def _retranslate_notebook_tabs(self) -> None:
+        """Re-label the three notebook tabs after a language switch.
+
+        Notebook tab text is configured via notebook.tab(), not a widget
+        attribute, so it cannot ride along in _static_text_map.
+        """
+        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_tools")):
+            self._notebook.tab(i, text=tr(key))
 
     def _retranslate_policy_segmented(self) -> None:
         """Re-label the policy segmented control after a language switch."""

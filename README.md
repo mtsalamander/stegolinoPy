@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-26 21:38
+Last updated: 2026-12-27 17:18
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -178,6 +178,12 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 
 Features:
 
+- **Three-tab main window** — the Scan tab holds the connection card, module
+  checkboxes + start/stop, the findings tables, the details/help strip and the
+  activity canvas; the Analysis tab holds the hexdump + OSI layer tree and is
+  selected automatically when a finding is analyzed; the Tools tab groups the
+  tool buttons into labeled sections (Diagnostics / Visualizers / Import-Export /
+  Findings), so no single page overflows a small screen
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports (55 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
@@ -261,7 +267,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (637 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric (644 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 

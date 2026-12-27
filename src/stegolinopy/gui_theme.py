@@ -1,5 +1,5 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-27 17:18
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
@@ -383,6 +383,21 @@ def apply_theme() -> ttk.Style:
 
     # --- paned --------------------------------------------------------------------------
     style.configure("TPanedwindow", background=BG)
+
+    # --- notebook -------------------------------------------------------------------------
+    # Tab strip that blends into the window background; the selected tab takes
+    # the card color so the active page reads as one continuous card surface.
+    style.configure(
+        "TNotebook", background=BG, borderwidth=0, tabmargins=(2, 6, 2, 0),
+    )
+    style.configure(
+        "TNotebook.Tab", background=ROW_HOVER, foreground=TEXT_MUTED,
+        borderwidth=0, padding=(16, 5), font=FONT_SMALL,
+    )
+    style.map(
+        "TNotebook.Tab",
+        background=[("selected", CARD)], foreground=[("selected", ACCENT_DARK)],
+    )
 
     return style
 

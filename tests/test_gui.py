@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-26 22:59
+Last updated: 2026-12-27 17:18
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -42,6 +42,7 @@ import time
 import tkinter as tk
 import types
 from pathlib import Path
+from tkinter import ttk
 
 import pytest
 
@@ -369,26 +370,100 @@ def test_static_text_map_tracks_the_tool_buttons() -> None:
 
 
 def test_tool_button_row_wraps_to_fit_the_window_width() -> None:
-    """The tool row re-grids into more rows when the window gets narrow.
+    """Each tool group re-grids into more rows when the window gets narrow.
 
     Regression guard for the clipped-button bug: on a narrow window the
     buttons must wrap onto extra grid rows instead of being cut off at the
-    right edge, and on a wide window they must collapse back onto one row.
+    right edge, and on a wide window they must collapse back onto one row
+    per group.
     """
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        assert app._tool_buttons, "no tool buttons were created"
-        # Narrow window: the row must wrap onto multiple grid rows.
+        buttons = [btn for _frame, group in app._tool_groups for btn in group]
+        assert buttons, "no tool buttons were created"
+        # Narrow window: the groups must wrap onto multiple grid rows.
         app._relayout_tool_buttons(types.SimpleNamespace(width=320))
-        rows = {btn.grid_info().get("row") for btn in app._tool_buttons}
+        rows = {btn.grid_info().get("row") for btn in buttons}
         assert len(rows) > 1, "narrow window did not wrap the tool buttons"
-        assert all(btn.grid_info() for btn in app._tool_buttons)
-        # Very wide window: everything collapses back onto a single row.
+        assert all(btn.grid_info() for btn in buttons)
+        # Very wide window: every group collapses back onto a single row.
         app._relayout_tool_buttons(types.SimpleNamespace(width=100_000))
-        rows = {btn.grid_info().get("row") for btn in app._tool_buttons}
+        rows = {btn.grid_info().get("row") for btn in buttons}
         assert rows == {0}
         # An unmapped-window Configure event (width 1) is ignored, not crashed on.
         app._relayout_tool_buttons(types.SimpleNamespace(width=1))
+    finally:
+        app._on_close()
+
+
+def test_notebook_has_three_translated_tabs() -> None:
+    """The main window splits its content into Scan / Analysis / Tools tabs."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        nb = app._notebook
+        assert nb.index("end") == 3, "expected exactly three notebook tabs"
+        texts = [nb.tab(i, "text") for i in range(3)]
+        assert texts == [i18n.tr("tab_scan"), i18n.tr("tab_analysis"), i18n.tr("tab_tools")]
+        i18n.set_language("de")
+        assert [nb.tab(i, "text") for i in range(3)] == [
+            DE_TABLE["tab_scan"], DE_TABLE["tab_analysis"], DE_TABLE["tab_tools"],
+        ]
+        i18n.set_language("en")
+        assert [nb.tab(i, "text") for i in range(3)] == [
+            EN_TABLE["tab_scan"], EN_TABLE["tab_analysis"], EN_TABLE["tab_tools"],
+        ]
+    finally:
+        app._on_close()
+
+
+def test_tools_tab_groups_every_tool_button() -> None:
+    """The Tools tab holds all tool buttons in four labeled sections."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        groups = app._tool_groups
+        assert len(groups) == 4, "expected four tool-button groups"
+        buttons = [btn for _frame, group in groups for btn in group]
+        assert len(buttons) == 14, "expected the fourteen tool buttons"
+        # Every group frame is a titled card section whose title re-renders.
+        for frame, _group in groups:
+            assert isinstance(frame.master, ttk.LabelFrame)
+            assert str(frame.master.cget("text")), "a tool group has no title"
+        i18n.set_language("de")
+        for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
+                          "tools_group_import_export", "tools_group_findings"):
+            assert static_widget(app, group_key).cget("text") == DE_TABLE[group_key]
+        i18n.set_language("en")
+        for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
+                          "tools_group_import_export", "tools_group_findings"):
+            assert static_widget(app, group_key).cget("text") == EN_TABLE[group_key]
+    finally:
+        app._on_close()
+
+
+def test_analyzing_a_finding_switches_to_the_analysis_tab() -> None:
+    """Double-clicking a protocol finding brings the Analysis tab to the front."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        nb = app._notebook
+        assert nb.index(nb.select()) == 0, "the Scan tab starts selected"
+        app._on_finding(finding("portscan", capture=b"\x00\x01\x02\x03"))
+        app.tree.selection_set(app.tree.get_children()[0])
+        app._analyze_selected()
+        assert nb.index(nb.select()) == 1, "analysis did not select the Analysis tab"
+    finally:
+        app._on_close()
+
+
+def test_cve_analysis_opens_a_window_and_stays_on_the_scan_tab() -> None:
+    """The CVE path opens its own detail window; the tab selection is untouched."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5,
+                                                      "status": "Analyzed"}}))
+        app.cve_tree.selection_set(app.cve_tree.get_children()[0])
+        app._analyze_selected()
+        assert app._notebook.index(app._notebook.select()) == 0, "the Scan tab must stay selected"
+        assert len(toplevels(app)) == 1, "the CVE detail window must open"
     finally:
         app._on_close()
 

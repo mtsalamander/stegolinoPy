@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-26 21:38
+Last updated: 2026-12-27 17:18
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -218,7 +218,7 @@ The CLI records real scans too (not `--self-test`). Capture bytes and frames are
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (637 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (644 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
 
 ## Protocol dataflow animation
 
