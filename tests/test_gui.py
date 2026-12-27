@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 17:56
+Last updated: 2026-12-27 18:02
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -107,7 +107,7 @@ def _clean_state():
     theme_before = len(gui_theme._theme_observers)
     pages_before = len(gui_scroll._pages)
     i18n.set_language("en")
-    gui_theme.set_dark_mode(False)
+    gui_theme.set_dark_mode(True)
     _OPEN_APPS.clear()
     yield
     # Close every main window this test opened, whatever happened inside it.
@@ -116,7 +116,7 @@ def _clean_state():
         with contextlib.suppress(Exception):
             app._on_close()
     i18n.set_language("en")
-    gui_theme.set_dark_mode(False)
+    gui_theme.set_dark_mode(True)
     assert len(i18n._observers) == lang_before, "a window leaked an i18n observer"
     assert len(gui_theme._theme_observers) == theme_before, "a window leaked a theme observer"
     assert len(gui_scroll._pages) == pages_before, "a ScrollablePage leaked"
@@ -269,15 +269,22 @@ def test_ttk_fallback_path_runs_end_to_end() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_light_palette_is_the_default() -> None:
+def test_dark_palette_is_the_default() -> None:
+    """The app ships dark-first: a network scanner's native habitat."""
+    assert gui_theme.is_dark() is True
+    assert gui_theme.BG == "#0f172a"
+    assert gui_theme.CARD == "#1e293b"
+    assert gui_theme.ACCENT == "#6366f1"
+    assert gui_theme.DANGER == "#f43f5e"
+
+
+def test_dark_palette_swaps_globals_in_place() -> None:
+    gui_theme.set_dark_mode(False)  # leave the shipped dark default first
     assert gui_theme.is_dark() is False
     assert gui_theme.BG == "#f8fafc"
     assert gui_theme.CARD == "#ffffff"
     assert gui_theme.ACCENT == "#4f46e5"
     assert gui_theme.DANGER == "#e11d48"
-
-
-def test_dark_palette_swaps_globals_in_place() -> None:
     gui_theme.set_dark_mode(True)
     assert gui_theme.is_dark() is True
     assert gui_theme.BG == "#0f172a"
@@ -286,7 +293,6 @@ def test_dark_palette_swaps_globals_in_place() -> None:
     assert gui_theme.DANGER == "#f43f5e"
     assert gui_theme.SEVERITY_COLORS["info"] == "#4ade80"
     assert gui_theme.SEVERITY_TINTS["high"] == "#450a0a"
-    gui_theme.set_dark_mode(False)
 
 
 def test_fixed_colors_survive_both_palettes() -> None:
@@ -308,16 +314,17 @@ def test_toggle_dark_mode_round_trips_and_notifies_observers() -> None:
         gui_theme.toggle_dark_mode()
     finally:
         gui_theme.remove_theme_observer(observer)
-    assert seen == [True, False, True]
-    assert gui_theme.is_dark() is True
+    assert seen == [False, True, False]
+    assert gui_theme.is_dark() is False
 
 
 def test_dark_palette_survives_repeated_toggles() -> None:
+    was_dark = gui_theme.is_dark()
     for _ in range(5):
         gui_theme.toggle_dark_mode()
-    assert gui_theme.BG == "#0f172a"
-    gui_theme.set_dark_mode(False)
-    assert gui_theme.BG == "#f8fafc"
+    assert gui_theme.is_dark() is not was_dark  # odd number of flips
+    gui_theme.set_dark_mode(was_dark)
+    assert gui_theme.is_dark() is was_dark
 
 
 def test_mix_blends_two_colors() -> None:
@@ -329,13 +336,13 @@ def test_mix_blends_two_colors() -> None:
 def test_theme_observer_flips_the_main_window_palette() -> None:
     app, _box = make_app(pytest.MonkeyPatch())
     try:
+        assert app.cget("bg") == "#0f172a"  # shipped dark default
+        gui_theme.set_dark_mode(False)
+        app.update_idletasks()
         assert app.cget("bg") == "#f8fafc"
         gui_theme.set_dark_mode(True)
         app.update_idletasks()
         assert app.cget("bg") == "#0f172a"
-        gui_theme.set_dark_mode(False)
-        app.update_idletasks()
-        assert app.cget("bg") == "#f8fafc"
     finally:
         app._on_close()
 
@@ -1733,7 +1740,8 @@ def test_dark_toggle_retints_every_table_without_manual_configure() -> None:
     """Bug #3 regression: the theme observer re-tints all tables by itself."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        # Light palette: severity/zebra tags carry the light-mode colors.
+        # Starting palette (dark by default): severity/zebra tags carry the
+        # active-mode colors.
         light = app.tree.tag_configure("high")
         assert light["foreground"] == gui_theme.SEVERITY_COLORS["high"]
         assert light["background"] == gui_theme.SEVERITY_TINTS["high"]

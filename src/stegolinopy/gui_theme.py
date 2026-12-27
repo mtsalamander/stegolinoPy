@@ -1,11 +1,12 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
-Last updated: 2026-12-27 17:18
+Last updated: 2026-12-27 18:02
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
     every window (main window, flow, analysis, OSI explorer). Keeps the
     front ends from hard-coding colors and gives the UI a consistent,
-    modern look: rounded CTk cards and buttons, a light modern palette,
+    modern look: rounded CTk cards and buttons, a dark-first modern
+    palette,
     severity-tinted tree rows, striped tables, and structured section
     headers. Supports a light/dark palette switch (set_dark_mode) that
     live-updates every open window. The scope colors used by the flow
@@ -49,7 +50,9 @@ except ImportError:
 # --- palette -----------------------------------------------------------------
 # Active palette (module globals; swapped in place by set_dark_mode so every
 # `gui_theme.X` reference in any module sees the new values immediately).
-_DARK = False
+# The app ships dark-first — a network scanner's native habitat — and the
+# theme toggle flips to the light counterpart.
+_DARK = True
 
 BG = "#f8fafc"           # window background (cool neutral)
 CARD = "#ffffff"          # card / section background
@@ -182,6 +185,16 @@ _FIXED_COLORS: dict[str, str] = {
     "ACCENT_TEXT": "#ffffff",   # white text on accent/danger fills, both modes
     "DANGER_TEXT": "#ffffff",
 }
+
+# Ship dark-first: swap the module globals to the dark counterparts once at
+# import time (the same in-place swap set_dark_mode() performs, minus the
+# re-style and observer notification, which need live widgets). The plain
+# assignments at the top of this file stay the light values — _LIGHT_PALETTE
+# captured them before the swap, so both palettes remain fully available.
+for _name, _value in _DARK_PALETTE.items():
+    if _name in _FIXED_COLORS:
+        continue
+    globals()[_name] = _value
 
 _UI_FONTS_READY = False
 
