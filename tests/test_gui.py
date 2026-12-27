@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 18:24
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -572,6 +572,71 @@ def test_hero_banner_follows_theme_and_language() -> None:
         assert len(calls) > 1, "language switch repaints the tagline"
         i18n.set_language("en")
         assert len(calls) > 2, "switching back repaints again"
+    finally:
+        app._on_close()
+
+
+def test_severity_chips_paint_counts_and_click_toggles_the_filter() -> None:
+    """Standalone pills: counts render per severity; a click reports its tag."""
+    from stegolinopy.gui_common import SeverityChips
+
+    clicks: list[str] = []
+    root = tk.Tk()
+    root.geometry("480x80+50+50")
+    try:
+        chips = SeverityChips(root, clicks.append)
+        chips.pack(fill="x")
+        root.update_idletasks()
+        chips.update_counts({"info": 1, "high": 3})
+        assert chips.counts() == {"info": 1, "low": 0, "medium": 0, "high": 3}
+        texts = [chips.itemcget(i, "text") for i in chips.find_all()
+                 if chips.type(i) == "text"]
+        assert "info 1" in texts and "high 3" in texts, "one pill per severity"
+        # click the first pill -> the callback receives its severity tag
+        x0, y0, x1, y1 = chips.bbox(chips.find_all()[0])
+        chips._on_press(types.SimpleNamespace(x=(x0 + x1) // 2, y=(y0 + y1) // 2))
+        assert clicks == ["info"]
+    finally:
+        root.destroy()
+
+
+def test_chip_dashboard_tracks_the_findings_model() -> None:
+    """Pills follow the model; clicking one filters the tables, again clears."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._on_finding(finding("tls", severity="high"))
+        app._on_finding(finding("tls", severity="high"))
+        app._on_finding(finding("dns", severity="low"))
+        assert app._sev_chips.counts() == {"info": 0, "low": 1, "medium": 0, "high": 2}
+        app._toggle_severity_chip("high")
+        assert app._severity_filter == "high"
+        assert len(app.tree.get_children()) == 2, "only the high rows stay visible"
+        app._toggle_severity_chip("high")
+        assert app._severity_filter == ""
+        assert len(app.tree.get_children()) == 3, "the clear click restores every row"
+    finally:
+        app._on_close()
+
+
+def test_activity_canvas_sparklines_findings_over_time() -> None:
+    """The gallop strip draws a findings-count line once samples accumulate."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        canvas = app.activity
+        canvas._redraw()
+        assert not any(canvas.type(i) == "line" for i in canvas.find_all()), \
+            "no sparkline before a scan"
+        canvas.start()
+        for count in (0, 2, 5, 9):
+            canvas.update_counts(count)
+            canvas._pump()
+        canvas.stop()
+        assert any(canvas.type(i) == "line" for i in canvas.find_all()), \
+            "the sparkline appears once findings accumulate"
+        canvas._samples = []
+        canvas._redraw()
+        assert not any(canvas.type(i) == "line" for i in canvas.find_all()), \
+            "the sparkline clears with the samples"
     finally:
         app._on_close()
 

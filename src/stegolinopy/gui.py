@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 18:24
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -76,7 +76,7 @@ from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, is_private, p
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
-from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, set_text
+from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, SeverityChips, set_text
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
@@ -800,6 +800,10 @@ class App(tk.Tk):
         gui_theme.add_tooltip(self._sev_combo, tr("help.filter_findings"))
         self._filter_var.trace_add("write", self._on_filter_var_changed)
         self._sev_filter_var.trace_add("write", self._on_severity_var_changed)
+        # Live severity dashboard on the right of the filter bar: clicking a
+        # pill narrows the tables to that severity (click again to clear).
+        self._sev_chips = SeverityChips(filter_row, self._toggle_severity_chip)
+        self._sev_chips.pack(side="right", padx=(8, 0))
 
         self.tree = self._make_findings_table(tables, COLUMNS, tr("findings_frame"))
         self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
@@ -1303,6 +1307,12 @@ class App(tk.Tk):
         """
         for tree in self._trees():
             tree.delete(*tree.get_children())
+        # Keep the severity dashboard in sync with the model (before the
+        # empty-model early return, so the pills zero out with the tables).
+        self._sev_chips.update_counts(
+            {s: sum(1 for f in self._findings if f.severity == s)
+             for s in SeverityChips.SEVERITIES}
+        )
         self._update_empty_placeholders()
         if not self._findings:
             return
@@ -1455,6 +1465,13 @@ class App(tk.Tk):
     def _set_severity_filter(self, severity: str) -> None:
         """Context menu: narrow to one severity (the trace applies it)."""
         self._sev_filter_var.set(severity)
+
+    def _toggle_severity_chip(self, severity: str) -> None:
+        """Dashboard pill click: narrow to that severity, or back to all."""
+        if self._severity_filter == severity:
+            self._sev_filter_var.set(tr("filter_severity_all"))
+        else:
+            self._sev_filter_var.set(severity)
 
     def _on_finding(self, finding: Finding) -> None:
         self._findings.append(finding)
@@ -2100,6 +2117,8 @@ class App(tk.Tk):
         """Re-read the active palette into this window's widgets."""
         self.configure(bg=gui_theme.BG)
         self._banner.redraw()  # gradient follows ACCENT/ACCENT_2 of the new palette
+        self._sev_chips.configure(bg=gui_theme.BG)
+        self._sev_chips.redraw()  # pill tints follow SEVERITY_TINTS of the new palette
         # The findings tables register severity/zebra row tags once at build
         # time; re-configure them so a dark-mode toggle re-tints the rows.
         for tree in self._trees():

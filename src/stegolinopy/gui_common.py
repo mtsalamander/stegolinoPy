@@ -1,5 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-27 18:12
+Last updated: 2026-12-27 18:24
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -26,6 +26,7 @@ Flow:
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
 from typing import Any
 
@@ -155,6 +156,8 @@ class ScanActivityCanvas(tk.Canvas):
         self._phase = 0
         self._findings = 0
         self._progress = 0.0
+        #: findings count per animation tick — the sparkline's time series
+        self._samples: list[int] = []
         self.bind("<Configure>", lambda _e: self._redraw())
 
     # ------------------------------------------------------------- lifecycle --
@@ -165,6 +168,7 @@ class ScanActivityCanvas(tk.Canvas):
         self._active = True
         self._frame = 0
         self._phase = 0
+        self._samples = []
         self._pump()
 
     def stop(self) -> None:
@@ -187,6 +191,10 @@ class ScanActivityCanvas(tk.Canvas):
             return
         self._frame = (self._frame + 1) % gui_mascot.frame_count()
         self._phase = (self._phase + 1) % 60
+        # One sparkline sample per tick; keep the most recent window only.
+        self._samples.append(self._findings)
+        if len(self._samples) > 120:
+            self._samples = self._samples[-120:]
         self._redraw()
         self.after(140, self._pump)
 
@@ -240,6 +248,25 @@ class ScanActivityCanvas(tk.Canvas):
             + (tr("stego_scanning") if self._active else ""),
             fill="#eceff1", font=("TkDefaultFont", 9, "bold"),
         )
+        # findings-over-time sparkline riding just above the progress bar
+        if len(self._samples) >= 2 and max(self._samples) > 0:
+            self._draw_sparkline(bar_x0, bar_y - 4, bar_x1)
+
+    def _draw_sparkline(self, x0: int, baseline: int, x1: int) -> None:
+        """Findings-count-over-time as a bright line above the progress bar.
+
+        Samples come from the animation ticks; the tallest sample sets the
+        scale, so the line always grows from the baseline as findings arrive.
+        """
+        samples = self._samples[-120:]
+        top = max(samples)
+        span = max(1, len(samples) - 1)
+        height = 22
+        points: list[int] = []
+        for i, value in enumerate(samples):
+            points.append(x0 + int((x1 - x0) * i / span))
+            points.append(baseline - int(height * value / top))
+        self.create_line(*points, fill="#4fc3f7", width=2)
 
 
 class HeroBanner(tk.Canvas):
@@ -312,3 +339,62 @@ class HeroBanner(tk.Canvas):
                               fill="#ffffff", outline="")
         self.create_text(chip_cx, h // 2, text=f"v{__version__}", anchor="center",
                          fill=gui_theme.ACCENT, font=("TkDefaultFont", 9, "bold"))
+
+
+class SeverityChips(tk.Canvas):
+    """Live severity dashboard: one clickable pill per severity level.
+
+    Each pill shows the current findings count for one severity level, tinted
+    with the palette's severity tint and outlined in the severity color, so
+    the dashboard follows the theme like the tables do. Clicking a pill asks
+    the owner to narrow the findings tables to that severity (clicking the
+    active pill clears the filter again). Colors are read from gui_theme at
+    draw time; the owner re-configures bg and calls redraw() from its theme
+    observer.
+    """
+
+    SEVERITIES: tuple[str, ...] = ("info", "low", "medium", "high")
+
+    def __init__(self, master, on_click: Callable[[str], None], **kwargs):
+        super().__init__(master, height=30, highlightthickness=0, bg=gui_theme.BG, **kwargs)
+        self._on_click = on_click
+        self._counts: dict[str, int] = dict.fromkeys(self.SEVERITIES, 0)
+        self.bind("<Button-1>", self._on_press)
+        self.bind("<Configure>", lambda _e: self.redraw())
+        # hand cursor while over a pill (tag bindings apply to future items too)
+        self.tag_bind("chip", "<Enter>", lambda _e: self.configure(cursor="hand2"))
+        self.tag_bind("chip", "<Leave>", lambda _e: self.configure(cursor="arrow"))
+
+    def counts(self) -> dict[str, int]:
+        """The live per-severity counts the pills display."""
+        return dict(self._counts)
+
+    def update_counts(self, counts: dict[str, int]) -> None:
+        """Set the per-severity counts and repaint."""
+        self._counts = {s: int(counts.get(s, 0)) for s in self.SEVERITIES}
+        self.redraw()
+
+    def _on_press(self, event: tk.Event) -> None:
+        """Click on a pill: report that severity to the owner (first hit wins)."""
+        for item in self.find_overlapping(event.x, event.y, event.x, event.y):
+            for tag in self.gettags(item):
+                if tag in self.SEVERITIES:
+                    self._on_click(tag)
+                    return
+
+    def redraw(self) -> None:
+        self.delete("all")
+        w = self.winfo_width()
+        h = max(self.winfo_height(), 20)
+        if w <= 1:
+            return  # not mapped yet; <Configure> will fire then
+        x = 4
+        for sev in self.SEVERITIES:
+            color = gui_theme.SEVERITY_COLORS[sev]
+            tint = gui_theme.SEVERITY_TINTS[sev]
+            label = f"{sev} {self._counts[sev]}"
+            chip_w = max(72, len(label) * 7 + 30)
+            self.create_rectangle(x, 3, x + chip_w, h - 3, fill=tint, outline=color)
+            self.create_text(x + chip_w // 2, h // 2, text=label, fill=color,
+                            font=gui_theme.FONT_SMALL, tags=("chip", sev))
+            x += chip_w + 8
