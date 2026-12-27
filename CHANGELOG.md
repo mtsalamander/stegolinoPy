@@ -24,8 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tables to that severity, clicking the active pill clears the filter
 - Findings-over-time sparkline above the activity canvas progress bar, sampled
   once per animation tick (window capped at 120 samples)
-- Emoji tab icons (📡 Scan / 🔬 Analysis / 🧰 Tools) and a row hover tint in
-  both findings tables
+- Emoji tab icons (📡 Scan / 🔬 Analysis / 🛡 CVE / 🧰 Tools) and a row hover
+  tint in both findings tables
+- CVE dashboard tab (`gui_cve.py`): a gradient hero banner with the shield
+  glyph, a tagline and four clickable severity badges (click one to narrow the
+  tables, click the active one to clear), the CVE table moved off the Scan tab,
+  and an inline record pane that mirrors the selected CVE row — the popup
+  window and the pane render through one shared field builder, so they can
+  never drift apart
 - CLI scan-history access: `--history-list` / `--history-limit` print the
   recent recorded runs (text table or `--format json`), and
   `--history-diff OLD NEW` prints what the newer run added and what it
@@ -38,16 +44,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raw KEXINIT binary-packet frame (length header + payload), so the Analysis
   tab hexdump shows real SSH transport bytes next to the ASCII banner
 
-- The main window is now a three-tab notebook (Scan / Analysis / Tools) so no
-  single page overflows a small screen: the Scan tab holds the connection card,
-  module checkboxes + start/stop, the findings tables, the details/help strip
-  and the activity canvas; the Analysis tab holds the hexdump + OSI layer tree
-  and is selected automatically when a finding is analyzed; the Tools tab
+- The main window is now a four-tab notebook (Scan / Analysis / CVE / Tools) so
+  no single page overflows a small screen: the Scan tab holds the connection
+  card, module checkboxes + start/stop, the protocol-findings table, the
+  details/help strip and the activity canvas; the Analysis tab holds the
+  hexdump + OSI layer tree and is selected automatically when a finding is
+  analyzed; the CVE tab is the new CVE dashboard (see Added); the Tools tab
   groups the tool buttons into labeled sections (Diagnostics / Visualizers /
   Import-Export / Findings), each group wrapping independently to the window
   width
-- Seven new translation keys (tab labels + tool-group titles), EN/DE/FR tables
-  stay key-symmetric (645 keys each)
+- Ten new translation keys (tab labels + tool-group titles + CVE tab), EN/DE/FR
+  tables stay key-symmetric (652 keys each)
 
 ### Fixed
 

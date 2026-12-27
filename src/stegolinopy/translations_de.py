@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-27 20:50
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -172,6 +172,9 @@ TABLE: dict[str, str] = {
     "tab_scan": "Scan",
     "tab_analysis": "Analyse",
     "tab_tools": "Werkzeuge",
+    "tab_cve": "CVE",
+    "cve.hero.tagline": "Jeder Befund, abgeglichen mit dem CVE-Katalog",
+    "cve.pane.select_hint": "Wähle eine CVE-Zeile, um ihren Datensatz hier anzusehen.",
     "tools_group_diagnostics": "Diagnose",
     "tools_group_visualizers": "Visualisierung",
     "tools_group_import_export": "Import / Export",

@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 19:42
+Last updated: 2026-12-27 20:50
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -437,25 +437,107 @@ def test_tool_button_row_wraps_to_fit_the_window_width() -> None:
         app._on_close()
 
 
-def test_notebook_has_three_translated_tabs() -> None:
-    """The main window splits its content into Scan / Analysis / Tools tabs."""
+def test_notebook_has_four_translated_tabs() -> None:
+    """The main window splits its content into Scan / Analysis / CVE / Tools tabs."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         nb = app._notebook
-        assert nb.index("end") == 3, "expected exactly three notebook tabs"
-        keys = ("tab_scan", "tab_analysis", "tab_tools")
-        texts = [nb.tab(i, "text") for i in range(3)]
+        assert nb.index("end") == 4, "expected exactly four notebook tabs"
+        keys = ("tab_scan", "tab_analysis", "tab_cve", "tab_tools")
+        texts = [nb.tab(i, "text") for i in range(4)]
         assert texts == [gui._tab_label(k) for k in keys]
         assert all(t.startswith(gui._TAB_ICON[k]) for t, k in zip(texts, keys, strict=True)), \
             "every tab carries its emoji glyph"
         i18n.set_language("de")
-        assert [nb.tab(i, "text") for i in range(3)] == [
+        assert [nb.tab(i, "text") for i in range(4)] == [
             f"{gui._TAB_ICON[k]} {DE_TABLE[k]}" for k in keys
         ]
         i18n.set_language("en")
-        assert [nb.tab(i, "text") for i in range(3)] == [
+        assert [nb.tab(i, "text") for i in range(4)] == [
             f"{gui._TAB_ICON[k]} {EN_TABLE[k]}" for k in keys
         ]
+    finally:
+        app._on_close()
+
+
+def test_cve_hero_badges_click_filters_the_tables() -> None:
+    """Standalone hero: tagline + one badge per severity; a click reports it."""
+    from stegolinopy.gui_cve import CveHeroBanner
+
+    clicks: list[str] = []
+    root = tk.Tk()
+    root.geometry("480x120+50+50")
+    try:
+        hero = CveHeroBanner(root, clicks.append)
+        hero.pack(fill="x")
+        root.update_idletasks()
+        hero.redraw()
+        texts = [hero.itemcget(i, "text") for i in hero.find_all()
+                 if hero.type(i) == "text"]
+        assert i18n.tr("cve.hero.tagline") in texts, "tagline on the hero"
+        for sev in ("high", "medium", "low", "info"):
+            assert sev in texts, "one badge per severity"
+        # click the high badge -> the callback receives its severity
+        badge = next(i for i in hero.find_all()
+                     if hero.type(i) == "rectangle" and "high" in hero.gettags(i))
+        x0, y0, x1, y1 = hero.bbox(badge)
+        hero._on_press(types.SimpleNamespace(x=(x0 + x1) // 2, y=(y0 + y1) // 2))
+        assert clicks == ["high"], "the badge click reports its severity"
+        # the active badge carries a white ring; set_active repaints it
+        hero.set_active("high")
+        rings = [i for i in hero.find_all()
+                 if hero.type(i) == "rectangle" and hero.itemcget(i, "outline") == "#ffffff"]
+        assert len(rings) == 1, "exactly one badge is ringed while active"
+        hero.set_active("")
+    finally:
+        root.destroy()
+
+
+def test_cve_hero_and_pane_follow_theme_and_language() -> None:
+    """Theme flip and language switch repaint the CVE hero and re-render the pane."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        calls: list[int] = []
+        app._cve_hero.redraw = lambda: calls.append(1)  # type: ignore[method-assign]
+        gui_theme.set_dark_mode(False)
+        assert calls, "theme flip repaints the CVE hero"
+        i18n.set_language("de")
+        assert len(calls) > 1, "language switch repaints the hero tagline"
+        # the pane hint label follows the language (its text is render-time)
+        assert app.cve_pane._hint.cget("text") == i18n.tr("cve.pane.select_hint")
+        i18n.set_language("en")
+        assert app.cve_pane._hint.cget("text") == i18n.tr("cve.pane.select_hint")
+    finally:
+        app._on_close()
+
+
+def test_cve_pane_tracks_the_selected_cve_finding() -> None:
+    """The inline pane mirrors the CVE selection; Clear resets it to the hint."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        assert app.cve_pane._hint.cget("text") == i18n.tr("cve.pane.select_hint")
+        hit = finding("cve", severity="high",
+                      data={"cve": {"id": "CVE-7", "base_score": 9.1, "status": "listed"}})
+        app._on_finding(hit)
+        app.update_idletasks()
+        app.cve_tree.selection_set(app.cve_tree.get_children()[0])
+        app._on_row_select(None)
+        texts: list[str] = []
+
+        def walk(widget) -> None:
+            for child in widget.winfo_children():
+                try:
+                    texts.append(str(child.cget("text")))
+                except tk.TclError:
+                    pass  # container frames carry no text option
+                walk(child)
+
+        walk(app.cve_pane)
+        assert "CVE-7" in texts, "the CVE id value shows in the pane"
+        assert app.cve_pane._hint.winfo_manager() == "", "the hint steps aside"
+        assert len(toplevels(app)) == 1, "the detail popup still opens on selection"
+        app._clear()
+        assert app.cve_pane._hint.winfo_manager() == "pack", "Clear restores the hint"
     finally:
         app._on_close()
 

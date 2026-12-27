@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 19:47
+Last updated: 2026-12-27 20:50
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -35,14 +35,16 @@ Flow:
       the model, sorting and exports are unaffected. Right-click (or
       ctrl-click) a row for quick actions: analyze, copy, filter by that
       finding's severity/module/host.
-    - The main window is a three-tab notebook (Scan / Analysis / Tools): the
-      Scan tab holds the connection card, the module checkboxes + start/stop,
-      the findings tables, the details/help strip and the activity canvas; the
-      Analysis tab holds the hexdump + OSI layer tree and is selected
-      automatically whenever a finding is analyzed; the Tools tab holds the
-      tool buttons grouped into labeled sections. Each tool group wraps into
-      as many rows as its width requires (_relayout_tool_buttons), so no
-      button is ever clipped.
+    - The main window is a four-tab notebook (Scan / Analysis / CVE / Tools):
+      the Scan tab holds the connection card, the module checkboxes +
+      start/stop, the protocol-findings table, the details/help strip and the
+      activity canvas; the Analysis tab holds the hexdump + OSI layer tree and
+      is selected automatically whenever a finding is analyzed; the CVE tab is
+      the CVE dashboard (gui_cve: hero banner with severity badges, the CVE
+      table, an inline record pane); the Tools tab holds the tool buttons
+      grouped into labeled sections. Each tool group wraps into as many rows
+      as its width requires (_relayout_tool_buttons), so no button is ever
+      clipped.
     - All user-facing strings go through tr(); the language dropdown swaps the
       language and _on_language_changed() re-renders every static label.
 """
@@ -77,6 +79,7 @@ from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
 from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, SeverityChips, set_text
+from stegolinopy.gui_cve import CveDetailPane, CveHeroBanner, cve_detail_fields
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
@@ -174,6 +177,7 @@ _TOOL_ICON = {
 _TAB_ICON = {
     "tab_scan": "\U0001f4e1",      # 📡 satellite antenna (scanning the airwaves)
     "tab_analysis": "\U0001f52c",  # 🔬 microscope (analysing the findings)
+    "tab_cve": "\U0001f6e1",       # 🛡 shield (the CVE dashboard)
     "tab_tools": "\U0001f9f0",     # 🧰 toolbox (the utility tools)
 }
 
@@ -404,7 +408,7 @@ class App(tk.Tk):
         # clipped off the right edge.
         self._tool_groups: list[tuple[ttk.Frame, list[Any]]] = []
         self._tool_cols: list[int] = []
-        # Three-tab notebook (Scan / Analysis / Tools); the Analysis tab is
+        # Four-tab notebook (Scan / Analysis / CVE / Tools); the Analysis tab is
         # re-selected automatically whenever a finding is analyzed. Both are
         # created in _build_ui().
         self._notebook: ttk.Notebook
@@ -457,7 +461,7 @@ class App(tk.Tk):
         self.progress.pack(side="right")
 
         # ---- scrollable page body --------------------------------------------
-        # The page body holds the top bar plus the three-tab notebook; the whole
+        # The page body holds the top bar plus the four-tab notebook; the whole
         # window scrolls when it is taller than the window (mouse wheel or bar).
         page = ScrollablePage(self)
         page.pack()
@@ -519,19 +523,22 @@ class App(tk.Tk):
         )
         self._static_text_map.append((theme_btn, "theme"))
 
-        # ---- three-tab notebook: Scan / Analysis / Tools -------------------------
-        # The main content is split across three tabs so no single page overflows
+        # ---- four-tab notebook: Scan / Analysis / CVE / Tools -----------------------
+        # The main content is split across four tabs so no single page overflows
         # a small screen: Scan holds everything a scan produces, Analysis holds
-        # the byte-level views (auto-selected when a finding is analyzed), Tools
-        # holds the tool buttons grouped into labeled sections.
+        # the byte-level views (auto-selected when a finding is analyzed), the
+        # CVE tab is the CVE dashboard (gui_cve), and Tools holds the tool
+        # buttons grouped into labeled sections.
         notebook = ttk.Notebook(body)
         notebook.pack(fill="both", expand=True)
         self._notebook = notebook
         tab_scan = ttk.Frame(notebook)
         tab_analysis = ttk.Frame(notebook)
+        tab_cve = ttk.Frame(notebook)
         tab_tools = ttk.Frame(notebook)
         notebook.add(tab_scan, text=_tab_label("tab_scan"))
         notebook.add(tab_analysis, text=_tab_label("tab_analysis"))
+        notebook.add(tab_cve, text=_tab_label("tab_cve"))
         notebook.add(tab_tools, text=_tab_label("tab_tools"))
         self._tab_analysis = tab_analysis
 
@@ -785,19 +792,20 @@ class App(tk.Tk):
             inner.bind("<Configure>", self._relayout_tool_buttons)
 
         # ---- findings tables -------------------------------------------------------
-        # Two tables: protocol/scan findings on the left, CVE hits on the right.
-        # Both share the _findings model and the severity tag palette.
+        # The protocol-findings table lives on the Scan tab, the CVE table on
+        # its own CVE tab. Both share the _findings model and the severity tag
+        # palette, and both are narrowed by the same filter bar (which stays on
+        # the Scan tab: it filters the model, both tables follow).
         tables = ttk.Frame(tab_scan)
         tables.pack(fill="both", expand=True, padx=8, pady=(4, 0))
-        tables.columnconfigure(0, weight=3)
-        tables.columnconfigure(1, weight=2)
+        tables.columnconfigure(0, weight=1)
         tables.rowconfigure(1, weight=1)
 
         # Filter bar: free-text filter over every cell of both tables plus a
         # severity dropdown. Display-only — the model, sorting and exports
         # always see the full findings list.
         filter_row = ttk.Frame(tables)
-        filter_row.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2))
+        filter_row.grid(row=0, column=0, sticky="ew", pady=(0, 2))
         ttk.Label(filter_row, text=tr("filter_label"), style="CardMuted.TLabel").pack(side="left", padx=(0, 4))
         self._filter_var = tk.StringVar()
         filter_entry: Any
@@ -828,7 +836,20 @@ class App(tk.Tk):
         self._sev_chips.pack(side="right", padx=(8, 0))
 
         self.tree = self._make_findings_table(tables, COLUMNS, tr("findings_frame"))
-        self.cve_tree = self._make_findings_table(tables, CVE_COLUMNS, tr("cve_frame"))
+
+        # ---- CVE tab: hero banner, CVE table, inline record pane ----------------------
+        # The CVE dashboard: gradient hero with clickable severity badges on
+        # top, the CVE findings table in the middle, and the inline record
+        # pane (gui_cve.CveDetailPane) pinned to the bottom.
+        self._cve_hero = CveHeroBanner(tab_cve, on_severity=self._toggle_severity_chip)
+        self._cve_hero.pack(fill="x", padx=8, pady=(6, 0))
+        cve_tables = ttk.Frame(tab_cve)
+        cve_tables.pack(fill="both", expand=True, padx=8, pady=(4, 0))
+        cve_tables.columnconfigure(0, weight=1)
+        cve_tables.rowconfigure(1, weight=1)
+        self.cve_tree = self._make_findings_table(cve_tables, CVE_COLUMNS, tr("cve_frame"))
+        self.cve_pane = CveDetailPane(tab_cve)
+        self.cve_pane.pack(fill="x", padx=8, pady=(0, 6))
 
         # ---- bottom: compact inspector strip ---------------------------------------
         # Details + help share one row on the Scan tab; the protocol-analysis pane
@@ -1148,6 +1169,9 @@ class App(tk.Tk):
             + f"{tr('summary')} {finding.summary}"
         )
         if finding.module == "cve":
+            # The CVE tab's inline pane mirrors the selection; the double-click
+            # popup still opens (both views render via cve_detail_fields()).
+            self.cve_pane.show(finding)
             self._show_cve_details(finding)
 
     def _on_row_motion(self, event: tk.Event) -> None:
@@ -1211,14 +1235,10 @@ class App(tk.Tk):
             open_entry[0].focus_force()
             return
 
-        hit = finding.data.get("cve")
-        hit = hit if isinstance(hit, dict) else {}
-        product = str(finding.data.get("product", "") or "-")
-        version = str(finding.data.get("version") or "")
-        service = describe_port(finding.target.port) if finding.target.port is not None else tr("no_port_target")
-        cpe = str(finding.data.get("cpe", "") or "-")
-        score = hit.get("base_score")
-        score_text = f"{score:.1f}" if isinstance(score, (int, float)) else tr("cve.severity_unknown")
+        # The field set, labels and applicability notice are shared with the
+        # CVE tab's inline pane (gui_cve.cve_detail_fields) so the two views
+        # can never drift apart.
+        fields, notice_title, notice = cve_detail_fields(finding)
 
         win = tk.Toplevel(self)
         win.title(tr("cve.dialog.title"))
@@ -1234,53 +1254,6 @@ class App(tk.Tk):
         body = ttk.Frame(win, padding=12)
         body.pack(fill="both", expand=True)
         body.columnconfigure(1, weight=1)
-
-        if hit.get("id"):
-            fields = [
-                (tr("cve.dialog.id"), str(hit.get("id", "-"))),
-                (tr("cve.dialog.severity"), str(hit.get("severity") or tr("cve.severity_unknown"))),
-                (tr("cve.dialog.score"), score_text),
-                (tr("cve.dialog.published"), str(hit.get("published", "-"))),
-                (tr("cve.dialog.modified"), str(hit.get("last_modified", "-"))),
-                (tr("cve.dialog.status"), str(hit.get("status", "-"))),
-                (tr("cve.dialog.source"), str(hit.get("source", "-"))),
-                (tr("cve.dialog.description"), str(hit.get("description", "-"))),
-                (tr("cve.dialog.target"), str(finding.target)),
-                (tr("cve.dialog.port"), f"{finding.target.port}: {service}"),
-                (tr("cve.dialog.product"), product),
-                (tr("cve.dialog.version"), version or tr("cve.severity_unknown")),
-                (tr("cve.dialog.cpe"), cpe),
-            ]
-            if version:
-                notice = tr(
-                    "cve.dialog.justification.text",
-                    target=finding.target.host,
-                    port=finding.target.port,
-                    service=service,
-                    product=product,
-                    version=version,
-                    cpe=cpe,
-                )
-            else:
-                notice = tr(
-                    "cve.dialog.justification.text.noversion",
-                    target=finding.target.host,
-                    port=finding.target.port,
-                    service=service,
-                    product=product,
-                )
-            notice_title = tr("cve.dialog.justification")
-        else:
-            # CVE findings without NVD hit data (no product mapping, lookup
-            # failed, etc.): still open a window so every click gives visible
-            # feedback, showing the recorded facts plus an explanation.
-            fields = [
-                (tr("cve.dialog.target"), str(finding.target)),
-                (tr("cve.dialog.port"), f"{finding.target.port}: {service}"),
-                (tr("summary"), finding.summary),
-            ]
-            notice_title = tr("cve.dialog.no_data")
-            notice = tr("cve.dialog.no_data_hint")
 
         for row, (label, value) in enumerate(fields):
             ttk.Label(body, text=label + ":", style="Muted.TLabel").grid(
@@ -1383,6 +1356,8 @@ class App(tk.Tk):
             {s: sum(1 for f in self._findings if f.severity == s)
              for s in SeverityChips.SEVERITIES}
         )
+        # The CVE-tab hero badges ring the active severity filter the same way.
+        self._cve_hero.set_active(self._severity_filter)
         self._update_empty_placeholders()
         if not self._findings:
             return
@@ -1995,6 +1970,7 @@ class App(tk.Tk):
             if win.winfo_exists():
                 win.destroy()
         self._cve_detail_windows.clear()
+        self.cve_pane.clear()
         self._sort_column = None
         self._sort_reverse = False
         self._unflag_all_modules()
@@ -2187,6 +2163,7 @@ class App(tk.Tk):
         """Re-read the active palette into this window's widgets."""
         self.configure(bg=gui_theme.BG)
         self._banner.redraw()  # gradient follows ACCENT/ACCENT_2 of the new palette
+        self._cve_hero.redraw()  # the CVE-tab hero follows the same palette
         self._sev_chips.configure(bg=gui_theme.BG)
         self._sev_chips.redraw()  # pill tints follow SEVERITY_TINTS of the new palette
         # The findings tables register severity/zebra/hover row tags once at
@@ -2200,6 +2177,7 @@ class App(tk.Tk):
             if text is not None:
                 text.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED)
         self.hexdump_view.apply_palette()
+        self.cve_pane.apply_palette()
         if ctk is not None and hasattr(self, "_lang_box"):
             self._lang_box.configure(
                 fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,
@@ -2233,6 +2211,7 @@ class App(tk.Tk):
             return
         self.title(tr("window_title"))
         self._banner.redraw()  # tagline follows the active language
+        self._cve_hero.redraw()  # the CVE-tab hero tagline too
         self.start_btn.configure(text=_tool_label("start_scan"))
         if ctk is not None and hasattr(self, "_lang_box"):
             # Keep the CTk option menu in sync with the *active* language
@@ -2241,18 +2220,19 @@ class App(tk.Tk):
             self._lang_box.set(language_name(get_language()))
         self._retranslate_policy_segmented()
         self._retranslate_notebook_tabs()
+        self.cve_pane.retranslate()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
         self._refresh_severity_combo()
         self._render_rows()
 
     def _retranslate_notebook_tabs(self) -> None:
-        """Re-label the three notebook tabs after a language switch.
+        """Re-label the notebook tabs after a language switch.
 
         Notebook tab text is configured via notebook.tab(), not a widget
         attribute, so it cannot ride along in _static_text_map.
         """
-        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_tools")):
+        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_cve", "tab_tools")):
             self._notebook.tab(i, text=_tab_label(key))
 
     def _retranslate_policy_segmented(self) -> None:
