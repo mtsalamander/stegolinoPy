@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-27 23:06
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -187,6 +187,18 @@ TABLE: dict[str, str] = {
     "tab_analysis": "Analyse",
     "tab_tools": "Outils",
     "tab_cve": "CVE",
+    "tab_devices": "Périphériques",
+    "devices.empty_hint": (
+        "Appliquez une plage IP pour cartographier le réseau : les entrées du cache "
+        "ARP apparaissent instantanément, le balayage actif ajoute les hôtes qui répondent."
+    ),
+    "devices.summary": "{total} périphérique(s) : {live} en ligne, {arp} ARP seul",
+    "devices.blocked": "{count} hôte(s) ignoré(s) par la politique de restriction",
+    "devices.open_ports": "port(s) ouvert(s) : {ports}",
+    "devices.nothing_found": (
+        "Aucun périphérique trouvé dans cette plage — elle est peut-être inactive, "
+        "filtrée, ou au-delà de la limite de balayage."
+    ),
     "cve.hero.tagline": "Chaque détection confrontée au catalogue CVE",
     "cve.pane.select_hint": "Sélectionnez une ligne CVE pour afficher sa fiche ici.",
     "tools_group_diagnostics": "Diagnostic",

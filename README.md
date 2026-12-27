@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-27 23:06
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -183,14 +183,16 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 
 Features:
 
-- **Four-tab main window** — the Scan tab holds the connection card, module
+- **Five-tab main window** — the Scan tab holds the connection card, module
   checkboxes + start/stop, the protocol-findings table, the details/help strip
   and the activity canvas; the Analysis tab holds the hexdump + OSI layer tree
   and is selected automatically when a finding is analyzed; the CVE tab is the
   CVE dashboard (gradient hero banner with clickable severity badges, the CVE
-  table, an inline record pane); the Tools tab groups the tool buttons into
-  labeled sections (Diagnostics / Visualizers / Import-Export / Findings), so
-  no single page overflows a small screen
+  table, an inline record pane); the Devices tab is the hybrid network graph
+  (passive ARP-cache fill + live TCP-connect sweep around the applied CIDR
+  cover); the Tools tab groups the tool buttons into labeled sections
+  (Diagnostics / Visualizers / Import-Export / Findings), so no single page
+  overflows a small screen
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports (55 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
@@ -217,6 +219,7 @@ Features:
 - **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History window (🕘) lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — selecting a CVE row shows its full record in the inline pane at the bottom of the CVE tab; double-clicking opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported (both views render through one shared field builder)
+- **Devices tab — hybrid network discovery** — applying an IP range (the 📐 range helper) populates the Devices tab in two passes: first the OS ARP cache is read passively and every in-range entry is plotted instantly (no packets sent), then a bounded TCP-connect sweep (22/80/443/445/3389, gated by the restriction policy, capped at 4096 addresses per range) upgrades hosts to "live" as they answer; the graph plots each device as a pill around the CIDR cover's hub node — click one to pin its MAC/vendor/open ports
 - **Two findings tables, two tabs** — CVE findings live only in the dedicated CVE table (CVE tab); the Protocol Findings table (Scan tab) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe). Both share the same model, sorting, severity colours and filter bar.
 - **Findings filter + row context menu** — the filter bar above the tables live-narrows both tables to rows matching the typed text (any cell, case-insensitive) and/or the chosen severity; the model, sorting and exports always see the full list. Right-click (or ctrl-click) a row for quick actions: analyze, copy summary/target, filter by that finding's severity, module or host.
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, a **Timing** column showing how long each probe ran (measured GUI-side per module+target; imported findings show `-`), and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).

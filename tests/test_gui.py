@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-27 23:06
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -46,7 +46,7 @@ from tkinter import ttk
 
 import pytest
 
-from stegolinopy import gui, gui_history, gui_scroll, gui_testrunner, gui_theme, i18n
+from stegolinopy import gui, gui_devices, gui_history, gui_scroll, gui_testrunner, gui_theme, i18n
 from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
 from stegolinopy.history import HistoryStore
 from stegolinopy.modules import default_registry
@@ -437,23 +437,23 @@ def test_tool_button_row_wraps_to_fit_the_window_width() -> None:
         app._on_close()
 
 
-def test_notebook_has_four_translated_tabs() -> None:
-    """The main window splits its content into Scan / Analysis / CVE / Tools tabs."""
+def test_notebook_has_five_translated_tabs() -> None:
+    """The main window splits its content into Scan / Analysis / CVE / Devices / Tools tabs."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         nb = app._notebook
-        assert nb.index("end") == 4, "expected exactly four notebook tabs"
-        keys = ("tab_scan", "tab_analysis", "tab_cve", "tab_tools")
-        texts = [nb.tab(i, "text") for i in range(4)]
+        assert nb.index("end") == 5, "expected exactly five notebook tabs"
+        keys = ("tab_scan", "tab_analysis", "tab_cve", "tab_devices", "tab_tools")
+        texts = [nb.tab(i, "text") for i in range(5)]
         assert texts == [gui._tab_label(k) for k in keys]
         assert all(t.startswith(gui._TAB_ICON[k]) for t, k in zip(texts, keys, strict=True)), \
             "every tab carries its emoji glyph"
         i18n.set_language("de")
-        assert [nb.tab(i, "text") for i in range(4)] == [
+        assert [nb.tab(i, "text") for i in range(5)] == [
             f"{gui._TAB_ICON[k]} {DE_TABLE[k]}" for k in keys
         ]
         i18n.set_language("en")
-        assert [nb.tab(i, "text") for i in range(4)] == [
+        assert [nb.tab(i, "text") for i in range(5)] == [
             f"{gui._TAB_ICON[k]} {EN_TABLE[k]}" for k in keys
         ]
     finally:
@@ -526,10 +526,9 @@ def test_cve_pane_tracks_the_selected_cve_finding() -> None:
 
         def walk(widget) -> None:
             for child in widget.winfo_children():
-                try:
+                # container frames carry no text option
+                with contextlib.suppress(tk.TclError):
                     texts.append(str(child.cget("text")))
-                except tk.TclError:
-                    pass  # container frames carry no text option
                 walk(child)
 
         walk(app.cve_pane)
@@ -2528,3 +2527,116 @@ def test_context_menu_on_cve_row_resolves_own_table() -> None:
         assert windows[0][1] is cve_hit
     finally:
         app._on_close()
+
+
+# ---------------------------------------------------------------------------
+# Devices tab: hybrid discovery (gui_devices)
+# ---------------------------------------------------------------------------
+
+
+def test_device_sweep_helpers_are_bounded_and_filtered() -> None:
+    """expand_networks() caps the probe list; ip_in_networks() filters literals."""
+    hosts = gui_devices.expand_networks(["10.0.0.0/29"], cap=4)
+    assert hosts == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"], \
+        "the cap truncates in network order"
+    assert gui_devices.expand_networks(["10.0.0.6/31"]) == ["10.0.0.6", "10.0.0.7"], \
+        "/31 keeps both ends"
+    assert gui_devices.expand_networks(["10.0.0.9/32"]) == ["10.0.0.9"], \
+        "/32 keeps its single address"
+    assert gui_devices.ip_in_networks("10.0.0.5", ["10.0.0.0/24"])
+    assert not gui_devices.ip_in_networks("10.1.0.5", ["10.0.0.0/24"])
+    assert not gui_devices.ip_in_networks("not-an-ip", ["10.0.0.0/24"])
+    assert not gui_devices.ip_in_networks("10.0.0.5", ["::1/128"]), \
+        "mixed families never match"
+
+
+def test_applying_a_range_discovers_the_live_banner_host(
+    sync_banner_server: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hybrid discovery E2E: applying 127.0.0.1-127.0.0.1 plots the sweep's live hit."""
+    monkeypatch.setattr(gui_devices, "_SWEEP_PORTS", (sync_banner_server,))
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app.range_from_var.set("127.0.0.1")
+        app.range_to_var.set("127.0.0.1")
+        app._apply_ip_range()
+        assert _wait_until(app, lambda: "127.0.0.1" in app._devices_pane._devices), \
+            "the live sweep should confirm 127.0.0.1"
+        device = app._devices_pane._devices["127.0.0.1"]
+        assert device.live and device.ports == {sync_banner_server}
+        summary = i18n.tr("devices.summary", total=1, live=1, arp=0)
+        assert _wait_until(app, lambda: summary in str(app._devices_pane._info.cget("text"))), \
+            "the info row summarises the book"
+    finally:
+        app._on_close()
+
+
+def test_passive_arp_fill_merges_with_the_live_sweep(
+    sync_banner_server: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ARP-only fact survives the live confirmation: mac/vendor kept, live upgraded."""
+    monkeypatch.setattr(gui_devices, "_SWEEP_PORTS", (sync_banner_server,))
+    monkeypatch.setattr(
+        gui_devices, "read_arp_cache",
+        lambda: [("127.0.0.1", "3c:22:fb:00:11:22"), ("10.9.8.7", "00:1a:1b:22:33:44")],
+    )
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app.range_from_var.set("127.0.0.1")
+        app.range_to_var.set("127.0.0.1")
+        app._apply_ip_range()
+
+        def merged() -> bool:
+            device = app._devices_pane._devices.get("127.0.0.1")
+            return bool(device and device.live and device.mac == "3c:22:fb:00:11:22")
+
+        assert _wait_until(app, merged), "the sweep upgrades the ARP entry in place"
+        device = app._devices_pane._devices["127.0.0.1"]
+        assert device.vendor == "Apple", "the OUI lookup fills the vendor"
+        assert device.ports == {sync_banner_server}, "the live ports merge in"
+        assert "10.9.8.7" not in app._devices_pane._devices, "out-of-range ARP stays out"
+    finally:
+        app._on_close()
+
+
+def test_policy_blocks_public_hosts_during_the_sweep() -> None:
+    """The default private policy never dials public hosts; the sweep counts them."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app.range_from_var.set("8.8.8.8")
+        app.range_to_var.set("8.8.8.8")
+        app._apply_ip_range()
+        assert _wait_until(app, lambda: app._devices_pane._sweep_done), "the sweep must finish"
+        assert not app._devices_pane._devices, "a blocked host never reaches the book"
+        assert app._devices_pane._blocked == 1
+        assert i18n.tr("devices.blocked", count=1) in str(app._devices_pane._info.cget("text"))
+    finally:
+        app._on_close()
+
+
+def test_device_graph_pill_click_pins_the_selection() -> None:
+    """Standalone graph: pills render, a click selects, the info row shows the record."""
+    root = tk.Tk()
+    root.geometry("480x240+50+50")
+    try:
+        pane = gui_devices.DeviceGraphPane(root)
+        pane.pack(fill="both", expand=True)
+        root.update_idletasks()
+        pane.upsert(gui_devices.Device(ip="10.0.0.1", mac="3c:22:fb:00:11:22", vendor="Apple"))
+        pane.upsert(gui_devices.Device(ip="10.0.0.2", live=True, ports={22}))
+        root.update_idletasks()
+        graph = pane._graph
+        assert graph.winfo_width() > 1, "the mapped canvas must have a real size"
+        pills = [i for i in graph.find_all() if graph.type(i) == "text"]
+        assert len(pills) == 2, "one text item per device pill"
+        # Click a pill -> the info row pins that device's record.
+        item = next(i for i in pills if "node" in graph.gettags(i))
+        x0, y0, x1, y1 = graph.bbox(item)
+        graph._on_press(types.SimpleNamespace(x=(x0 + x1) // 2, y=(y0 + y1) // 2))
+        assert "10.0.0." in str(pane._info.cget("text")), "the selection shows its record"
+        # Click the empty canvas -> back to the summary line.
+        graph._on_press(types.SimpleNamespace(x=0, y=0))
+        summary = i18n.tr("devices.summary", total=2, live=1, arp=1)
+        assert summary in str(pane._info.cget("text")), "deselection restores the summary"
+    finally:
+        root.destroy()

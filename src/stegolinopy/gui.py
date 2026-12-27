@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-27 23:06
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -35,16 +35,18 @@ Flow:
       the model, sorting and exports are unaffected. Right-click (or
       ctrl-click) a row for quick actions: analyze, copy, filter by that
       finding's severity/module/host.
-    - The main window is a four-tab notebook (Scan / Analysis / CVE / Tools):
-      the Scan tab holds the connection card, the module checkboxes +
+    - The main window is a five-tab notebook (Scan / Analysis / CVE / Devices /
+      Tools): the Scan tab holds the connection card, the module checkboxes +
       start/stop, the protocol-findings table, the details/help strip and the
       activity canvas; the Analysis tab holds the hexdump + OSI layer tree and
       is selected automatically whenever a finding is analyzed; the CVE tab is
       the CVE dashboard (gui_cve: hero banner with severity badges, the CVE
-      table, an inline record pane); the Tools tab holds the tool buttons
-      grouped into labeled sections. Each tool group wraps into as many rows
-      as its width requires (_relayout_tool_buttons), so no button is ever
-      clipped.
+      table, an inline record pane); the Devices tab is the hybrid network
+      graph (gui_devices: an ARP-cache fill plus a live TCP sweep, plotted
+      around the applied CIDR cover as soon as a range is applied); the Tools
+      tab holds the tool buttons grouped into labeled sections. Each tool group
+      wraps into as many rows as its width requires (_relayout_tool_buttons),
+      so no button is ever clipped.
     - All user-facing strings go through tr(); the language dropdown swaps the
       language and _on_language_changed() re-renders every static label.
 """
@@ -80,6 +82,7 @@ from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
 from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, SeverityChips, set_text
 from stegolinopy.gui_cve import CveDetailPane, CveHeroBanner, cve_detail_fields
+from stegolinopy.gui_devices import DeviceGraphPane, arp_devices, expand_networks, sweep_network
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
@@ -178,6 +181,7 @@ _TAB_ICON = {
     "tab_scan": "\U0001f4e1",      # 📡 satellite antenna (scanning the airwaves)
     "tab_analysis": "\U0001f52c",  # 🔬 microscope (analysing the findings)
     "tab_cve": "\U0001f6e1",       # 🛡 shield (the CVE dashboard)
+    "tab_devices": "\U0001f310",   # 🌐 globe with meridians (the network graph)
     "tab_tools": "\U0001f9f0",     # 🧰 toolbox (the utility tools)
 }
 
@@ -396,6 +400,11 @@ class App(tk.Tk):
         self._history_window: HistoryWindow | None = None
         self._ctx: ScanContext | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        # Devices-tab discovery state: one context per applied range (a new
+        # range cancels the previous sweep) and a generation counter that lets
+        # the queue drop findings from a superseded sweep.
+        self._device_ctx: ScanContext | None = None
+        self._device_gen = 0
         self._scanning = False
         self._scan_total = 0
         self._scan_done = 0
@@ -408,9 +417,9 @@ class App(tk.Tk):
         # clipped off the right edge.
         self._tool_groups: list[tuple[ttk.Frame, list[Any]]] = []
         self._tool_cols: list[int] = []
-        # Four-tab notebook (Scan / Analysis / CVE / Tools); the Analysis tab is
-        # re-selected automatically whenever a finding is analyzed. Both are
-        # created in _build_ui().
+        # Five-tab notebook (Scan / Analysis / CVE / Devices / Tools); the
+        # Analysis tab is re-selected automatically whenever a finding is
+        # analyzed. Both are created in _build_ui().
         self._notebook: ttk.Notebook
         self._tab_analysis: ttk.Frame
         self._sort_column: str | None = None
@@ -461,7 +470,7 @@ class App(tk.Tk):
         self.progress.pack(side="right")
 
         # ---- scrollable page body --------------------------------------------
-        # The page body holds the top bar plus the four-tab notebook; the whole
+        # The page body holds the top bar plus the five-tab notebook; the whole
         # window scrolls when it is taller than the window (mouse wheel or bar).
         page = ScrollablePage(self)
         page.pack()
@@ -523,22 +532,25 @@ class App(tk.Tk):
         )
         self._static_text_map.append((theme_btn, "theme"))
 
-        # ---- four-tab notebook: Scan / Analysis / CVE / Tools -----------------------
-        # The main content is split across four tabs so no single page overflows
+        # ---- five-tab notebook: Scan / Analysis / CVE / Devices / Tools ------------
+        # The main content is split across five tabs so no single page overflows
         # a small screen: Scan holds everything a scan produces, Analysis holds
         # the byte-level views (auto-selected when a finding is analyzed), the
-        # CVE tab is the CVE dashboard (gui_cve), and Tools holds the tool
-        # buttons grouped into labeled sections.
+        # CVE tab is the CVE dashboard (gui_cve), the Devices tab is the hybrid
+        # network graph (gui_devices), and Tools holds the tool buttons grouped
+        # into labeled sections.
         notebook = ttk.Notebook(body)
         notebook.pack(fill="both", expand=True)
         self._notebook = notebook
         tab_scan = ttk.Frame(notebook)
         tab_analysis = ttk.Frame(notebook)
         tab_cve = ttk.Frame(notebook)
+        tab_devices = ttk.Frame(notebook)
         tab_tools = ttk.Frame(notebook)
         notebook.add(tab_scan, text=_tab_label("tab_scan"))
         notebook.add(tab_analysis, text=_tab_label("tab_analysis"))
         notebook.add(tab_cve, text=_tab_label("tab_cve"))
+        notebook.add(tab_devices, text=_tab_label("tab_devices"))
         notebook.add(tab_tools, text=_tab_label("tab_tools"))
         self._tab_analysis = tab_analysis
 
@@ -850,6 +862,12 @@ class App(tk.Tk):
         self.cve_tree = self._make_findings_table(cve_tables, CVE_COLUMNS, tr("cve_frame"))
         self.cve_pane = CveDetailPane(tab_cve)
         self.cve_pane.pack(fill="x", padx=8, pady=(0, 6))
+
+        # ---- Devices tab: hybrid network graph (gui_devices) ------------------------
+        # The pane owns the device book and the radial graph; it fills itself
+        # whenever a range is applied (passive ARP cache + live TCP sweep).
+        self._devices_pane = DeviceGraphPane(tab_devices)
+        self._devices_pane.pack(fill="both", expand=True, padx=8, pady=(6, 4))
 
         # ---- bottom: compact inspector strip ---------------------------------------
         # Details + help share one row on the Scan tab; the protocol-analysis pane
@@ -1294,6 +1312,12 @@ class App(tk.Tk):
                     self._set_status(payload)
                 elif kind == "error":
                     self._on_error(payload)
+                elif kind == "device":
+                    gen, device = payload
+                    if gen == self._device_gen:  # drop superseded sweeps
+                        self._devices_pane.upsert(device)
+                elif kind == "device_done":
+                    self._on_device_done(payload)
         except queue.Empty:
             pass
         self.after(100, self._poll_queue)
@@ -1748,6 +1772,77 @@ class App(tk.Tk):
             messagebox.showwarning(tr("app_title"), tr("range_invalid"))
             return
         self.host_var.set(",".join(nets))
+        self._start_device_discovery(nets)
+
+    def _start_device_discovery(self, nets: list[str]) -> None:
+        """Kick off hybrid device discovery for an applied range (Devices tab).
+
+        Passive first: the OS ARP cache is read on a worker thread and every
+        in-range entry is plotted immediately — no packets sent. Then a bounded
+        TCP-connect sweep streams live hosts in as they are confirmed. A new
+        call always supersedes a running sweep: the old context is cancelled
+        (cooperatively, between hosts) and the generation counter is bumped, so
+        anything the old worker still queues is dropped by _poll_queue.
+        """
+        if self._device_ctx is not None:
+            self._device_ctx.cancel()
+        self._device_gen += 1
+        gen = self._device_gen
+        self._devices_pane.clear()
+        self._devices_pane.set_network(" + ".join(nets))
+        ctx = ScanContext(timeout=float(self.timeout_var.get()))
+        self._device_ctx = ctx
+        threading.Thread(
+            target=self._device_worker,
+            args=(nets, ctx, gen, self._current_policy(), int(self.concurrency_var.get())),
+            daemon=True,
+        ).start()
+
+    def _device_worker(self, nets: list[str], ctx: ScanContext, gen: int,
+                       policy: RestrictionPolicy, concurrency: int) -> None:
+        """Discovery worker: passive ARP fill, then the async live sweep.
+
+        Runs off the Tk event loop: read_arp_cache() shells out (blocking, up
+        to 5 s) and the sweep gets its own asyncio loop (the same
+        new_event_loop/run_until_complete pattern as _scan_worker). Everything
+        found is queued as ("device", (gen, device)); the Tk side drops stale
+        generations, so a superseded sweep can never contaminate a newer graph.
+        """
+        try:
+            for device in arp_devices(nets):
+                if ctx.cancelled:
+                    return
+                self._queue.put(("device", (gen, device)))
+            hosts = expand_networks(nets)
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                live, blocked = loop.run_until_complete(
+                    sweep_network(
+                        hosts,
+                        timeout=ctx.timeout,
+                        concurrency=concurrency,
+                        policy=policy,
+                        on_device=lambda device: self._queue.put(("device", (gen, device))),
+                        ctx=ctx,
+                    )
+                )
+            finally:
+                loop.close()
+            logger.info(
+                "device discovery finished: %d live, %d blocked, %d address(es) swept",
+                live, blocked, len(hosts),
+            )
+            self._queue.put(("device_done", (gen, blocked)))
+        except Exception as exc:  # discovery must never crash the window
+            logger.exception("device discovery worker failed: %s", exc)
+
+    def _on_device_done(self, payload: tuple) -> None:
+        """The live sweep finished: record policy skips + the sweep-done state."""
+        gen, blocked = payload
+        if gen != self._device_gen:
+            return  # superseded by a newer range
+        self._devices_pane.note_sweep_done(blocked)
 
     # ---------------------------------------------------------------- scan flows --
     def _start_scan(self) -> None:
@@ -1875,6 +1970,9 @@ class App(tk.Tk):
     def _stop(self) -> None:
         if self._ctx:
             self._ctx.cancel()
+        if self._device_ctx:
+            self._device_ctx.cancel()
+        if self._ctx or self._device_ctx:
             self._set_status(tr("cancelling"))
 
     def _start_self_test(self) -> None:
@@ -2134,6 +2232,8 @@ class App(tk.Tk):
     def _on_close(self) -> None:
         if self._ctx:
             self._ctx.cancel()
+        if self._device_ctx:
+            self._device_ctx.cancel()
         loop = self._loop
         if loop is not None and loop.is_running():
             loop.call_soon_threadsafe(loop.stop)
@@ -2178,6 +2278,7 @@ class App(tk.Tk):
                 text.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED)
         self.hexdump_view.apply_palette()
         self.cve_pane.apply_palette()
+        self._devices_pane.apply_palette()
         if ctk is not None and hasattr(self, "_lang_box"):
             self._lang_box.configure(
                 fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,
@@ -2221,6 +2322,7 @@ class App(tk.Tk):
         self._retranslate_policy_segmented()
         self._retranslate_notebook_tabs()
         self.cve_pane.retranslate()
+        self._devices_pane.retranslate()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
         self._refresh_severity_combo()
@@ -2232,7 +2334,7 @@ class App(tk.Tk):
         Notebook tab text is configured via notebook.tab(), not a widget
         attribute, so it cannot ride along in _static_text_map.
         """
-        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_cve", "tab_tools")):
+        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_cve", "tab_devices", "tab_tools")):
             self._notebook.tab(i, text=_tab_label(key))
 
     def _retranslate_policy_segmented(self) -> None:

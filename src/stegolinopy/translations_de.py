@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-27 23:06
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -173,6 +173,18 @@ TABLE: dict[str, str] = {
     "tab_analysis": "Analyse",
     "tab_tools": "Werkzeuge",
     "tab_cve": "CVE",
+    "tab_devices": "Geräte",
+    "devices.empty_hint": (
+        "Wähle einen IP-Bereich, um das Netzwerk zu kartieren: ARP-Cache-Einträge "
+        "erscheinen sofort, der Live-Sweep holt Hosts ein, sobald sie antworten."
+    ),
+    "devices.summary": "{total} Gerät(e): {live} live, {arp} nur ARP",
+    "devices.blocked": "{count} Host(s) von der Restriktionsrichtlinie übersprungen",
+    "devices.open_ports": "offene Port(s): {ports}",
+    "devices.nothing_found": (
+        "Keine Geräte in diesem Bereich gefunden — er ist vielleicht leer, gefiltert "
+        "oder über das Sweep-Limit hinaus."
+    ),
     "cve.hero.tagline": "Jeder Befund, abgeglichen mit dem CVE-Katalog",
     "cve.pane.select_hint": "Wähle eine CVE-Zeile, um ihren Datensatz hier anzusehen.",
     "tools_group_diagnostics": "Diagnose",

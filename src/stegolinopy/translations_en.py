@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-27 23:06
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -181,6 +181,17 @@ TABLE: dict[str, str] = {
     "tab_analysis": "Analysis",
     "tab_tools": "Tools",
     "tab_cve": "CVE",
+    "tab_devices": "Devices",
+    "devices.empty_hint": (
+        "Apply an IP range to map the network: ARP-cache entries appear instantly, "
+        "the live sweep streams hosts in as they answer."
+    ),
+    "devices.summary": "{total} device(s): {live} live, {arp} ARP-only",
+    "devices.blocked": "{count} host(s) skipped by the restriction policy",
+    "devices.open_ports": "open port(s): {ports}",
+    "devices.nothing_found": (
+        "No devices found in this range — it may be idle, filtered, or beyond the sweep cap."
+    ),
     "cve.hero.tagline": "Every finding cross-referenced against the CVE catalog",
     "cve.pane.select_hint": "Select a CVE row to pin its full record here.",
     "tools_group_diagnostics": "Diagnostics",

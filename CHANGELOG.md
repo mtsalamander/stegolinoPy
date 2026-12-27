@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tables to that severity, clicking the active pill clears the filter
 - Findings-over-time sparkline above the activity canvas progress bar, sampled
   once per animation tick (window capped at 120 samples)
-- Emoji tab icons (📡 Scan / 🔬 Analysis / 🛡 CVE / 🧰 Tools) and a row hover
-  tint in both findings tables
+- Emoji tab icons (📡 Scan / 🔬 Analysis / 🛡 CVE / 🌐 Devices / 🧰 Tools) and a
+  row hover tint in both findings tables
 - CVE dashboard tab (`gui_cve.py`): a gradient hero banner with the shield
   glyph, a tagline and four clickable severity badges (click one to narrow the
   tables, click the active one to clear), the CVE table moved off the Scan tab,
@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--history-diff OLD NEW` prints what the newer run added and what it
   resolved — the GUI's Compare view, now scriptable; backed by a new
   `HistoryStore.scan_exists()` validator
+- Devices tab (`gui_devices.py`): hybrid network discovery that populates
+  itself whenever an IP range is applied — the OS ARP cache is read passively
+  (every in-range entry is plotted instantly, no packets sent), then a bounded
+  TCP-connect sweep (ports 22/80/443/445/3389, policy-gated,
+  concurrency-bounded, capped at 4096 addresses per range) streams live hosts
+  in as they answer; devices are plotted as pills around the applied CIDR
+  cover's hub node, and clicking one pins its MAC/vendor/open ports in the
+  info row
 
 ### Changed
 
@@ -44,17 +52,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raw KEXINIT binary-packet frame (length header + payload), so the Analysis
   tab hexdump shows real SSH transport bytes next to the ASCII banner
 
-- The main window is now a four-tab notebook (Scan / Analysis / CVE / Tools) so
-  no single page overflows a small screen: the Scan tab holds the connection
-  card, module checkboxes + start/stop, the protocol-findings table, the
-  details/help strip and the activity canvas; the Analysis tab holds the
+- The main window is now a five-tab notebook (Scan / Analysis / CVE / Devices /
+  Tools) so no single page overflows a small screen: the Scan tab holds the
+  connection card, module checkboxes + start/stop, the protocol-findings table,
+  the details/help strip and the activity canvas; the Analysis tab holds the
   hexdump + OSI layer tree and is selected automatically when a finding is
-  analyzed; the CVE tab is the new CVE dashboard (see Added); the Tools tab
-  groups the tool buttons into labeled sections (Diagnostics / Visualizers /
-  Import-Export / Findings), each group wrapping independently to the window
-  width
-- Ten new translation keys (tab labels + tool-group titles + CVE tab), EN/DE/FR
-  tables stay key-symmetric (652 keys each)
+  analyzed; the CVE tab is the new CVE dashboard (see Added); the Devices tab
+  is the new hybrid network graph (see Added); the Tools tab groups the tool
+  buttons into labeled sections (Diagnostics / Visualizers / Import-Export /
+  Findings), each group wrapping independently to the window width
+- Sixteen new translation keys across the CVE and Devices tabs (tab labels,
+  tool-group titles, CVE + device strings), EN/DE/FR tables stay key-symmetric
+  (658 keys each)
 
 ### Fixed
 
