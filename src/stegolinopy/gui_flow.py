@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -316,6 +316,10 @@ class FlowAnimator(tk.Toplevel):
         self._progress_line: int | None = None
 
         self._build()
+        # Honour caller-supplied target fields (the main window seeds them
+        # from the current scan range); _build() created them empty.
+        self._host_var.set(host)
+        self._port_var.set("" if port is None else str(port))
         self._module_var.set(
             default_module if default_module in self._module_names else self._module_names[0]
         )
@@ -360,6 +364,7 @@ class FlowAnimator(tk.Toplevel):
             )
             combo.bind("<<ComboboxSelected>>", lambda _e: self._reset())
         combo.pack(side="left", padx=(6, 16))
+        gui_theme.add_tooltip(combo, tr("help.flow_module"))
 
         ttk.Label(controls, text=tr("host")).pack(side="left")
         self._host_var = tk.StringVar(value="127.0.0.1")
@@ -372,6 +377,7 @@ class FlowAnimator(tk.Toplevel):
         else:
             host_entry = ttk.Entry(controls, textvariable=self._host_var, width=18)
         host_entry.pack(side="left", padx=(6, 16))
+        gui_theme.add_tooltip(host_entry, tr("help.flow_host"))
 
         ttk.Label(controls, text=tr("port")).pack(side="left")
         self._port_var = tk.StringVar(value="443")
@@ -384,6 +390,7 @@ class FlowAnimator(tk.Toplevel):
         else:
             port_entry = ttk.Entry(controls, textvariable=self._port_var, width=8)
         port_entry.pack(side="left", padx=(6, 16))
+        gui_theme.add_tooltip(port_entry, tr("help.flow_port"))
 
         self._transport = TransportControls(
             controls,
@@ -414,6 +421,29 @@ class FlowAnimator(tk.Toplevel):
         log_scroll.pack(side="right", fill="y")
         page.bind_scrollregion()
 
+    def _read_host_port(self) -> tuple[str, int | None, str | None]:
+        """Read the host/port fields and validate the port.
+
+        The host is free text by design — the animation only *shows* it,
+        nothing is scanned. The port must be 0-65535; invalid ports never
+        crash or block the animation, they fall back to "no port" and return
+        a translated warning the caller can surface in the status line.
+        """
+        host = self._host_var.get().strip() or "127.0.0.1"
+        port_text = self._port_var.get().strip()
+        port: int | None = None
+        warning: str | None = None
+        if port_text:
+            try:
+                value = int(port_text)
+            except ValueError:
+                value = -1
+            if 0 <= value <= 65535:
+                port = value
+            else:
+                warning = tr("flow_port_invalid")
+        return host, port, warning
+
     def _reset(self) -> None:
         self._playing = False
         self._gen += 1
@@ -422,15 +452,16 @@ class FlowAnimator(tk.Toplevel):
         self._lane_done = 0
         self._lane_total = 0
         self._progress_line = None
-        host = self._host_var.get().strip() or "127.0.0.1"
-        port_text = self._port_var.get().strip()
-        port = int(port_text) if port_text.isdigit() else None
+        host, port, port_warning = self._read_host_port()
         module = self._module_var.get()
         self._steps = build_steps(module, host, port)
         self._log.configure(state="normal")
         self._log.delete("1.0", "end")
         self._log.configure(state="disabled")
-        self._transport.set_status(tr("steps_queued_module", count=len(self._steps), module=module))
+        status = tr("steps_queued_module", count=len(self._steps), module=module)
+        if port_warning:
+            status = f"{status} — {port_warning}"
+        self._transport.set_status(status)
         self._redraw(host, port, module)
 
     def _redraw(self, host: str, port: int | None, module: str) -> None:
@@ -655,9 +686,7 @@ class FlowAnimator(tk.Toplevel):
             alive = False
         if not alive:
             return
-        host = self._host_var.get().strip() or "127.0.0.1"
-        port_text = self._port_var.get().strip()
-        port = int(port_text) if port_text.isdigit() else None
+        host, port, _port_warning = self._read_host_port()
         self._redraw(host, port, self._module_var.get())
         self._log.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT,
                             insertbackground=gui_theme.TEXT)
