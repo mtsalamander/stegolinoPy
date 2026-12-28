@@ -1,5 +1,5 @@
 """ARP cache / MAC address discovery for local-network hardware.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Maps IP addresses to MAC addresses (and vendor names) for hosts on the
@@ -8,7 +8,11 @@ What it is for:
 
 Flow:
     1. Read the system ARP cache (mac OS: arp -a, Linux: ip neigh / arp -a,
-       Windows: arp -a) and parse (ip, mac, interface) triples.
+       Windows: arp -a) and parse it two ways: read_arp_cache() yields
+       (ip, mac) pairs (the classic contract), read_arp_cache_with_interface()
+       yields (ip, mac, interface) triples where the OS output spells the
+       interface out (macOS "on en0", Linux "dev eth0"; best effort — Windows
+       hides it in per-NIC section headers, so it stays "").
     2. For each target host that is a local-link IP, look it up in the cache.
     3. Emit a Finding per resolved entry with the MAC and an OUI vendor guess
        from a small built-in vendor table.
@@ -177,10 +181,9 @@ def parse_arp_output(text: str) -> list[tuple[str, str]]:
         mac_match = _MAC_RE.search(line)
         if not mac_match:
             continue
-        mac = mac_match.group(0).lower().replace("-", ":")
-        # The regex guarantees at least two separator characters, all of
-        # which are now colons; normalise each group to two digits.
-        mac = ":".join(p.zfill(2) for p in mac.split(":"))
+        # The regex guarantees at least two separator characters; normalise
+        # each group to two digits and lower-case.
+        mac = _normalize_mac(mac_match.group(0))
         # Prefer an IPv4 address that appears before the MAC (the usual
         # "?(1.2.3.4) at aa:bb:..." layout); fall back to any IPv4 on the line.
         before = line[: mac_match.start()]
@@ -190,8 +193,47 @@ def parse_arp_output(text: str) -> list[tuple[str, str]]:
     return entries
 
 
-def read_arp_cache() -> list[tuple[str, str]]:
-    """Read the OS ARP cache; returns [] when unavailable/unprivileged."""
+# The interface token each OS spells differently: macOS "… at aa:bb:… on en0
+# ifscope …", Linux "… dev eth0 lladdr …". Windows buries the interface in
+# per-section headers (`arp -a` prints one "Interface: …" block per NIC and
+# the entry rows themselves carry no interface), so it comes back "" there.
+_IFACE_RE = re.compile(r"\b(?:on|dev)\s+([A-Za-z0-9][A-Za-z0-9._/-]*)")
+
+
+def parse_arp_output_with_interface(text: str) -> list[tuple[str, str, str]]:
+    """Parse ARP-cache output into (ip, mac, interface) triples.
+
+    Same line handling as parse_arp_output(); the interface is best effort —
+    "" whenever the OS output does not spell it out (see _IFACE_RE).
+    """
+    entries: list[tuple[str, str, str]] = []
+    for line in text.splitlines():
+        mac_match = _MAC_RE.search(line)
+        if not mac_match:
+            continue
+        mac = _normalize_mac(mac_match.group(0))
+        iface_match = _IFACE_RE.search(line)
+        interface = iface_match.group(1) if iface_match else ""
+        before = line[: mac_match.start()]
+        ip_match = _IPV4_RE.search(before) or _IPV4_RE.search(line)
+        if ip_match:
+            entries.append((ip_match.group(0), mac, interface))
+    return entries
+
+
+def read_arp_cache_with_interface() -> list[tuple[str, str, str]]:
+    """Read the OS ARP cache as (ip, mac, interface); [] when unavailable."""
+    return parse_arp_output_with_interface(_run_arp_command())
+
+
+def _normalize_mac(raw: str) -> str:
+    """Lower-case, colon-separated, two-digit-pairs MAC (the canonical form)."""
+    raw = raw.lower().replace("-", ":")
+    return ":".join(p.zfill(2) for p in raw.split(":"))
+
+
+def _run_arp_command() -> str:
+    """Run the OS ARP-cache command and return stdout ("" on any failure)."""
     system = platform.system()
     try:
         if system == "Darwin":
@@ -201,11 +243,16 @@ def read_arp_cache() -> list[tuple[str, str]]:
         elif system == "Windows":
             cmd = ["arp", "-a"]
         else:
-            return []
+            return ""
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)  # nosec B603
-        return parse_arp_output(result.stdout)
+        return result.stdout
     except (OSError, subprocess.SubprocessError):
-        return []
+        return ""
+
+
+def read_arp_cache() -> list[tuple[str, str]]:
+    """Read the OS ARP cache; returns [] when unavailable/unprivileged."""
+    return parse_arp_output(_run_arp_command())
 
 
 def lookup_vendor(mac: str) -> str:
