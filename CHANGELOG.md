@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an inline record pane that mirrors the selected CVE row — the popup
   window and the pane render through one shared field builder, so they can
   never drift apart
+- Hover tooltips on every input field — range, ports, timeout, concurrency,
+  language, flow module/host/port, pipeline finding selector: each field
+  explains what it accepts, in all three languages (12 new i18n keys; the
+  tables now hold 690 keys each, still key-symmetric)
 - CLI scan-history access: `--history-list` / `--history-limit` print the
   recent recorded runs (text table or `--format json`), and
   `--history-diff OLD NEW` prints what the newer run added and what it
@@ -48,9 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (every in-range entry is plotted instantly, no packets sent), then a bounded
   TCP-connect sweep (ports 22/80/443/445/3389, policy-gated,
   concurrency-bounded, capped at 4096 addresses per range) streams live hosts
-  in as they answer; devices are plotted as pills around the applied CIDR
-  cover's hub node, and clicking one pins its MAC/vendor/open ports in the
-  info row
+  in as they answer and measures each connect latency, then a bounded
+  reverse-DNS pass names the discovered hosts; devices are plotted as pills
+  around the applied CIDR cover's hub node (hover a pill for its full
+  record), and a detail table below the graph lists every device with status,
+  IP, hostname, MAC, vendor, open ports + service names, latency and
+  interface — clicking a pill or a row selects the device in both views
 - Wake-on-LAN scan module (`modules/wol.py`): wakes sleeping hosts over the
   local link — targets are MAC literals (colon- or dash-separated) or IPs
   resolved through the OS ARP cache; the module sends the classic 102-byte
@@ -80,10 +87,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   buttons into labeled sections (Diagnostics / Visualizers / Mascot /
   Import-Export / Findings), each group wrapping independently to the window
   width
-- Thirty-six new translation keys across the CVE, Devices, Wake-on-LAN and
-  mascot-personality features (tab labels, tool-group titles, CVE + device +
-  WOL + personality strings), EN/DE/FR tables stay key-symmetric (673 keys
-  each)
+- Forty-six new translation keys across the CVE, Devices, Wake-on-LAN,
+  mascot-personality and device-detail-table features (tab labels, tool-group
+  titles, CVE + device + WOL + personality strings, device table column
+  headings + status words), EN/DE/FR tables stay key-symmetric
+
+- Input validation everywhere: the timing bounds (`TIMEOUT_MIN/MAX` =
+  0.1–60.0 s, `CONCURRENCY_MIN/MAX` = 1–4096) live in `core/models.py` as
+  the single source of truth and are enforced by both front ends — the GUI
+  re-checks its spinboxes before every scan, device sweep and profile save
+  (translated error bubble instead of a crash), the CLI exits 2 on
+  out-of-range or NaN timing values; the flow window validates host/port
+  (ports 0–65535, friendly warning instead of a crash), and saving a timing
+  profile with an empty name now reports the right error message
 
 ### Fixed
 
@@ -92,6 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default (`systemTextColor` — black on a light Aqua appearance), painting
   black-on-black. `HexdumpView` now sets an explicit palette foreground and
   re-colors itself on every theme flip (regression test in test_gui.py)
+- `RuntimeError: Event loop is closed` when a scan probed many hosts or the
+  Devices tab swept a network: `probe_host` unpacked results before
+  filtering out the cancelled ones, and the sweep let orphaned tasks touch a
+  closed loop — fixed with filter-before-unpack and per-sweep task
+  containment (`finally` cleanup); regression test added
 
 ## [0.2.0] - 2026-12-26
 
