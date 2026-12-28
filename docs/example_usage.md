@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-28 19:12
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -14,6 +14,7 @@ This is the exhaustive reference: every CLI flag, exit code, environment variabl
 - [CVE lookup module](#cve-lookup-module)
 - [Host detail modules: rdns, osfingerprint, discovery](#host-detail-modules-rdns-osfingerprint-discovery)
 - [Protocol probe modules: sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe](#protocol-probe-modules-sshprobe-ntpprobe-quicprobe-wsprobe-dnsprobe)
+- [Service probe modules: smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol](#service-probe-modules-smtpprobe-ftpprobe-redisprobe-mqttprobe-modbusprobe-vncprobe-ldapprobe-wol)
 - [GUI](#gui)
 - [Scan history](#scan-history)
 - [Interface language (i18n)](#interface-language-i18n)
@@ -100,6 +101,7 @@ stegolinopy --analyze-pcap capture.pcap --format json
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
+| `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`); the GUI's named timeout+concurrency presets |
 
 ## Scan restriction policy
 
@@ -133,6 +135,14 @@ Evaluation order per target: **deny list → allow list → mode**. The GUI mirr
 | `quicprobe` | host | QUIC long-header Initial probe | yes | UDP/443; silence is normal — real servers drop probes without a full handshake |
 | `wsprobe` | host:port | WebSocket upgrade (RFC 6455) | yes | TLS automatically on 443/8443, like httpprobe |
 | `dnsprobe` | host | DNS resolver probe | yes | UDP/53; standard A query, RCODE / answer-record analysis |
+| `smtpprobe` | host:port | SMTP greeting + EHLO extensions | yes | Reads the 220 greeting and the multi-line 250 EHLO reply (STARTTLS, AUTH, SIZE, …); read-only — never queues mail |
+| `ftpprobe` | host:port | FTP greeting + SYST | yes | Asks the system type without logging in, then QUITs; never authenticates, never transfers |
+| `redisprobe` | host:port | Redis PING → INFO server | yes | RESP `+PONG` (or `-NOAUTH` when requirepass is set); decodes `INFO server` into key:value pairs; never writes keys |
+| `mqttprobe` | host:port | MQTT 3.1.1 CONNECT → CONNACK | yes | Decodes the CONNACK return code: how the broker treats anonymous clients; publishes/subscribes nothing |
+| `modbusprobe` | host:port | Modbus TCP function 0x07 | yes | MBAP frame + Read Exception Status (ICS/SCADA fieldbus); writes nothing |
+| `vncprobe` | host:port | VNC RFB greeting + security types | yes | 12-byte `RFB 003.008` greeting; decodes the offered security-type list; never authenticates |
+| `ldapprobe` | host:port | LDAP anonymous bind | yes | BER-encoded BindRequest (v3, empty name/credentials) → BindResponse result code |
+| `wol` | host/MAC | Wake-on-LAN magic packet | yes | 6×0xFF + MAC×16 broadcast three times to 255.255.255.255:9; MAC literal used as-is, IP literal looked up in the OS ARP cache |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer.
 
@@ -178,11 +188,40 @@ The UDP probes are host-scoped (they report nothing for targets with an explicit
 stegolinopy 192.168.1.1 -p 22,80,443
 ```
 
+## Service probe modules: smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol
+
+Seven more read-only service probes cover the protocols that run the LAN: mail, file transfer,
+directories, IoT messaging, industrial control and remote desktop — plus Wake-on-LAN for power
+management. Each probe speaks its protocol on the wire, captures the reply, and decodes it — and
+none of them writes anything (no mail queued, no keys stored, no framebuffer requested):
+
+- **smtpprobe** — TCP/25: reads the 220 greeting (multi-line RFC 5321 replies handled), sends `EHLO`, decodes the multi-line 250 extension list (STARTTLS, AUTH, SIZE, …). Never sends MAIL FROM/RCPT TO.
+- **ftpprobe** — TCP/21: reads the 220 greeting, asks `SYST` (read-only, no login needed), then says `QUIT`. Fingerprints the control-channel software only.
+- **redisprobe** — TCP/6379: sends `PING` (expects the RESP `+PONG`, or `-NOAUTH …` when `requirepass` is set), then `INFO server` decoded into key:value pairs (redis_version, os, mode, uptime, connected clients).
+- **mqttprobe** — TCP/1883: sends a clean-session CONNECT (MQTT 3.1.1, protocol level 4, recognizable client id) and decodes the CONNACK return code — accepted, bad credentials, not authorized, …
+- **modbusprobe** — TCP/502: sends a Read Exception Status request (function 0x07, the simplest read-only Modbus request, no addressing needed) inside an MBAP frame; decodes the exception-status byte or the exception code.
+- **vncprobe** — TCP/5900: reads the 12-byte version greeting (`RFB 003.008`), echoes it back as the client version, decodes the security-type list the server offers (None, VNC Auth, ARD, …). Never authenticates, never requests a framebuffer update.
+- **ldapprobe** — TCP/389: BER-encodes a BindRequest (version 3, empty name, simple auth with empty credentials — an anonymous bind) and decodes the BindResponse result code (success, invalid credentials, insufficient access rights, …).
+- **wol** — not a probe but a transmitter: sends the classic Wake-on-LAN magic packet (six 0xFF sync bytes + the MAC repeated sixteen times) three times over a broadcast UDP socket. A MAC literal is used as-is; an IP-literal host is looked up in the OS ARP cache; hostnames are never resolved. Routers do not forward 255.255.255.255, so only the local broadcast domain hears it.
+
+All seven probes are port-scoped (they report nothing for targets with an explicit port) and attach
+the genuine reply bytes as a capture, so the analysis pane shows the decoded layer tree.
+
+```bash
+# Mail/FTP/directory/IoT/ICS/desktop/datastore services in one sweep
+stegolinopy 192.168.1.0/24 -p 21,25,389,502,1883,5900,6379
+
+# Wake a sleeping machine by MAC — or by an IP that is in the ARP cache
+stegolinopy 3c:22:fb:00:11:22
+```
+
 ## GUI
 
 ```bash
 stegolinopy-gui        # or: python -m stegolinopy.gui
 ```
+
+The main window is a five-tab notebook: 📡 **Scan** (connection card, module checkboxes, findings tables), 🔬 **Analysis** (hexdump + layer tree), 🛡 **CVE** (dashboard: gradient hero banner with clickable severity badges, CVE table, inline record pane), 🌐 **Devices** (hybrid network graph — passive ARP-cache fill plus a live TCP sweep of common ports across the applied range, streamed as hosts answer), 🧰 **Tools** (utility buttons).
 
 | Button | What it does |
 |---|---|
@@ -205,7 +244,7 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 
 Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
 
-The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, the **Timing** column shows how long that finding's probe ran (a GUI-side per-module measurement; imported findings show `-`), and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
+The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, the **Timing** column shows how long that finding's probe ran (a GUI-side per-module measurement; imported findings show `-`), and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP/the service probes, L3 Network for ICMP, L2 Data Link for ARP/MAC and the WoL magic packet). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
 
 **Filtering findings:** the filter bar above the tables has a free-text entry (case-insensitive substring match over every displayed cell of both tables) and a severity dropdown; both combine. Filtering is display-only — the model, sorting and the JSON/PCAP exports always cover the full findings list. Right-click (or ctrl-click) a findings row for quick actions: analyze, copy summary, copy target, filter by that finding's severity, module or host.
 
@@ -229,7 +268,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (645 keys, key-symmetric with EN) and registering it (see the [tutorial, section 11](tutorial.md#11-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (673 keys, key-symmetric with EN) and registering it (see the [tutorial, section 12](tutorial.md#12-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -399,4 +438,10 @@ STEGOLINOPYPY_LANG=de stegolinopy 127.0.0.1 -p 22
 
 # French output for screenshots/docs
 STEGOLINOPYPY_LANG=fr stegolinopy 127.0.0.1 -p 22
+
+# Service probes across the classic LAN ports (FTP/SMTP/LDAP/Modbus/MQTT/VNC/Redis)
+stegolinopy 192.168.1.0/24 -p 21,25,389,502,1883,5900,6379 --format json
+
+# Wake a sleeping machine: MAC literal, or an IP the OS ARP cache already knows
+stegolinopy 3c:22:fb:00:11:22 192.168.1.50
 ```

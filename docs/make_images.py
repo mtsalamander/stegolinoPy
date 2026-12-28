@@ -3,7 +3,7 @@ Last updated: 2026-12-27 18:51
 
 What it is for:
     Renders the illustrative pictures used by docs/tutorial.md: the main
-    window (gradient hero banner, three-tab notebook), the protocol dataflow
+    window (gradient hero banner, five-tab notebook), the protocol dataflow
     animation, the hexdump/layer-tree analysis pane, and the architecture
     diagram. Every color comes from the real runtime palette
     (stegolinopy.gui_theme) and the mascot sprite from stegolinopy.gui_mascot,
@@ -88,7 +88,7 @@ def card(d: ImageDraw.ImageDraw, box: list[int], title: str,
 
 
 def draw_gui() -> Image.Image:
-    """Mockup of the stegolinopy main window: hero banner + three tabs."""
+    """Mockup of the stegolinopy main window: hero banner + five tabs."""
     w, h = 1080, 760
     img = Image.new("RGB", (w, h), gui_theme.BG)
     d = ImageDraw.Draw(img)
@@ -127,7 +127,8 @@ def draw_gui() -> Image.Image:
                 font(13), emoji_font(), gui_theme.TEXT)
 
     # ---- notebook tabs (emoji prefixes, active tab tinted) ----------------
-    tabs = [("tab_scan", True), ("tab_analysis", False), ("tab_tools", False)]
+    tabs = [("tab_scan", True), ("tab_analysis", False), ("tab_cve", False),
+            ("tab_devices", False), ("tab_tools", False)]
     tab_x = 12
     for key, active in tabs:
         label = f"{gui._TAB_ICON[key]} {EN[key]}"
@@ -162,11 +163,12 @@ def draw_gui() -> Image.Image:
     my = body_y + 128
     d.text((16, my), EN["modules_frame"], font=font(13, bold=True), fill=gui_theme.ACCENT_DARK)
     x = 16 + d.textlength(EN["modules_frame"], font=font(13, bold=True)) + 24
-    mods = ["banner", "httpprobe", "tlsprobe", "portscan", "icmp", "snmp", "cve"]
+    mods = ["banner", "httpprobe", "tlsprobe", "portscan", "icmp", "snmp", "cve",
+            "mqttprobe", "wol"]
     for m in mods:
         d.rectangle([x, my + 2, x + 14, my + 16], outline=gui_theme.ACCENT, width=2)
         d.text((x + 20, my), m, font=font(13), fill=gui_theme.TEXT)
-        x += d.textlength(m, font=font(13)) + 44
+        x += d.textlength(m, font=font(13)) + 24
 
     by = my + 34
     x = 16
@@ -334,12 +336,12 @@ def draw_architecture() -> Image.Image:
     boxes = [
         (60, 40, 380, 110, "core/", "models + module contract", gui_theme.ACCENT),
         (60, 150, 380, 220, "engine/", "target parsing + runner", gui_theme.SEVERITY_COLORS["info"]),
-        (60, 260, 380, 330, "modules/", "portscan banner tlsprobe cve sshprobe ...",
+        (60, 260, 380, 330, "modules/", "24 modules: portscan tlsprobe wol ...",
          gui_theme.SEVERITY_COLORS["medium"]),
         (60, 370, 380, 440, "analysis/", "WireCapture tee proxy -> parser -> views",
          gui_theme.LANE_COLORS["DNS"]),
         (520, 150, 840, 220, "output/", "text / JSON / HTML reporters", gui_theme.TEXT_MUTED),
-        (520, 260, 840, 330, "gui.py + gui_theme + gui_mascot", "Tk/CTk window, dark palette, pixel dino",
+        (520, 260, 840, 330, "gui.py + gui_theme + gui_mascot", "five-tab Tk window, dark palette, dino",
          gui_theme.ACCENT_2),
         (520, 370, 840, 440, "cli.py / gui_flow.py", "entry points", gui_theme.LANE_COLORS["APP"]),
     ]

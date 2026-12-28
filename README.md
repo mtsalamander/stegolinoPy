@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-28 18:37
+Last updated: 2026-12-28 19:34
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -47,14 +47,14 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 |---|---|---|
 | **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads (`read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads) and header sanitisation for module authors |
 | **engine/** | `targets.py`, `runner.py`, `restriction.py`, `selftest.py` | Orchestration: target/ports/CIDR parsing, bounded-concurrency scan runner with cooperative cancellation, scan-restriction policy, loopback self-test |
-| **modules/** | one file per scan type | Each scan type is an independent module (16 built-in, see [Built-in modules](#built-in-modules)) |
-| **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, Tkinter hexdump/layer-tree views |
-| **output/** | `reporters.py` | Report formatters (human-readable text, JSON) |
-| **GUI** | `gui.py`, `gui_flow.py`, `gui_analysis.py`, `gui_osi.py` | Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window |
+| **modules/** | one file per scan type | Each scan type is an independent module (24 built-in, see [Built-in modules](#built-in-modules)) |
+| **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `pcapreader.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, classic libpcap reading, Tkinter hexdump/layer-tree views |
+| **output/** | `reporters.py`, `csvhtml.py`, `pcap.py` | Report formatters (human-readable text, JSON, CSV, HTML, libpcap export) |
+| **GUI** | `gui.py`, `gui_flow.py`, `gui_analysis.py`, `gui_osi.py`, `gui_cve.py`, `gui_devices.py`, `gui_history.py`, `gui_mascot.py`, `gui_testrunner.py` | Tkinter main window, protocol dataflow animation, analysis-pipeline animation + data explorer, ISO/OSI teaching window, CVE dashboard, devices graph, history browser, mascot personalities, live test-runner window |
 | **GUI support** | `gui_theme.py`, `gui_common.py`, `gui_scroll.py` | Shared theme/palette (ttk + optional CustomTkinter), reusable GUI building blocks, scrollable page container |
-| **i18n** | `i18n.py`, `translations_en.py`, `translations_de.py` | Runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables) |
+| **i18n** | `i18n.py`, `translations_en.py`, `translations_de.py`, `translations_fr.py` | Runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables) |
 | **services** | `services.py` | Well-known port → service name/description catalog used to label findings and explain ports in the GUI |
-| **misc** | `cli.py`, `logging_setup.py` | Console entry point, shared console logging setup (`STEGOLINOPYPY_LOG_LEVEL` env override) |
+| **misc** | `cli.py`, `logging_setup.py`, `history.py`, `profiles.py`, `importer.py` | Console entry point, shared console logging setup (`STEGOLINOPYPY_LOG_LEVEL` env override), sqlite3 scan-history store, timing-template profiles, JSON-report importer |
 
 ## Data model
 
@@ -140,6 +140,9 @@ stegolinopy --analyze-pcap capture.pcap --format json
 | `--self-test` | off | Loopback smoke test: spins up local servers, scans them with every registered module, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols/components, then exit |
 | `--analyze-pcap` | — | Read a classic libpcap capture (DLT_EN10MB) and print its conversations as a report in `--format`; no scan, no history recording |
+| `--history-list` | off | Print the most recent recorded scans, then exit (`--history-limit` caps the rows; `--format json` for machine-readable output) |
+| `--history-diff` | — | Compare two recorded scans by id (`OLD NEW`): new vs. resolved findings; no scan |
+| `--history-limit` | `20` | How many recent scans `--history-list` shows |
 | `-v, --verbose` | off | DEBUG logging |
 | `--scan-range` | `private` | Restriction mode: `private`, `public`, or `any` |
 | `--allow-range` | — | Comma-separated CIDRs that may be scanned even in `private` mode |
@@ -158,7 +161,7 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 | Code | Meaning |
 |---|---|
 | `0` | Success (scan completed, `--self-test`, `--osi-model`) |
-| `1` | No targets parsed, or an unexpected error (message on stderr) |
+| `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, or an unexpected error (message on stderr) |
 | `2` | A target was blocked by the restriction policy, or an invalid CIDR list was passed |
 | `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
 
@@ -172,6 +175,8 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 | `STEGOLINOPYPY_PROJECT_ROOT` | Used by the GUI's **Run Tests** button to locate the repository when running from an installed package |
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests in a `pytest` run (they open real windows); excluded by default |
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus (`tests/test_fuzz.py`); default `20261226` keeps CI reproducible — change it to explore new garbage locally |
+| `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
+| `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`); the GUI's named timeout+concurrency presets |
 
 ### CVE module & NVD rate limits
 
@@ -208,7 +213,7 @@ Features:
   overflows a small screen
 - Targets/ports/timeout/concurrency inputs
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
-- **Port presets** — one click fills the ports field with the top well-known ports (55 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
+- **Port presets** — one click fills the ports field with the top well-known ports (57 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
 - **Timing templates** — named timeout+concurrency presets next to the port presets: pick a built-in (**fast** / **balanced** / **patient**) or save the current spinbox pair as your own (💾) and delete user templates (🗑); user templates persist in `~/.stegolinopy/profiles.json` (env override `STEGOLINOPYPY_PROFILES`)
 - **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
@@ -292,7 +297,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (645 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric (673 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 
@@ -327,7 +332,7 @@ Every entry point (CLI and all GUIs) configures console logging via `stegolinopy
 | **modbusprobe** | host:port | Modbus TCP probe (TCP/502): MBAP frame, Read Exception Status (function 0x07) | yes |
 | **vncprobe** | host:port | VNC/RFB probe (TCP/5900): version greeting, security-type list — never authenticates | yes |
 | **ldapprobe** | host:port | LDAP probe (TCP/389): BER-encoded anonymous BindRequest, result code decoded | yes |
-| **wol** | host | Wake-on-LAN: sends the classic magic packet (6×0xFF + MAC×16, three times) to 255.255.255.255:9; targets are MAC literals or IPs resolved via the OS ARP cache | yes |
+| **wol** | host/MAC | Wake-on-LAN: sends the classic magic packet (6×0xFF + MAC×16, three times) to 255.255.255.255:9; targets are MAC literals or IPs resolved via the OS ARP cache | yes |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer. The GUI's module checkboxes are generated from the registry automatically.
 
@@ -377,7 +382,7 @@ Captures written by **Export PCAP** (or any classic libpcap file with Ethernet/I
 - **HTTP/2**: `detect_http2_preface()` + `parse_http2_frames()` frame the binary protocol after the 24-byte preface
 - **Entropy**: `payload_entropy()` (Shannon bits/byte) and `classify_entropy()` (text/structured/compressed/encrypted) for any captured payload
 
-`stegolinopy.services` is the port catalog: `lookup(port)` returns the service name/description/purpose for a port, `describe_port(port)` renders a one-line explanation used by the GUI, and `TOP_PORTS` (55 entries)/`SERVICE_CATALOG` (56 entries) back the GUI's port presets.
+`stegolinopy.services` is the port catalog: `lookup(port)` returns the service name/description/purpose for a port, `describe_port(port)` renders a one-line explanation used by the GUI, and `TOP_PORTS` (57 entries)/`SERVICE_CATALOG` (58 entries) back the GUI's port presets.
 
 ## Adding custom modules
 
@@ -424,7 +429,7 @@ Quality gates (all enforced in CI and by the pre-commit hooks):
 - **mypy** — static typing (`check_untyped_defs`, strict-ish settings)
 - **bandit** — SAST; `# nosec` comments only where justified (e.g. `subprocess` in the GUI's Run Tests button)
 - **vulture** — dead-code detection (min confidence 80)
-- **coverage** — `fail_under = 65` (branch coverage); TLS fixtures generate a self-signed cert with the system `openssl`
+- **coverage** — `fail_under = 75` (branch coverage); TLS fixtures generate a self-signed cert with the system `openssl`
 - GUI tests need a display; on headless Ubuntu CI they run under `xvfb-run`
 
 ## GitHub Actions
@@ -439,6 +444,9 @@ Quality gates (all enforced in CI and by the pre-commit hooks):
 - **GUI won't start: no Tcl/Tk** — `tkinter` ships with the official Python installers but is a separate OS package on some Linux distros (e.g. `apt install python3-tk`). The CLI and the pure parsing toolkit work without Tkinter (the analysis views are lazy-loaded).
 - **CVE module reports nothing** — vendor names in the service→CPE mapping must match the NVD CPE dictionary exactly (OpenSSH is listed under `openbsd`, not `openssh`), and services without a CPE entry (telnet, ntp, tftp, ...) produce an info finding with a lookup hint instead. API failures never abort the scan.
 - **Scans of public IPs blocked** — that's the default restriction policy working as designed; see [Scan restriction policy](#scan-restriction-policy).
+- **`wol` doesn't wake a machine** — routers do not forward `255.255.255.255`, so the magic packet only reaches NICs on the local broadcast domain; MAC resolution needs a MAC literal or an IP the OS ARP cache already knows (hostnames are never resolved).
+- **Devices tab empty** — apply an IP range first (From/To + **Apply range**): the passive ARP fill only plots entries inside the applied CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine.
+- **Scan-history diff reports spurious changes** — finding identity includes the translated `summary` string; diffing runs recorded in different languages shows phantom adds/resolves. Record and compare in one language.
 - **NVD lookups are slow** — the unauthenticated rate limit is ~5 requests/30 s; set `NVD_API_KEY` to lift it.
 
 ## License

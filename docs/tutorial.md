@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 18:58
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -17,11 +17,12 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 7. [The protocol dataflow animation](#7-the-protocol-dataflow-animation)
 8. [The analysis pipeline animation + data explorer](#8-the-analysis-pipeline-animation--data-explorer)
 9. [Analyzing captured bytes](#9-analyzing-captured-bytes)
-10. [Writing your own module](#10-writing-your-own-module)
-11. [Internationalization](#11-internationalization)
-12. [Development workflow](#12-development-workflow)
-13. [Troubleshooting](#13-troubleshooting)
-14. [Where to go next](#14-where-to-go-next)
+10. [Scanning programmatically (Python API)](#10-scanning-programmatically-python-api)
+11. [Writing your own module](#11-writing-your-own-module)
+12. [Internationalization](#12-internationalization)
+13. [Development workflow](#13-development-workflow)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Where to go next](#15-where-to-go-next)
 
 ---
 
@@ -29,7 +30,7 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 
 stegolinopy is a modular network scanner built on the Python standard library — zero runtime
 dependencies for the scanner itself; the GUIs use the optional `customtkinter` extra for a
-modern look and fall back to classic ttk styling when it is not installed. It ships sixteen
+modern look and fall back to classic ttk styling when it is not installed. It ships twenty-four
 built-in scan modules:
 
 | Module | Scope | What it does | Captures wire bytes? |
@@ -50,12 +51,24 @@ built-in scan modules:
 | `quicprobe` | host | QUIC long-header Initial probe (UDP/443) | yes |
 | `wsprobe` | host:port | WebSocket upgrade probe (RFC 6455 handshake) | yes |
 | `dnsprobe` | host | DNS resolver probe (UDP/53): A query, RCODE / answer analysis | yes |
+| `smtpprobe` | host:port | SMTP greeting + EHLO extension decode (STARTTLS/AUTH/SIZE, ...) — read-only, never queues mail | yes |
+| `ftpprobe` | host:port | FTP 220 greeting + SYST system fingerprint; never authenticates, never transfers | yes |
+| `redisprobe` | host:port | Redis PING → `+PONG` (or `-NOAUTH`), then `INFO server` decoded into key:value pairs | yes |
+| `mqttprobe` | host:port | MQTT 3.1.1 CONNECT → CONNACK return code: how the broker treats anonymous clients | yes |
+| `modbusprobe` | host:port | Modbus TCP MBAP frame + function 0x07 Read Exception Status (ICS/SCADA fieldbus) | yes |
+| `vncprobe` | host:port | VNC RFB version greeting + security-type list (None / VNC Auth / ARD, ...) | yes |
+| `ldapprobe` | host:port | LDAP BER-encoded anonymous BindRequest → BindResponse result code | yes |
+| `wol` | host/MAC | Wake-on-LAN magic packet: 6×0xFF + MAC ×16, broadcast three times to 255.255.255.255:9 | yes |
 
 **Scope** matters: host-scoped modules (`icmp`, `arpscan`, `rdns`, `osfingerprint`,
 `discovery`, `ntpprobe`, `quicprobe`, `dnsprobe`) report nothing for targets with an explicit
 port, and silence (no finding) is
 normal when a host does not answer. Port-scoped modules (`portscan`, `banner`, `httpprobe`,
-`tlsprobe`, `snmp`, `cve`, `sshprobe`, `wsprobe`) only run against `host:port` targets.
+`tlsprobe`, `snmp`, `cve`, `sshprobe`, `wsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`,
+`mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`) only run against `host:port` targets.
+`wol` is the odd one out: it accepts a MAC literal (`3c:22:fb:00:11:22`) directly, or resolves
+an IP-literal host through the OS ARP cache — hostnames are never resolved, and the magic packet
+only reaches NICs on the local broadcast domain (routers do not forward 255.255.255.255).
 
 Every scan produces a `ScanReport` of `Finding`s, viewable as text, JSON, or in the GUI.
 
@@ -85,7 +98,9 @@ pip install -e .              # or: pip install -e ".[gui]" / ".[dev]"
 ```
 
 Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`.
-The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi`
+`python -m stegolinopy` runs the same CLI entry point (it is also what the single-file zipapp built by
+`scripts/build_pyz.py` dispatches into — zero-install distribution: one `.pyz` file, nothing but
+Python 3.10+). The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi`
 or via the main GUI's **OSI Model** button.
 
 Extras: `gui` pulls in `customtkinter` for the modern look; `dev` adds pytest, ruff, mypy,
@@ -95,7 +110,7 @@ Sanity check everything works:
 
 ```bash
 stegolinopy --self-test
-# Self-test OK: 3 findings against local server
+# Self-test OK: 4 findings against local server
 ```
 
 This spins up a loopback server, scans it with every registered module, and prints the findings — no network access required.
@@ -106,16 +121,16 @@ This spins up a loopback server, scans it with every registered module, and prin
 
 The design principle: **stable contracts in `core/`, everything else plugs into them.**
 
-- `core/` — the contracts: `Target`, `Finding`, `ScanContext`, `ScanReport`, the `ScanModule` ABC, the `ModuleRegistry`, and `netio.py` (bounded line reads — stateless `read_line_bounded()` for one-shot reads, stateful `BoundedLineReader` for sequential multi-line reads — header sanitisation) that module authors reuse. Nothing here changes often.
-- `engine/` — orchestration: `parse_targets()` turns hosts/CIDRs/ports into `Target` objects; `ScanRunner` executes modules with bounded concurrency and cooperative cancellation; `restriction.py` implements the scan-restriction policy; `selftest.py` runs the loopback smoke test.
-- `modules/` — one file per scan type. The GUI's module checkboxes are generated from this registry.
-- `analysis/` — the byte-level toolkit: `WireCapture` (tee proxy), `parse_bytes()` (protocol parser), `parse_frames()` (TCP segment summary), `parse_packets()` (IPv4 framing), `parse_packets_v6()`/`parse_ipv6_header()` (IPv6), `parse_dns()` (RFC 1035), `parse_certificate_chain()` (X.509 DER), `protocols.py` (JA3/JA4 fingerprints, QUIC, NTP, WebSocket, HTTP/2, entropy), `osi_model.py` (the 7-layer mapping), Tkinter views. `analysis/nvd.py` is the NVD CVE API client used by the `cve` module; `analysis/snmp.py` decodes SNMP responses.
-- `output/` — text and JSON report formatters.
-- `gui.py` / `gui_flow.py` / `gui_analysis.py` / `gui_osi.py` — the main window, the dataflow animation, the pipeline animation + data explorer, and the ISO/OSI teaching window; `gui_theme.py` / `gui_common.py` / `gui_scroll.py` are the shared building blocks.
-- `services.py` — the well-known port catalog (`TOP_PORTS`: 55 entries, `SERVICE_CATALOG`: 56 entries).
-- `logging_setup.py` — shared console logging (`STEGOLINOPYPY_LOG_LEVEL` env override).
+- `core/` — the contracts: `Target`, `Finding`, `ScanContext`, `ScanReport`, the `ScanModule` ABC, the `ModuleRegistry` (`register()` / `get()` / `names()` / `all()`), and `netio.py` (bounded line reads — stateless `read_line_bounded()` for one-shot reads, stateful `BoundedLineReader` for sequential multi-line reads — header sanitisation) that module authors reuse. Nothing here changes often.
+- `engine/` — orchestration: `parse_targets()` turns hosts/CIDRs/ports into `Target` objects; `ScanRunner` executes modules with bounded concurrency and cooperative cancellation (one module failing never aborts the scan; per-target timeouts via `asyncio.wait_for`); `restriction.py` implements the scan-restriction policy; `selftest.py` runs the loopback smoke test.
+- `modules/` — one file per scan type (24 of them). The GUI's module checkboxes are generated from this registry.
+- `analysis/` — the byte-level toolkit: `capture.py` (`WireCapture` tee proxy), `parser.py` (`parse_bytes()` protocol parser, `parse_frames()` TCP segment summary, `hexdump()`), `packets.py` (IPv4/IPv6 framing: `parse_packets()`, `parse_packets_v6()`, `parse_ipv4_header()`, `parse_ipv6_header()`), `protocols.py` (JA3/JA4 fingerprints, QUIC, NTP, WebSocket, HTTP/2, SSH KEXINIT, entropy classification, OS fingerprint), `certs.py` (X.509 DER walking), `dns.py` (RFC 1035), `nvd.py` (the NVD CVE API client used by the `cve` module), `snmp.py` (SNMP response decoding), `pcapreader.py` (classic libpcap reader), `osi_model.py` (the 7-layer mapping), `views.py` (Tkinter views, lazy-loaded).
+- `output/` — report formatters: `reporters.py` (text/JSON), `csvhtml.py` (CSV/HTML), `pcap.py` (`findings_to_pcap()` — the wire captures back into a libpcap file).
+- `gui.py` / `gui_flow.py` / `gui_analysis.py` / `gui_osi.py` — the main window (five-tab notebook), the dataflow animation, the pipeline animation + data explorer, and the ISO/OSI teaching window; `gui_cve.py` (CVE dashboard), `gui_devices.py` (hybrid network graph), `gui_history.py` (history browser), `gui_mascot.py` (pixel-art personalities), `gui_testrunner.py` (live pytest stream) are its specialised panes; `gui_theme.py` / `gui_common.py` / `gui_scroll.py` are the shared building blocks.
+- `services.py` — the well-known port catalog (`TOP_PORTS`: 57 entries, `SERVICE_CATALOG`: 58 entries).
+- Top-level helpers: `history.py` (sqlite3 scan store + scan-to-scan diff), `profiles.py` (named timing templates: timeout + concurrency presets), `importer.py` (reads exported JSON reports back into `Finding`s), `logging_setup.py` (shared console logging, `STEGOLINOPYPY_LOG_LEVEL` env override).
 
-Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 10](#10-writing-your-own-module)).
+Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 11](#11-writing-your-own-module)).
 
 ## 4. Your first scan (CLI)
 
@@ -128,6 +143,38 @@ stegolinopy 192.168.1.0/24 -p 1-1024
 
 # Multiple targets, machine-readable output
 stegolinopy host1 host2 -p 80,443 --format json > report.json
+
+# CSV / HTML reports for spreadsheets and browsers
+stegolinopy 192.168.1.0/24 -p 1-1024 --format csv > report.csv
+stegolinopy 192.168.1.0/24 -p 1-1024 --format html > report.html
+
+# Service probes: point -p at the service's port (SMTP 25, FTP 21, MQTT 1883,
+# Modbus 502, LDAP 389, VNC 5900, Redis 6379, ...)
+stegolinopy mail.lan -p 25 --format json
+
+# Wake a sleeping machine on your LAN (MAC literal, or an IP in the ARP cache)
+stegolinopy 3c:22:fb:00:11:22
+
+# Compare your last two recorded scans (sqlite3 history store)
+stegolinopy --history-list --history-limit 5
+stegolinopy --history-diff 12 13
+
+# Re-analyze a capture file without scanning (--format applies)
+stegolinopy --analyze-pcap capture.pcap --format csv
+
+# Print the ISO/OSI 7-layer mapping of stegolinopy's protocols, then exit
+stegolinopy --osi-model
+```
+
+What a real run looks like (loopback self-test — no network needed):
+
+```text
+$ stegolinopy --self-test
+Self-test OK: 4 findings against local server
+  [info] banner: banner: STEGOLINOPY-SELFTEST 1.0
+  [info] cve: no known product mapping for service 'unknown'; skipped CVE lookup
+  [info] portscan: port 49622 is open (unknown)
+  [info] wsprobe: WebSocket probe: STEGOLINOPY-SELFTEST 1.0
 ```
 
 Useful flags:
@@ -197,7 +244,7 @@ stegolinopy example.com -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy example.com    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (645 keys each; `tests/test_i18n.py` enforces parity). See [section 11](#11-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (673 keys each; `tests/test_i18n.py` enforces parity). See [section 12](#12-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -221,6 +268,7 @@ Environment variables (all optional):
 | `STEGOLINOPYPY_GUI_TESTS` | Set to `1` to include the GUI tests (they open real windows); excluded by default |
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history database (default `~/.stegolinopy/history.db`) |
+| `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`) |
 
 ## 6. The GUI tour
 
@@ -233,18 +281,20 @@ stegolinopy-gui
 | # | Area | What to try |
 |---|---|---|
 | 1 | **Hero banner** | The gradient indigo→cyan strip across the top: brand title, tagline, a `v…` version chip and the silhouette mascot standing guard on the right; it repaints when you flip the theme or switch language |
-| 2 | **Tabs** | 📡 Scan / 🔬 Analysis / 🧰 Tools — the Scan tab holds the connection card and findings tables, the Analysis tab the hexdump + layer tree, the Tools tab groups the utility buttons into labeled sections |
+| 2 | **Tabs** | 📡 Scan / 🔬 Analysis / 🛡 CVE / 🌐 Devices / 🧰 Tools — the Scan tab holds the connection card and findings tables, the Analysis tab the hexdump + layer tree, the CVE tab the vulnerability dashboard, the Devices tab the network graph, the Tools tab groups the utility buttons into labeled sections |
 | 3 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
 | 4 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
 | 5 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 6 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
+| 6 | **Port presets** | One click fills the ports field: **Top ports** (57 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 7 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 8 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Cycle Mascot` 🦖, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
 | 9 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. Rows light up under the pointer. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown + a **severity-chip dashboard**: one live count pill per level, click a pill to filter, click it again to clear); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
-| 10 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
-| 11 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
-| 12 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
-| 13 | **Scan animation** | While a scan runs, a galloping pixel-art mascot shimmers alongside a progress bar, a live finding counter and a sparkline of the findings count over time; the 🦖 Cycle Mascot button picks the personality (stegosaurus / tyrannosaurus / diplodocus) — each gallops at its own tempo, and a high-severity finding makes it exclaim |
+| 10 | **CVE dashboard tab** | 🛡 Gradient hero strip with clickable severity badges (click one to narrow the findings tables, click again to clear), the CVE table, and an inline record pane showing the selected CVE's full NVD record + applicability notice |
+| 11 | **Devices tab** | 🌐 Hybrid network graph answering "who is on this network?": passive fill (the OS ARP cache, instant, no packets sent) + live TCP sweep (common ports 22/80/443/445/3389 across the applied range, streamed as hosts answer). Honours the scan-restriction policy; plots around the applied CIDR cover |
+| 12 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
+| 13 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
+| 14 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
+| 15 | **Scan animation** | While a scan runs, a galloping pixel-art mascot shimmers alongside a progress bar, a live finding counter and a sparkline of the findings count over time; the 🦖 Cycle Mascot button picks the personality (stegosaurus / tyrannosaurus / diplodocus) — each gallops at its own tempo, and a high-severity finding makes it exclaim |
 
 Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 
@@ -252,15 +302,16 @@ Keyboard shortcuts: `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings
 
 Tips:
 
-- The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe` and `dnsprobe` carry real wire captures.
+- The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe` and `wol` carry real wire captures.
 - **Double-click** a row (or select it and press `Analyze`) to open the analysis pane. Double-click a **CVE** row for the full NVD detail window.
 - Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
 - The **galloping mascot** is your scan-in-progress indicator: when it stops galloping, the scan is done. The 🦖 Cycle Mascot button chooses its personality — stegosaurus (steady), tyrannosaurus (fast, RAWRR!) or diplodocus (sleepy, z Z z) — and the choice lasts for the session.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively via `ScanContext`.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
-- The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
+- The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP/SMTP/FTP/Redis/MQTT/Modbus/VNC/LDAP are L7 Application, ICMP is L3 Network, ARP/MAC and the WoL magic packet are L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
 - **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
-- **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way and reads them back with `--history-list` / `--history-diff OLD NEW`.
+- **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way and reads them back with `--history-list` / `--history-diff OLD NEW`. Capture bytes and frames are *not* persisted (history is for comparison, not re-analysis).
+- **Export PCAP** writes the collected wire captures as a classic libpcap file that opens in Wireshark/tcpdump — and `stegolinopy --analyze-pcap` reads it straight back (see [section 9](#9-analyzing-captured-bytes)).
 
 ## 7. The protocol dataflow animation
 
@@ -287,7 +338,7 @@ The GUI's **Pipeline** button opens it with the current scan's targets/findings;
 
 ## 9. Analyzing captured bytes
 
-Every finding from `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe` and `dnsprobe` carries the genuine bytes that flowed on the wire (where the protocol transfers them). `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
+Every finding from `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe` and `wol` carries the genuine bytes that flowed on the wire (where the protocol transfers them). `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
 
 ![Analysis pane](img/analysis.png)
 
@@ -337,9 +388,88 @@ Three more specialised entry points round out the toolkit:
 - `parse_dns(data)` decodes a DNS message (RFC 1035): header flags, question sections, and A/AAAA/NS/CNAME/MX/TXT/SRV resource records with compression-pointer handling.
 - `parse_certificate_chain(body)` decodes the TLS Certificate handshake body into one layer per certificate: version, serial, signature algorithm, issuer/subject DN, validity, SPKI algorithm, public-key size, and extension OIDs — pure ASN.1 DER walking, no crypto library. `parse_bytes()` calls it automatically for Certificate handshake messages.
 
-On top of the Layer tree, `stegolinopy.analysis.protocols` offers: `ja3_fingerprint()` / `ja4_fingerprint()` (TLS ClientHello fingerprints), `parse_quic_initial()` (QUIC long-header packets — truncated input never raises), `parse_ntp()` (the 48-byte NTP header), `parse_websocket_handshake()`, `detect_http2_preface()` + `parse_http2_frames()`, and `payload_entropy()` / `classify_entropy()` (text / structured / compressed / encrypted).
+On top of the Layer tree, `stegolinopy.analysis.protocols` offers: `ja3_fingerprint()` / `ja4_fingerprint()` (TLS ClientHello fingerprints), `parse_quic_initial()` (QUIC long-header packets — truncated input never raises), `parse_ntp()` (the 48-byte NTP header), `parse_websocket_handshake()`, `detect_http2_preface()` + `parse_http2_frames()`, `parse_ssh_kexinit()` (SSH algorithm negotiation), `os_fingerprint()` (banner → OS guess), and `payload_entropy()` / `classify_entropy()` (text / structured / compressed / encrypted). Every one of them degrades gracefully on truncated input — the fuzz suite hammers exactly that:
 
-## 10. Writing your own module
+```python
+from stegolinopy.analysis import (
+    ja3_fingerprint, parse_ntp, parse_quic_initial,
+    parse_websocket_handshake, classify_entropy, payload_entropy,
+)
+
+print(ja3_fingerprint(client_hello_bytes))     # MDOf of the ClientHello
+ntp = parse_ntp(datagram)                       # stratum, poll, precision, ref clock
+quic = parse_quic_initial(packet)                 # long-header fields, DCID/SCID
+ws = parse_websocket_handshake(request_bytes)     # Sec-WebSocket-Key/Accept
+print(classify_entropy(payload))                   # text / structured / compressed / encrypted
+```
+
+## 10. Scanning programmatically (Python API)
+
+The whole pipeline is importable — no CLI, no GUI. `parse_targets()` + `ScanRunner` + the registry
+are the three building blocks, and the formatters turn a `ScanReport` into any output format:
+
+```python
+import asyncio
+
+from stegolinopy.engine.restriction import RestrictionPolicy
+from stegolinopy.engine.runner import ScanRunner
+from stegolinopy.engine.targets import parse_targets
+from stegolinopy.history import HistoryStore
+from stegolinopy.modules import default_registry
+from stegolinopy.output import findings_to_csv, findings_to_html
+
+
+async def scan() -> None:
+    registry = default_registry()
+    print(registry.names())          # all 24 built-in module names
+    # registry.get("sshprobe")       # pick individual modules by name
+
+    # Hostnames, IPs, CIDRs + port specs -> concrete Target list.
+    # The policy is enforced here: blocked targets raise ScanPolicyError.
+    targets = parse_targets(["127.0.0.1", "192.168.1.0/24"], ["22", "80", "443"],
+                            policy=RestrictionPolicy(mode="any"))
+
+    # on_progress receives (completed_pairs, total_pairs, elapsed_seconds)
+    runner = ScanRunner(registry.all(), concurrency=32,
+                        on_progress=lambda done, total, secs: print(f"{done}/{total}"))
+    report = await runner.run(targets)
+
+    print(report.to_json())
+    open("report.csv", "w").write(findings_to_csv(report))
+    open("report.html", "w").write(findings_to_html(report))
+
+    HistoryStore().record(report)    # feeds --history-list / --history-diff
+
+
+asyncio.run(scan())
+```
+
+Per-run behaviour lives in `ScanContext` (`timeout`, `ssl_context`, cooperative cancellation):
+
+```python
+from stegolinopy.core.models import ScanContext
+
+ctx = ScanContext(timeout=5.0)
+# ... inside a long-running module loop, modules call ctx.check() ...
+# ctx.cancel() from another thread/Task aborts the run cleanly
+```
+
+Reading the history back (the same sqlite3 store the CLI and GUI write to):
+
+```python
+from stegolinopy.history import HistoryStore
+
+store = HistoryStore()                      # or HistoryStore(path=":memory:")
+for rec in store.list_scans(limit=10):
+    print(rec.scan_id, rec.started_at, rec.finding_count)
+findings = store.load_findings(scan_id=12)  # reconstructed Finding objects
+```
+
+Timing templates (the GUI's **fast / balanced / patient** presets) are plain data too —
+`ProfileStore().list_profiles()` merges the built-ins with your own saved templates
+(`STEGOLINOPYPY_PROFILES` redirects the JSON file).
+
+## 11. Writing your own module
 
 The extension model is deliberately tiny. Create `src/stegolinopy/modules/mymodule.py`:
 
@@ -374,7 +504,7 @@ def default_registry() -> ModuleRegistry:
 
 That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response lines, route them through `core.netio`: `read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads on one connection (its leftover bytes live in your own memory, so they survive a peer that closes right after its response — the stateless helper cannot). If your module reads response bytes, route the connection through `WireCapture`, attach the captured bytes and frames (`capture.frames()`) to the finding, and the analysis pane lights up for free. Keep `data` JSON-serializable; pick a severity from the `info`/`low`/`medium`/`high` scale; and give findings a module name that matches the OSI mapping if you want the OSI Layer column populated (see `analysis/osi_model.py`).
 
-## 11. Internationalization
+## 12. Internationalization
 
 Every user-facing string goes through `stegolinopy.i18n.tr(key, **kwargs)`. Lookup order at runtime: the active language table → the English fallback → the key itself (so a missing key is visible, never a crash).
 
@@ -387,13 +517,13 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 645 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 673 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 
 Keys are grouped by area (`cli_*`, `gui_*`, `osi_*`, `stego_*`, `module.*`, `column.*`, `preset.*`, `flow.*`, `pipeline.*`) — keep new keys in the matching group in **both** tables.
 
-## 12. Development workflow
+## 13. Development workflow
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -409,7 +539,7 @@ Quality gates, all enforced in CI:
 | **mypy** | static types | `check_untyped_defs`, `warn_unused_ignores`, no implicit optional |
 | **bandit** | security SAST | `# nosec` only where justified (e.g. GUI subprocess) |
 | **vulture** | dead code | min confidence 80 |
-| **pytest** | behaviour | real local servers, no mocks; coverage gate `fail_under = 65` (branch coverage) |
+| **pytest** | behaviour | real local servers, no mocks; coverage gate `fail_under = 75` (branch coverage) |
 
 Run everything locally the way CI does:
 
@@ -428,16 +558,19 @@ coverage drops the total below the 75% fail-under. They also need a
 display; on headless machines they skip anyway (CI uses `xvfb-run` on
 Ubuntu to keep them).
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 - **`icmp` finds nothing / "raw socket unavailable" in debug logs** — raw ICMP sockets need privileges: on Linux run as root or grant `CAP_NET_RAW` (`sudo setcap cap_net_raw+ep $(which python3)` or use `sudo`); macOS does not allow unprivileged raw ICMP for normal users. The module degrades gracefully — it logs a debug line and continues; TCP-based modules need no privileges at all.
+- **`wol` doesn't wake a machine** — routers do not forward `255.255.255.255`, so the magic packet only reaches NICs on the local broadcast domain; the sending host must be on the same L2 segment (or use directed-broadcast/unicast tooling, out of scope). MAC resolution: a MAC literal is used as-is, an IP-literal host is looked up in the OS ARP cache (the host must have talked recently); hostnames are never resolved.
+- **The Devices tab is empty** — apply an IP range first (From/To + **📐 Apply range**): the passive ARP fill only plots entries inside the applied CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine. Blocked-by-policy hosts are skipped and counted, never dialled.
 - **GUI won't start (`No module named tkinter` / Tcl/Tk error)** — tkinter ships with the official python.org and Homebrew installers; on Debian/Ubuntu it's a separate package (`sudo apt install python3-tk`). The CLI and the whole `stegolinopy.analysis` parsing toolkit work fine without Tkinter (views are lazy-loaded).
 - **CVE findings missing for a service** — product detection maps known port names to NVD CPE products and parses banner hints (`Server: nginx/1.20.1`, `SSH-2.0-OpenSSH_8.9`). Vendor names must match the NVD CPE dictionary exactly (OpenSSH lives under `openbsd`, not `openssh`); services without a CPE entry (telnet, ntp, tftp, ...) yield an info finding with a hint. API failures never abort the scan.
 - **NVD lookups crawl** — the unauthenticated rate limit is ~5 requests/30 s; export `NVD_API_KEY` (free, from the [NVD developer portal](https://nvd.nist.gov/developers/request-an-api-key)) to lift it to ~50 requests/30 s.
 - **Public-IP scans refused (exit code 2)** — that's the default `private` restriction policy; override with `--scan-range any` (or the GUI's *Any* control + confirmation dialog).
 - **A full 1-65535 sweep is slow** — raise `--concurrency` (default 64) and lower `--timeout`; the GUI's *All ports* preset is concurrency-bounded on purpose.
+- **Scan-history diff reports spurious changes** — the diff identity uses the translated `summary` string; diffing scans recorded in different languages will show phantom adds/resolves. Record and compare in one language.
 
-## 14. Where to go next
+## 15. Where to go next
 
 - [Example usage reference](example_usage.md) — every CLI flag, exit codes, environment variables, the Python API, raw capture, custom modules.
 - Run the test suite: `pytest tests/` — real local TCP/TLS/HTTP fixtures, no mocks.
