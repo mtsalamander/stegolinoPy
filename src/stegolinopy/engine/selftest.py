@@ -1,5 +1,5 @@
 """Built-in self-test: scan a local loopback server with the real module stack.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-28 22:10
 
 What it is for:
     The "self-test" feature (CLI --self-test, GUI menu) points the full
@@ -57,7 +57,7 @@ async def run_selftest(
     server = await asyncio.start_server(handle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     try:
-        targets = parse_targets(["127.0.0.1"], [str(port)])
+        targets = parse_targets("127.0.0.1", [str(port)])
         runner = ScanRunner(modules, concurrency=concurrency)
         report = await runner.run(targets, ctx=ScanContext(timeout=timeout))
         return report.findings
