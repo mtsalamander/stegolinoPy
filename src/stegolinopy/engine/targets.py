@@ -1,20 +1,24 @@
-"""Target parsing: hosts, CIDRs, and port lists -> Targets.
-Last updated: 2026-12-20 11:16
+"""Target parsing: one range spec + port lists -> Targets.
+Last updated: 2026-12-28 21:40
 
 What it is for:
-    Converts raw user input (hostnames, IPs, CIDR networks, port specs like
-    "80,443,1-1024") into a deduplicated list of concrete Target objects.
+    Converts a single user range spec — a start-end range ("10.0.0.1-10.0.0.50"),
+    a CIDR network ("10.0.0.0/24"), or a bare IP literal — plus port specs like
+    "80,443,1-1024" into a deduplicated list of concrete Target objects.
     Enforces the RestrictionPolicy (which IP ranges may be scanned) on every
-    IP literal and CIDR expansion.
+    expanded block. Hostnames are deliberately not accepted: targeting is
+    IP-range-only, which keeps the input model simple and unambiguous.
 
 Flow:
     1. Each port spec is expanded by _parse_port_spec into port numbers
        (ranges inclusive, validated 0-65535).
-    2. Each host entry: CIDR -> expand to network hosts (x ports);
-       hostname/IP -> single host (x ports).
-    3. Every IP literal / CIDR network is checked against the policy
-       (RestrictionPolicy.check); blocked targets raise ScanPolicyError.
-    4. Deduplicate (host, port) pairs preserving order.
+    2. The range spec is normalised by parse_range_spec into the smallest set
+       of CIDR blocks that exactly covers it (IPv4/IPv6; endpoint order
+       self-corrects; mixed families are rejected).
+    3. Every block's network address is checked against the policy
+       (RestrictionPolicy.check); blocked blocks raise ScanPolicyError.
+    4. Each block expands to its full address space (x ports);
+       (host, port) pairs are deduplicated preserving order.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -53,14 +57,75 @@ def _parse_port_spec(spec: str) -> list[int]:
     return ports
 
 
+def covering_networks(first: str, last: str) -> list[str]:
+    """Smallest set of CIDR blocks that exactly covers [first, last].
+
+    Accepts IPv4 or IPv6 address literals; the endpoints may be given in
+    either order (they are swapped when reversed). Raises ValueError for
+    unparseable or mixed-family input. Pure function, no Tk involved
+    (see tests/test_gui.py).
+    """
+    a = ipaddress.ip_address(first.strip())
+    b = ipaddress.ip_address(last.strip())
+    if a.version != b.version:
+        raise ValueError("mixed address families")
+    lo, hi = sorted((int(a), int(b)))
+    bits = a.max_prefixlen
+    nets: list[str] = []
+    while lo <= hi:
+        # Largest power-of-two block aligned at lo; shrink until it fits.
+        size = (lo & -lo) if lo else (1 << bits)
+        while size > 1 and lo + size - 1 > hi:
+            size >>= 1
+        prefix = bits - (size.bit_length() - 1)
+        addr_cls = ipaddress.IPv4Address if a.version == 4 else ipaddress.IPv6Address
+        nets.append(f"{addr_cls(lo)}/{prefix}")
+        lo += size
+    return nets
+
+
+def parse_range_spec(spec: str) -> list[str]:
+    """Normalise one user range spec into a minimal list of CIDR blocks.
+
+    Accepted forms (IPv4 and IPv6 alike):
+      - a single IP literal:    "192.168.1.7"        -> ["192.168.1.7/32"]
+      - a start-end range:      "192.168.1.1-192.168.1.7" -> exact cover
+      - a CIDR network:         "192.168.1.0/29"     -> ["192.168.1.0/29"]
+    Range endpoints may appear in either order (reversed input self-corrects);
+    mixed families raise ValueError. Hostnames are not accepted — every
+    endpoint must be an IP literal. Anything else raises ValueError with a
+    translated explanation.
+    """
+    spec = (spec or "").strip()
+    try:
+        if not spec:
+            raise ValueError("empty range spec")
+        if "/" in spec:
+            # CIDR network: strict=False also accepts host bits and clears them.
+            return [str(ipaddress.ip_network(spec, strict=False))]
+        if "-" in spec:
+            first_s, _, last_s = spec.partition("-")
+            # covering_networks validates both literals and the family match.
+            return covering_networks(first_s, last_s)
+        # Bare IP literal: the /32 (or /128) degenerate range.
+        addr = ipaddress.ip_address(spec)
+        prefix = addr.max_prefixlen
+        addr_cls = ipaddress.IPv4Address if addr.version == 4 else ipaddress.IPv6Address
+        return [f"{addr_cls(int(addr))}/{prefix}"]
+    except ValueError as exc:
+        raise ValueError(tr("invalid_range_spec", spec=spec)) from exc
+
+
 def parse_targets(
-    hosts: Iterable[str],
+    spec: str,
     ports: Iterable[str] | None = None,
     policy: RestrictionPolicy | None = None,
 ) -> list[Target]:
-    """Turn user input into concrete Targets.
+    """Turn one range spec into concrete Targets.
 
-    hosts may contain hostnames, IPv4/IPv6 literals, and CIDR networks.
+    spec is a single range specification: a start-end range
+    ("10.0.0.1-10.0.0.50"), a CIDR network ("10.0.0.0/24"), or a bare IP
+    literal (single host). Hostnames are not accepted.
     ports may contain port numbers and ranges; if None, port is left unset.
     policy restricts which IP ranges may be scanned (default: private only);
     blocked targets raise ScanPolicyError.
@@ -74,8 +139,8 @@ def parse_targets(
 
     port_list: list[int] | None = None
     if ports:
-        for spec in ports:
-            port_list = (port_list or []) + _parse_port_spec(spec)
+        for p in ports:
+            port_list = (port_list or []) + _parse_port_spec(p)
 
     targets: list[Target] = []
     seen: set[tuple[str, int | None]] = set()
@@ -87,30 +152,22 @@ def parse_targets(
             targets.append(Target(host=host, port=port))
             logger.debug("target: %s", Target(host=host, port=port))
 
-    for entry in hosts:
-        entry = entry.strip()
-        if not entry:
-            continue
-        logger.debug("parse_targets: host entry %r (policy: %s)", entry, policy.describe())
-        if "/" in entry:
-            network = ipaddress.ip_network(entry, strict=False)
-            policy.check(str(network.network_address))
-            # /31 and /32 have no "hosts" by RFC 2460/strict definition; treat
-            # them as a single address so users can scan one CIDR block.
-            hosts_iter = network.hosts() if network.num_addresses > 2 else iter([network.network_address])
-            for host in hosts_iter:
-                host_str = str(host)
-                if port_list is None:
-                    add(host_str, None)
-                else:
-                    for port in port_list:
-                        add(host_str, port)
-        else:
-            policy.check(entry)
+    logger.debug("parse_targets: range spec %r (policy: %s)", spec, policy.describe())
+    for net_str in parse_range_spec(spec):
+        network = ipaddress.ip_network(net_str, strict=False)
+        policy.check(str(network.network_address))
+        # Expand each block to its FULL address space: a start-end range must
+        # yield exactly the addresses the user typed (hosts() would drop the
+        # network/broadcast of every /30-ish cover block), and a CIDR means
+        # the whole block. /31 keeps both ends, /32 its single address.
+        first = int(network.network_address)
+        addr_cls = ipaddress.IPv4Address if network.version == 4 else ipaddress.IPv6Address
+        for offset in range(network.num_addresses):
+            host_str = str(addr_cls(first + offset))
             if port_list is None:
-                add(entry, None)
+                add(host_str, None)
             else:
                 for port in port_list:
-                    add(entry, port)
+                    add(host_str, port)
 
     return targets
