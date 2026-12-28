@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-28 19:12
+Last updated: 2026-12-28 22:10
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -64,10 +64,10 @@ stegolinopy --analyze-pcap capture.pcap --format json
 
 | Flag | Short | Default | Meaning |
 |---|---|---|---|
-| `hosts` | (positional) | — | Hostnames, IPs, or CIDRs; `nargs="*"` |
+| `range` | (positional) | — | The one range to scan: a start-end range (`10.0.0.1-10.0.0.50`), a CIDR (`10.0.0.0/24`), or a single IP; IP literals only (hostnames deliberately not accepted); missing range exits 1 |
 | `--ports` | `-p` | — | Port spec: individual (`80 443`), comma list (`80,443`), range (`1-1024`), any mix. Omit for host-scoped modules only |
-| `--timeout` | — | `2.0` | Per-connection timeout, seconds (float) |
-| `--concurrency` | — | `64` | Max concurrent in-flight probes (`DEFAULT_CONCURRENCY` is the single source of truth) |
+| `--timeout` | — | `2.0` | Per-connection timeout, seconds (float); validated against 0.1–60.0 (out of bounds exits 2) |
+| `--concurrency` | — | `64` | Max concurrent in-flight probes (`DEFAULT_CONCURRENCY` is the single source of truth); validated against 1–4096 (out of bounds exits 2) |
 | `--format` | — | `text` | `text`, `json`, `csv` or `html` |
 | `--scan-range` | — | `private` | Restriction mode: `private` / `public` / `any` |
 | `--allow-range` | — | — | Comma-separated CIDRs allowed even in `private` mode |
@@ -87,7 +87,7 @@ stegolinopy --analyze-pcap capture.pcap --format json
 |---|---|
 | `0` | Success — scan completed, `--self-test`, `--osi-model`, or `--analyze-pcap` on a readable capture |
 | `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, or an unexpected error (message on stderr) |
-| `2` | Target blocked by the restriction policy, or invalid CIDR list |
+| `2` | Target blocked by the restriction policy, an invalid range spec, or an out-of-bounds `--timeout`/`--concurrency` |
 | `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
 
 ### Environment variables
@@ -221,7 +221,7 @@ stegolinopy 3c:22:fb:00:11:22
 stegolinopy-gui        # or: python -m stegolinopy.gui
 ```
 
-The main window is a five-tab notebook: 📡 **Scan** (connection card, module checkboxes, findings tables), 🔬 **Analysis** (hexdump + layer tree), 🛡 **CVE** (dashboard: gradient hero banner with clickable severity badges, CVE table, inline record pane), 🌐 **Devices** (hybrid network graph — passive ARP-cache fill plus a live TCP sweep of common ports across the applied range, streamed as hosts answer), 🧰 **Tools** (utility buttons).
+The main window is a five-tab notebook: 📡 **Scan** (connection card, module checkboxes, findings tables), 🔬 **Analysis** (hexdump + layer tree), 🛡 **CVE** (dashboard: gradient hero banner with clickable severity badges, CVE table, inline record pane), 🌐 **Devices** (hybrid network graph — passive ARP-cache fill, a live TCP sweep of common ports across the applied range and a bounded reverse-DNS naming pass; hover a pill for the device's full record or use the detail table below the graph), 🧰 **Tools** (utility buttons).
 
 | Button | What it does |
 |---|---|
@@ -268,7 +268,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (673 keys, key-symmetric with EN) and registering it (see the [tutorial, section 12](tutorial.md#12-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (690 keys, key-symmetric with EN) and registering it (see the [tutorial, section 12](tutorial.md#12-internationalization)).
 
 ## Protocol dataflow animation
 
