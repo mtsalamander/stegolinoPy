@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -74,7 +74,7 @@ TABLE: dict[str, str] = {
     "running_pytest": "Running pytest...",
     "test_runner_failed": "Test runner failed: {exc}",
     "a_scan_is_running": "A scan is already running",
-    "enter_target": "Enter at least one target",
+    "enter_target": "Enter a range to scan (e.g. 10.0.0.1-10.0.0.50 or 10.0.0.0/24)",
     "no_targets_parsed": "No targets parsed from input",
     "select_module": "Select at least one module",
     "restricted_target": "restricted target",
@@ -194,6 +194,16 @@ TABLE: dict[str, str] = {
     "devices.nothing_found": (
         "No devices found in this range — it may be idle, filtered, or beyond the sweep cap."
     ),
+    "devices.col.status": "Status",
+    "devices.col.ip": "IP address",
+    "devices.col.hostname": "Hostname",
+    "devices.col.mac": "MAC",
+    "devices.col.vendor": "Vendor",
+    "devices.col.ports": "Open ports",
+    "devices.col.latency": "Latency",
+    "devices.col.iface": "Interface",
+    "devices.status.live": "live",
+    "devices.status.arp": "ARP only",
     "cve.hero.tagline": "Every finding cross-referenced against the CVE catalog",
     "cve.pane.select_hint": "Select a CVE row to pin its full record here.",
     "tools_group_diagnostics": "Diagnostics",
@@ -204,21 +214,13 @@ TABLE: dict[str, str] = {
     "cve_id_col": "CVE ID",
     "cve_score_col": "CVSS",
     "cve_status_col": "NVD status",
-    "targets_label": "Targets:",
     "ports_label": "Ports:",
     "timeout_label": "Timeout (s):",
     "concurrency_label": "Concurrency:",
-    "range_label": "IP range:",
-    "range_from_label": "From:",
-    "range_to_label": "To:",
-    "range_apply": "Apply range",
-    "range_invalid": (
-        "Could not read the IP range: enter two addresses of the same family "
-        "(e.g. 192.168.1.1 and 192.168.1.254)."
-    ),
-    "range_apply_help": (
-        "Converts the From-To IP range into the smallest set of CIDR blocks "
-        "and writes them into the Targets field."
+    "range_label": "Range:",
+    "invalid_range_spec": (
+        "Invalid range {spec!r}: enter a start-end range (10.0.0.1-10.0.0.50), "
+        "a CIDR (10.0.0.0/24), or a single IP."
     ),
     "port_presets": "Port presets:",
     "timing_templates": "Timing templates:",
@@ -252,7 +254,7 @@ TABLE: dict[str, str] = {
     "summary": "Summary",
     # --- CLI ---
     "cli_description": "Network scanner with modular architecture",
-    "cli_hosts_help": "Hosts, IPs, or CIDR networks",
+    "cli_range_help": "Range to scan: start-end (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24), or a single IP",
     "cli_ports_help": "Ports to scan (e.g. 80 443 1-1024)",
     "cli_timeout_help": "Timeout in seconds",
     "cli_concurrency_help": "Max concurrent connections",
@@ -832,6 +834,29 @@ TABLE: dict[str, str] = {
     "filter_no_matches": "no findings match the current filter",
     "findings_shown_of_total": "{shown} of {total} findings",
     "help.filter_findings": "Live-filter both tables over every cell; the dropdown narrows to one severity.",
+    # --- input-field help tooltips (hover over the entry widgets) ---
+    "help.range_input": (
+        "Target range: a single IP (10.0.0.1), a start-end range (10.0.0.1-10.0.0.50), "
+        "or a CIDR network (10.0.0.0/24). IPv4 and IPv6; hostnames are not accepted."
+    ),
+    "help.ports_input": (
+        "Ports to scan: single ports and inclusive ranges, comma-separated "
+        "(e.g. 22,80,443,1-1024). Empty = each module uses its default ports."
+    ),
+    "help.timeout_input": "Per-probe timeout in seconds (0.1-60).",
+    "help.concurrency_input": "How many probes run in parallel (1-4096). Higher is faster but noisier.",
+    "help.language": "Interface language; labels and messages re-render immediately.",
+    "help.flow_host": (
+        "The target shown in the animation: an IP literal, a CIDR network, or a hostname "
+        "(display only - nothing is scanned)."
+    ),
+    "help.flow_port": "The port shown in the animation (0-65535). Empty = no port.",
+    "help.flow_module": "Choose which protocol module to animate.",
+    "help.finding_selector": "Pick a finding to inspect it: hexdump, layer trees, and the raw JSON.",
+    # --- input validation errors ---
+    "invalid_timeout": "Timeout must be a number between {lo} and {hi} seconds.",
+    "invalid_concurrency": "Concurrency must be a whole number between {lo} and {hi}.",
+    "flow_port_invalid": "Port must be between 0 and 65535 - the animation will not show a port.",
     # --- findings-row context menu ---
     "ctx_analyze": "Analyze finding",
     "ctx_copy_summary": "Copy summary",
