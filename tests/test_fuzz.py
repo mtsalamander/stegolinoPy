@@ -1,5 +1,5 @@
 """Fuzz tests for every parser that accepts untrusted input.
-Last updated: 2026-12-26 21:38
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Phase 11 of the enhancement plan: prove that the analysis stack fails
@@ -394,13 +394,15 @@ def test_parse_targets_accepts_garbage_with_documented_errors_only() -> None:
         "-",
         ":::",
         "256.256.256.256",
+        "10.0.0.1-10.0.0.4",
+        "192.168.0.1-::1",
     ]
     port_parts = ["22", "80,443", "1-64", "0", "65535", "65536", "-1", "abc", "", "1-2-3", "99999999999999"]
     for _ in range(ROUNDS):
-        hosts = [rng.choice(host_parts) for _ in range(rng.randint(0, 3))]
+        spec = rng.choice(host_parts)
         ports = [rng.choice(port_parts) for _ in range(rng.randint(0, 2))]
         try:
-            targets = parse_targets(hosts, ports or None)
+            targets = parse_targets(spec, ports or None)
         except (ValueError, ScanPolicyError):
             continue
         assert isinstance(targets, list)
