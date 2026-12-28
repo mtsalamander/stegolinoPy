@@ -1,5 +1,5 @@
 """Typed scan result objects: Target, Finding, ScanReport, ScanContext.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-28 22:10
 
 What it is for:
     The data model of the whole system, defined once and shared by every
@@ -35,6 +35,12 @@ Severity = Literal["info", "low", "medium", "high"]
 #: Default number of concurrently in-flight probes. Single source of truth:
 #: the CLI, the GUI, and ScanRunner all derive their defaults from this.
 DEFAULT_CONCURRENCY = 64
+
+#: Bounds for the timing controls. GUI spinboxes accept arbitrary typed text
+#: and CLI flags arbitrary values, so both validate against these before use
+#: (App._timing_inputs() / cli.main()).
+TIMEOUT_MIN, TIMEOUT_MAX = 0.1, 60.0
+CONCURRENCY_MIN, CONCURRENCY_MAX = 1, 4096
 
 
 @dataclass(frozen=True, slots=True)
