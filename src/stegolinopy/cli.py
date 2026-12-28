@@ -1,8 +1,8 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-28 21:40
 
 What it is for:
-    Non-GUI access to all scan modules: parse targets/ports, run the
+    Non-GUI access to all scan modules: parse the range/ports, run the
     registered modules over them, and print the report as text, JSON, CSV
     or HTML. Every real scan is also recorded in the sqlite3 scan history
     (see history.py), so CLI and GUI runs share one diffable history.
@@ -11,7 +11,7 @@ What it is for:
     the --scan-range/--allow-range/--deny-range flags.
 
 Flow:
-    1. Parse arguments: hosts, --ports, --timeout, --concurrency, --format,
+    1. Parse arguments: range, --ports, --timeout, --concurrency, --format,
        --self-test, --osi-model, --analyze-pcap, --history-list,
        --history-diff, --verbose, --scan-range, --allow-range, --deny-range.
     2. Build a RestrictionPolicy from the flags; parse_targets() enforces it.
@@ -40,7 +40,15 @@ import time
 
 from stegolinopy.analysis import osi_table_text
 from stegolinopy.analysis.pcapreader import read_pcap
-from stegolinopy.core.models import DEFAULT_CONCURRENCY, ScanContext, ScanReport
+from stegolinopy.core.models import (
+    CONCURRENCY_MAX,
+    CONCURRENCY_MIN,
+    DEFAULT_CONCURRENCY,
+    TIMEOUT_MAX,
+    TIMEOUT_MIN,
+    ScanContext,
+    ScanReport,
+)
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
 from stegolinopy.engine.runner import ScanRunner
@@ -175,7 +183,7 @@ def _history_diff(old_id: int, new_id: int, fmt: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=tr("cli_description"))
-    parser.add_argument("hosts", nargs="*", help=tr("cli_hosts_help"))
+    parser.add_argument("range", nargs="?", metavar="RANGE", help=tr("cli_range_help"))
     parser.add_argument("--ports", "-p", nargs="*", help=tr("cli_ports_help"))
     parser.add_argument("--timeout", type=float, default=2.0, help=tr("cli_timeout_help"))
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, help=tr("cli_concurrency_help"))
@@ -240,9 +248,19 @@ def main() -> int:
 
     set_language(args.lang or detect_language())
 
+    # Timing bounds: the same ones the GUI spinboxes enforce (core.models).
+    # Out-of-range values are user input errors -> exit code 2. NaN fails
+    # both comparisons and is caught here too.
+    if not (TIMEOUT_MIN <= args.timeout <= TIMEOUT_MAX):
+        print(tr("invalid_timeout", lo=TIMEOUT_MIN, hi=TIMEOUT_MAX), file=sys.stderr)
+        return 2
+    if not (CONCURRENCY_MIN <= args.concurrency <= CONCURRENCY_MAX):
+        print(tr("invalid_concurrency", lo=CONCURRENCY_MIN, hi=CONCURRENCY_MAX), file=sys.stderr)
+        return 2
+
     setup_logging(logging.DEBUG if args.verbose else logging.INFO)
-    logger.info("stegolinopy starting: %d target(s), timeout=%.1fs, concurrency=%d, format=%s",
-                len(args.hosts), args.timeout, args.concurrency, args.format)
+    logger.info("stegolinopy starting: range=%s, timeout=%.1fs, concurrency=%d, format=%s",
+                args.range, args.timeout, args.concurrency, args.format)
 
     if args.history_list:
         return _history_list(args.format, args.history_limit)
@@ -260,6 +278,10 @@ def main() -> int:
     if args.analyze_pcap is not None:
         return _analyze_pcap(args.analyze_pcap, args.format)
 
+    if args.range is None:
+        print(tr("enter_target"), file=sys.stderr)
+        return 1
+
     try:
         policy = RestrictionPolicy(
             mode=args.scan_range,
@@ -271,7 +293,7 @@ def main() -> int:
         return 2
 
     try:
-        targets = parse_targets(args.hosts, args.ports, policy=policy)
+        targets = parse_targets(args.range, args.ports, policy=policy)
         if not targets:
             print(tr("no_targets_parsed_err"), file=sys.stderr)
             return 1
