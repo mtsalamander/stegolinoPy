@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-28 19:34
+Last updated: 2026-12-28 22:10
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -96,20 +96,20 @@ The .pyz is a plain zip archive with the whole package inside; it carries no byt
 ## CLI usage
 
 ```bash
-# Scan single host
-stegolinopy example.com -p 80 443
+# Scan a single host
+stegolinopy 192.168.1.7 -p 80 443
 
-# Scan CIDR range
+# Scan a start-end range
+stegolinopy 192.168.1.1-192.168.1.254 -p 1-1024
+
+# Scan a CIDR network
 stegolinopy 192.168.1.0/24 -p 22,80,443
 
-# Multiple hosts
-stegolinopy host1 host2 host3 -p 1-1024
-
 # JSON output
-stegolinopy example.com -p 443 --format json
+stegolinopy 192.168.1.7 -p 443 --format json
 
 # Verbose logging
-stegolinopy example.com -p 80 --verbose
+stegolinopy 192.168.1.7 -p 80 --verbose
 
 # Scan restriction policy (default: private only)
 stegolinopy 8.8.8.8 -p 53 --scan-range any          # allow public IPs
@@ -117,7 +117,7 @@ stegolinopy 10.0.0.0/8 -p 22 --scan-range public    # only public ranges allowed
 stegolinopy 0.0.0.0/0 -p 1-1024 --deny-range 192.168.0.0/16  # extra deny list
 
 # Force the UI language (default: system locale; STEGOLINOPYPY_LANG env works too)
-stegolinopy example.com -p 80 --lang de
+stegolinopy 192.168.1.7 -p 80 --lang de
 
 # Scan history: list recent runs, compare two of them
 stegolinopy --history-list                    # newest first
@@ -132,10 +132,10 @@ stegolinopy --analyze-pcap capture.pcap --format json
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `hosts` (positional) | — | Hostnames, IPs, or CIDRs to scan (`nargs="*"`) |
+| `range` (positional) | — | The one range to scan: a start-end range (`10.0.0.1-10.0.0.50`), a CIDR (`10.0.0.0/24`), or a single IP; missing range exits 1 |
 | `-p, --ports` | — | Ports: individual (`80 443`), lists (`80,443`), ranges (`1-1024`); omit for host-scoped modules only |
-| `--timeout` | `2.0` | Per-connection timeout in seconds |
-| `--concurrency` | `64` | Max concurrent in-flight probes (single source of truth: `DEFAULT_CONCURRENCY`) |
+| `--timeout` | `2.0` | Per-connection timeout in seconds; validated against 0.1–60.0 (out of bounds exits 2) |
+| `--concurrency` | `64` | Max concurrent in-flight probes (single source of truth: `DEFAULT_CONCURRENCY`); validated against 1–4096 (out of bounds exits 2) |
 | `--format` | `text` | `text`, `json`, `csv` or `html` |
 | `--self-test` | off | Loopback smoke test: spins up local servers, scans them with every registered module, no network needed |
 | `--osi-model` | off | Print the ISO/OSI 7-layer mapping of stegolinopy's protocols/components, then exit |
@@ -162,7 +162,7 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 |---|---|
 | `0` | Success (scan completed, `--self-test`, `--osi-model`) |
 | `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, or an unexpected error (message on stderr) |
-| `2` | A target was blocked by the restriction policy, or an invalid CIDR list was passed |
+| `2` | A target was blocked by the restriction policy, an invalid range spec was passed, or `--timeout`/`--concurrency` was out of bounds (0.1–60.0 s / 1–4096) |
 | `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
 
 ### Environment variables
@@ -191,7 +191,7 @@ stegolinopy 192.168.1.0/24 -p 80,443
 
 By default stegolinopy refuses to scan public (non-private) addresses — a safety guard against accidentally probing the internet. `--scan-range {private,public,any}` selects the mode and `--allow-range`/`--deny-range` add explicit CIDR exceptions (deny wins over allow wins over mode). Blocked targets exit with code 2 and a clear error message.
 
-In `private` mode, "private/reserved" means (see `PRIVATE_RANGES` in `engine/restriction.py`): RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`), carrier-grade NAT (`100.64/10`), documentation/test nets (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`), multicast/reserved (`224/4`, `240/4`, `ff00::/8`), and IPv6 unique-local (`fc00::/7`). Hostnames are always allowed in private mode (they may resolve anywhere — the GUI warns about this).
+In `private` mode, "private/reserved" means (see `PRIVATE_RANGES` in `engine/restriction.py`): RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`), carrier-grade NAT (`100.64/10`), documentation/test nets (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`), multicast/reserved (`224/4`, `240/4`, `ff00::/8`), and IPv6 unique-local (`fc00::/7`). The range spec is IP literals only — hostnames are not accepted anywhere, so nothing resolves unexpectedly.
 
 ## GUI
 
@@ -207,15 +207,16 @@ Features:
   and is selected automatically when a finding is analyzed; the CVE tab is the
   CVE dashboard (gradient hero banner with clickable severity badges, the CVE
   table, an inline record pane); the Devices tab is the hybrid network graph
-  (passive ARP-cache fill + live TCP-connect sweep around the applied CIDR
-  cover); the Tools tab groups the tool buttons into labeled sections
+  (passive ARP-cache fill + live TCP-connect sweep + reverse-DNS naming
+  around the applied CIDR cover, with a hover tooltip and a detail table);
+  the Tools tab groups the tool buttons into labeled sections
   (Diagnostics / Visualizers / Import-Export / Findings), so no single page
   overflows a small screen
-- Targets/ports/timeout/concurrency inputs
+- Range/ports/timeout/concurrency inputs — every field validates before a scan starts (timeout 0.1–60.0 s, concurrency 1–4096, ports 0–65535, range spec expanded to CIDR blocks) with translated error messages, and hover tooltips explain what each field accepts
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports (57 entries from `services.TOP_PORTS`), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
 - **Timing templates** — named timeout+concurrency presets next to the port presets: pick a built-in (**fast** / **balanced** / **patient**) or save the current spinbox pair as your own (💾) and delete user templates (🗑); user templates persist in `~/.stegolinopy/profiles.json` (env override `STEGOLINOPYPY_PROFILES`)
-- **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
+- **Single Range field** — one text box takes the whole scan target: a start-end range (`192.168.1.1-192.168.1.254`), a CIDR (`192.168.1.0/24`), or a single IP; the engine expands it to the smallest set of CIDR blocks (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
 - **Galloping mascot personalities** — while a scan runs, a pixel-art mascot gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. Three personalities await the 🦖 Cycle Mascot button: the classic **stegosaurus** (steady gallop), a feisty **tyrannosaurus** (fast stride, RAWRR!) and a sleepy **diplodocus** (slow, long of neck, z Z z) — each with its own sprite, animation tempo, mood glyphs and self-introduction poem; a high-severity finding makes the mascot exclaim. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
@@ -237,7 +238,7 @@ Features:
 - **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History window (🕘) lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — selecting a CVE row shows its full record in the inline pane at the bottom of the CVE tab; double-clicking opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported (both views render through one shared field builder)
-- **Devices tab — hybrid network discovery** — applying an IP range (the 📐 range helper) populates the Devices tab in two passes: first the OS ARP cache is read passively and every in-range entry is plotted instantly (no packets sent), then a bounded TCP-connect sweep (22/80/443/445/3389, gated by the restriction policy, capped at 4096 addresses per range) upgrades hosts to "live" as they answer; the graph plots each device as a pill around the CIDR cover's hub node — click one to pin its MAC/vendor/open ports
+- **Devices tab — hybrid network discovery** — starting a scan populates the Devices tab in three passes: first the OS ARP cache is read passively and every in-range entry is plotted instantly (no packets sent), then a bounded TCP-connect sweep (22/80/443/445/3389, gated by the restriction policy, capped at 4096 addresses per range) upgrades hosts to "live" as they answer and measures the connect latency, then a bounded reverse-DNS pass names the discovered hosts; the graph plots each device as a pill around the CIDR cover's hub node (hover a pill for its full record), and the detail table below lists every device with status, IP, hostname, MAC, vendor, open ports + service names, latency and interface — click a pill or a row to select the device in both views
 - **Wake-on-LAN module** — the `wol` scan wakes sleeping hosts over the local link: targets are MAC literals (`3c:22:fb:00:11:22`, colon- or dash-separated) or IPs resolved through the OS ARP cache; the module sends the classic 102-byte magic packet three times to 255.255.255.255:9 and keeps the sent packet as its capture, so the analysis pane hexdumps the sync stream
 - **Two findings tables, two tabs** — CVE findings live only in the dedicated CVE table (CVE tab); the Protocol Findings table (Scan tab) holds everything else (portscan, banner, httpprobe, tlsprobe, snmp, icmp, arpscan, rdns, osfingerprint, discovery, sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol). Both share the same model, sorting, severity colours and filter bar.
 - **Findings filter + row context menu** — the filter bar above the tables live-narrows both tables to rows matching the typed text (any cell, case-insensitive) and/or the chosen severity; the model, sorting and exports always see the full list. Right-click (or ctrl-click) a row for quick actions: analyze, copy summary/target, filter by that finding's severity, module or host.
@@ -277,7 +278,7 @@ from stegolinopy import parse_targets, ScanRunner, default_registry, format_text
 from stegolinopy.core.models import ScanContext
 
 async def scan():
-    targets = parse_targets(["example.com"], ["80", "443"])
+    targets = parse_targets("192.168.1.1-192.168.1.254", ["80", "443"])
     registry = default_registry()
     runner = ScanRunner(registry.all(), concurrency=64)
 
@@ -287,7 +288,7 @@ async def scan():
 asyncio.run(scan())
 ```
 
-`parse_targets(hosts, ports, policy=...)` accepts hostnames, bare IPs, and CIDRs; port specs support individual ports, comma lists, and ranges. The `ScanRunner` fans targets out to modules with bounded concurrency and honours cooperative cancellation via `ScanContext`. Everything in `stegolinopy.analysis` is importable as a pure parsing toolkit (no Tkinter needed — the Tkinter-backed views are lazy-loaded via PEP 562).
+`parse_targets(spec, ports, policy=...)` takes exactly one range spec — a start-end range (`10.0.0.1-10.0.0.50`), a CIDR (`10.0.0.0/24`), or a bare IP; hostnames are deliberately not accepted. Port specs support individual ports, comma lists, and ranges. The `ScanRunner` fans targets out to modules with bounded concurrency and honours cooperative cancellation via `ScanContext`. Everything in `stegolinopy.analysis` is importable as a pure parsing toolkit (no Tkinter needed — the Tkinter-backed views are lazy-loaded via PEP 562).
 
 ## Internationalization
 
@@ -297,7 +298,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (673 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric (690 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 
@@ -445,7 +446,7 @@ Quality gates (all enforced in CI and by the pre-commit hooks):
 - **CVE module reports nothing** — vendor names in the service→CPE mapping must match the NVD CPE dictionary exactly (OpenSSH is listed under `openbsd`, not `openssh`), and services without a CPE entry (telnet, ntp, tftp, ...) produce an info finding with a lookup hint instead. API failures never abort the scan.
 - **Scans of public IPs blocked** — that's the default restriction policy working as designed; see [Scan restriction policy](#scan-restriction-policy).
 - **`wol` doesn't wake a machine** — routers do not forward `255.255.255.255`, so the magic packet only reaches NICs on the local broadcast domain; MAC resolution needs a MAC literal or an IP the OS ARP cache already knows (hostnames are never resolved).
-- **Devices tab empty** — apply an IP range first (From/To + **Apply range**): the passive ARP fill only plots entries inside the applied CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine.
+- **Devices tab empty** — enter a range and start a scan: the passive ARP fill only plots entries inside the scanned CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine.
 - **Scan-history diff reports spurious changes** — finding identity includes the translated `summary` string; diffing runs recorded in different languages shows phantom adds/resolves. Record and compare in one language.
 - **NVD lookups are slow** — the unauthenticated rate limit is ~5 requests/30 s; set `NVD_API_KEY` to lift it.
 
