@@ -1,5 +1,5 @@
 """Public API of stegolinopy: a modular network scanner (stdlib only).
-Last updated: 2026-12-26 21:49
+Last updated: 2026-12-28 18:37
 
 What it is for:
     The package entry point: exposes the pieces external users need
@@ -30,7 +30,7 @@ from stegolinopy.engine.targets import parse_targets
 from stegolinopy.modules import default_registry
 from stegolinopy.output.reporters import format_json, format_text
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __author__ = "mtsalamander"
 
 __all__ = [

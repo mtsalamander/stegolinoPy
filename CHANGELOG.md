@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   magic packet (6×0xFF + MAC×16) three times to 255.255.255.255:9 over a
   broadcast UDP socket, keeps the sent packet as the finding's capture, and
   maps to OSI layer 2 in the model views
+- Distribution surface: `python -m stegolinopy` (new `__main__.py`), a
+  zero-install single-file build (`scripts/build_pyz.py` →
+  `dist/stegolinopy.pyz`, a stdlib-only zipapp that ships no bytecode and
+  is smoke-tested by tests/test_distribution.py), PyPI-ready metadata
+  (keywords, project URLs, per-version classifiers, `build` in the dev
+  extra) and the version bump to 0.3.0
 
 ### Changed
 

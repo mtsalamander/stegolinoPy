@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 18:37
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -78,7 +78,20 @@ pip install "stegolinopy[gui]"   # with the CustomTkinter look
 pip install "stegolinopy[dev]"   # + pytest, ruff, mypy, bandit, vulture, pre-commit, Pillow
 ```
 
-Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`. The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi` or via the main GUI's **OSI Model** button.
+Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`. The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi` or via the main GUI's **OSI Model** button. `python -m stegolinopy` runs the CLI too, identical to the console script.
+
+### Single-file distribution (zero install)
+
+Prefer installing nothing at all? Build the zipapp — one file, stdlib only, Python 3.10+ is the sole requirement:
+
+```bash
+python scripts/build_pyz.py            # writes dist/stegolinopy.pyz (and smoke-tests it)
+./dist/stegolinopy.pyz --help          # POSIX: the shebang works out of the box
+python dist/stegolinopy.pyz --help     # the same file on any platform
+PYTHONPATH=dist/stegolinopy.pyz python -m stegolinopy.gui   # the GUI from the same file
+```
+
+The .pyz is a plain zip archive with the whole package inside; it carries no bytecode, no metadata and no dependencies — deleting it removes every trace.
 
 ## CLI usage
 
