@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-26 22:46
+Last updated: 2026-12-28 22:10
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -300,80 +300,86 @@ class TestModuleRegistry:
 
 
 class TestTargetParsing:
-    """Test target parsing."""
+    """Test range-spec parsing: one spec per scan (start-end, CIDR, or IP)."""
 
-    def test_single_host_no_ports(self):
-        targets = parse_targets(["example.com"], None)
+    def test_single_ip_no_ports(self):
+        targets = parse_targets("192.168.1.7", None)
         assert len(targets) == 1
-        assert targets[0].host == "example.com"
+        assert targets[0].host == "192.168.1.7"
         assert targets[0].port is None
 
-    def test_single_host_with_ports(self):
-        targets = parse_targets(["example.com"], ["80", "443"])
+    def test_single_ip_with_ports(self):
+        targets = parse_targets("192.168.1.7", ["80", "443"])
         assert len(targets) == 2
         ports = {t.port for t in targets}
         assert ports == {80, 443}
 
-    def test_multiple_hosts(self):
-        targets = parse_targets(["a.com", "b.com"], ["80"])
-        assert len(targets) == 2
+    def test_start_end_range(self):
+        targets = parse_targets("192.168.1.1-192.168.1.3", ["80"])
+        assert len(targets) == 3
         hosts = {t.host for t in targets}
-        assert hosts == {"a.com", "b.com"}
+        assert hosts == {"192.168.1.1", "192.168.1.2", "192.168.1.3"}
+
+    def test_reversed_range_self_corrects(self):
+        targets = parse_targets("192.168.1.3-192.168.1.1", ["80"])
+        hosts = {t.host for t in targets}
+        assert hosts == {"192.168.1.1", "192.168.1.2", "192.168.1.3"}
+
+    def test_hostname_rejected(self):
+        with pytest.raises(ValueError, match="Invalid range"):
+            parse_targets("example.com")
+
+    def test_empty_spec_rejected(self):
+        with pytest.raises(ValueError, match="Invalid range"):
+            parse_targets("")
 
     def test_port_range(self):
-        targets = parse_targets(["example.com"], ["8000-8002"])
+        targets = parse_targets("127.0.0.1", ["8000-8002"])
         assert len(targets) == 3
         ports = [t.port for t in targets]
         assert ports == [8000, 8001, 8002]
 
     def test_port_range_with_comma(self):
-        targets = parse_targets(["example.com"], ["80,443"])
+        targets = parse_targets("127.0.0.1", ["80,443"])
         assert len(targets) == 2
         ports = {t.port for t in targets}
         assert ports == {80, 443}
 
     def test_mixed_ports(self):
-        targets = parse_targets(["example.com"], ["80", "8000-8002"])
+        targets = parse_targets("127.0.0.1", ["80", "8000-8002"])
         assert len(targets) == 4
         ports = {t.port for t in targets}
         assert ports == {80, 8000, 8001, 8002}
 
     def test_cidr_small_network(self):
-        targets = parse_targets(["192.168.1.0/30"], ["80"])
-        assert len(targets) == 2
+        # A CIDR expands to its FULL address space (network + broadcast included).
+        targets = parse_targets("192.168.1.0/30", ["80"])
+        assert len(targets) == 4
         hosts = {t.host for t in targets}
-        assert hosts == {"192.168.1.1", "192.168.1.2"}
+        assert hosts == {"192.168.1.0", "192.168.1.1", "192.168.1.2", "192.168.1.3"}
 
     def test_cidr_single_host(self):
-        targets = parse_targets(["192.168.1.1/32"], ["80"])
+        targets = parse_targets("192.168.1.1/32", ["80"])
         assert len(targets) == 1
         assert targets[0].host == "192.168.1.1"
 
-    def test_cidr_slash31_single_host(self):
-        targets = parse_targets(["10.0.0.0/31"], ["80"])
-        assert len(targets) == 1
-        assert targets[0].host == "10.0.0.0"
-
-    def test_empty_hosts(self):
-        targets = parse_targets(["", "  "], ["80"])
-        assert len(targets) == 0
+    def test_cidr_slash31_expands_both_ends(self):
+        targets = parse_targets("10.0.0.0/31", ["80"])
+        assert len(targets) == 2
+        assert {t.host for t in targets} == {"10.0.0.0", "10.0.0.1"}
 
     def test_empty_ports(self):
-        targets = parse_targets(["example.com"], [])
+        targets = parse_targets("192.168.1.7", [])
         assert len(targets) == 1
         assert targets[0].port is None
 
-    def test_deduplication(self):
-        targets = parse_targets(["example.com", "example.com"], ["80"])
-        assert len(targets) == 1
-
     def test_invalid_port_range(self):
         with pytest.raises(ValueError, match="invalid port range"):
-            parse_targets(["example.com"], ["80-40"])
+            parse_targets("127.0.0.1", ["80-40"])
 
     def test_invalid_port_number(self):
         with pytest.raises(ValueError, match="invalid port"):
-            parse_targets(["example.com"], ["99999"])
+            parse_targets("127.0.0.1", ["99999"])
 
 
 class TestIcmpChecksum:
