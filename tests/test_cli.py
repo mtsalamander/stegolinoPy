@@ -1,5 +1,5 @@
 """Tests for the command-line interface (cli.py main()).
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Drives the real CLI entry point (main()) end-to-end via monkeypatched
@@ -171,11 +171,11 @@ def test_public_target_blocked_by_default_policy(monkeypatch, capsys) -> None:
     assert "8.8.8.8" in err
 
 
-def test_no_targets_exits_1(monkeypatch, capsys) -> None:
+def test_missing_range_exits_1(monkeypatch, capsys) -> None:
     rc = _run([], monkeypatch)
     err = capsys.readouterr().err
     assert rc == 1
-    assert "No targets parsed" in err
+    assert i18n.tr("enter_target") in err
 
 
 def test_lang_de_selects_german_ui(monkeypatch, capsys) -> None:
