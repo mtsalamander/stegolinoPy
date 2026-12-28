@@ -1,5 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-27 19:47
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Two linked views in one window:
@@ -366,6 +366,7 @@ class DataExplorer(tk.Frame):
             combo.pack(side="left", padx=(6, 0), fill="x", expand=True)
             combo.bind("<<ComboboxSelected>>", self._on_finding_selected)
             self._finding_combo = combo
+        gui_theme.add_tooltip(combo, tr("help.finding_selector"))
 
         paned = ttk.Panedwindow(self, orient="horizontal")
         paned.pack(fill="both", expand=True)
