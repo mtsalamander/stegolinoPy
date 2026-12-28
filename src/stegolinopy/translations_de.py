@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 22:10
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -73,7 +73,7 @@ TABLE: dict[str, str] = {
     "running_pytest": "Pytest läuft...",
     "test_runner_failed": "Test-Runner fehlgeschlagen: {exc}",
     "a_scan_is_running": "Ein Scan läuft bereits",
-    "enter_target": "Bitte gib mindestens ein Ziel ein",
+    "enter_target": "Gib einen Bereich zum Scannen ein (z. B. 10.0.0.1-10.0.0.50 oder 10.0.0.0/24)",
     "no_targets_parsed": "Keine Ziele aus der Eingabe geparst",
     "select_module": "Wähle mindestens ein Modul",
     "restricted_target": "beschränktes Ziel",
@@ -187,6 +187,16 @@ TABLE: dict[str, str] = {
         "Keine Geräte in diesem Bereich gefunden — er ist vielleicht leer, gefiltert "
         "oder über das Sweep-Limit hinaus."
     ),
+    "devices.col.status": "Status",
+    "devices.col.ip": "IP-Adresse",
+    "devices.col.hostname": "Hostname",
+    "devices.col.mac": "MAC",
+    "devices.col.vendor": "Hersteller",
+    "devices.col.ports": "Offene Ports",
+    "devices.col.latency": "Latenz",
+    "devices.col.iface": "Schnittstelle",
+    "devices.status.live": "live",
+    "devices.status.arp": "nur ARP",
     "cve.hero.tagline": "Jeder Befund, abgeglichen mit dem CVE-Katalog",
     "cve.pane.select_hint": "Wähle eine CVE-Zeile, um ihren Datensatz hier anzusehen.",
     "tools_group_diagnostics": "Diagnose",
@@ -197,20 +207,12 @@ TABLE: dict[str, str] = {
     "cve_id_col": "CVE-ID",
     "cve_score_col": "CVSS",
     "cve_status_col": "NVD-Status",
-    "targets_label": "Ziele:",
     "timeout_label": "Timeout (s):",
     "concurrency_label": "Nebenläufigkeit:",
-    "range_label": "IP-Bereich:",
-    "range_from_label": "Von:",
-    "range_to_label": "Bis:",
-    "range_apply": "Bereich übernehmen",
-    "range_invalid": (
-        "IP-Bereich nicht lesbar: bitte zwei Adressen derselben Familie "
-        "eingeben (z. B. 192.168.1.1 und 192.168.1.254)."
-    ),
-    "range_apply_help": (
-        "Wandelt den Von-Bis-IP-Bereich in die kleinste Menge CIDR-Blöcke um "
-        "und schreibt sie in das Ziele-Feld."
+    "range_label": "Bereich:",
+    "invalid_range_spec": (
+        "Ungültiger Bereich {spec!r}: bitte einen Von-Bis-Bereich (10.0.0.1-10.0.0.50), "
+        "ein CIDR (10.0.0.0/24) oder eine einzelne IP eingeben."
     ),
     "pytest_not_found": "pytest ist nicht installiert oder nicht im PATH",
     "json": "JSON",
@@ -229,7 +231,7 @@ TABLE: dict[str, str] = {
     "summary": "Zusammenfassung",
     # --- CLI ---
     "cli_description": "Netzwerk-Scanner mit modularer Architektur",
-    "cli_hosts_help": "Hosts, IPs oder CIDR-Netzwerke",
+    "cli_range_help": "Zu scannder Bereich: Von-Bis (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) oder einzelne IP",
     "cli_ports_help": "zu scannende Ports (z. B. 80 443 1-1024)",
     "cli_timeout_help": "Timeout in Sekunden",
     "cli_concurrency_help": "Max gleichzeitige Verbindungen",
@@ -831,6 +833,31 @@ TABLE: dict[str, str] = {
     "filter_no_matches": "keine Funde passen zum aktuellen Filter",
     "findings_shown_of_total": "{shown} von {total} Funden",
     "help.filter_findings": "Filtert beide Tabellen live über alle Zellen; das Dropdown wählt eine Stufe.",
+    # --- input-field help tooltips (hover over the entry widgets) ---
+    "help.range_input": (
+        "Zielbereich: eine einzelne IP (10.0.0.1), ein Von-Bis-Bereich (10.0.0.1-10.0.0.50) "
+        "oder ein CIDR-Netzwerk (10.0.0.0/24). IPv4 und IPv6; Hostnamen werden nicht akzeptiert."
+    ),
+    "help.ports_input": (
+        "Zu scannde Ports: einzelne Ports und Bereiche, kommagetrennt "
+        "(z. B. 22,80,443,1-1024). Leer = jedes Modul nutzt seine Standard-Ports."
+    ),
+    "help.timeout_input": "Zeitlimit pro Probe in Sekunden (0,1-60).",
+    "help.concurrency_input": (
+        "Anzahl parallel laufender Proben (1-4096). Höher ist schneller, aber nervenaufreibender."
+    ),
+    "help.language": "Oberflächensprache; Beschriftungen und Meldungen werden sofort neu gerendert.",
+    "help.flow_host": (
+        "Das Ziel in der Animation: eine IP, ein CIDR-Netzwerk oder ein Hostname "
+        "(nur Anzeige - es wird nichts gescannt)."
+    ),
+    "help.flow_port": "Der in der Animation gezeigte Port (0-65535). Leer = kein Port.",
+    "help.flow_module": "Wähle das zu animierende Protokollmodul.",
+    "help.finding_selector": "Wähle einen Befund aus, um ihn zu untersuchen: Hexdump, Schichtbäume und rohes JSON.",
+    # --- input validation errors ---
+    "invalid_timeout": "Das Zeitlimit muss eine Zahl zwischen {lo} und {hi} Sekunden sein.",
+    "invalid_concurrency": "Die Nebenläufigkeit muss eine ganze Zahl zwischen {lo} und {hi} sein.",
+    "flow_port_invalid": "Der Port muss zwischen 0 und 65535 liegen - die Animation zeigt keinen Port.",
     # --- findings-row context menu ---
     "ctx_analyze": "Analyse",
     "ctx_copy_summary": "Zusammenfassung kopieren",
