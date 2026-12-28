@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-28 18:58
+Last updated: 2026-12-28 22:10
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -182,8 +182,8 @@ Useful flags:
 | Flag | Default | Meaning |
 |---|---|---|
 | `-p, --ports` | — | Ports: individual (`80 443`), lists (`80,443`), ranges (`1-1024`); omit for host-scoped modules only |
-| `--timeout` | `2.0` | Per-connection timeout in seconds |
-| `--concurrency` | `64` | Max concurrent connections (single source of truth: `DEFAULT_CONCURRENCY`) |
+| `--timeout` | `2.0` | Per-connection timeout in seconds; validated against 0.1–60.0 (out of bounds exits 2) |
+| `--concurrency` | `64` | Max concurrent connections (single source of truth: `DEFAULT_CONCURRENCY`); validated against 1–4096 (out of bounds exits 2) |
 | `--format` | `text` | `text` (default), `json`, `csv` or `html` |
 | `--scan-range` | `private` | Restriction policy: `private`, `public`, or `any` |
 | `--allow-range` | — | Extra CIDR ranges that may be scanned even in `private` mode |
@@ -244,7 +244,7 @@ stegolinopy example.com -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy example.com    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (673 keys each; `tests/test_i18n.py` enforces parity). See [section 12](#12-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (690 keys each; `tests/test_i18n.py` enforces parity). See [section 12](#12-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -254,7 +254,7 @@ The CLI is script-friendly; exit codes are stable:
 |---|---|
 | `0` | Success (scan completed, `--self-test`, `--osi-model`) |
 | `1` | No targets parsed, or an unexpected error (message on stderr) |
-| `2` | A target was blocked by the restriction policy, or an invalid CIDR list |
+| `2` | A target was blocked by the restriction policy, an invalid range spec, or an out-of-bounds `--timeout`/`--concurrency` (bounds: 0.1–60.0 s / 1–4096) |
 | `130` | Interrupted (Ctrl-C) |
 
 Environment variables (all optional):
@@ -282,15 +282,15 @@ stegolinopy-gui
 |---|---|---|
 | 1 | **Hero banner** | The gradient indigo→cyan strip across the top: brand title, tagline, a `v…` version chip and the silhouette mascot standing guard on the right; it repaints when you flip the theme or switch language |
 | 2 | **Tabs** | 📡 Scan / 🔬 Analysis / 🛡 CVE / 🌐 Devices / 🧰 Tools — the Scan tab holds the connection card and findings tables, the Analysis tab the hexdump + layer tree, the CVE tab the vulnerability dashboard, the Devices tab the network graph, the Tools tab groups the utility buttons into labeled sections |
-| 3 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
-| 4 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
+| 3 | **Inputs** | Enter targets in the single **Range** field (row 4), a port list, timeout, concurrency — every field validates its content before anything starts (timeout 0.1–60.0 s, concurrency 1–4096, ports 0–65535) and a hover tooltip explains what it accepts |
+| 4 | **Range field** | The single **Range** input takes the whole scan target: a start-end range (`10.0.0.1-10.0.0.50`), a CIDR (`10.0.0.0/24`), or a single IP — the engine expands it to the smallest set of CIDR blocks (IPv4/IPv6, endpoint order self-corrects, no CIDR math needed) |
 | 5 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | 6 | **Port presets** | One click fills the ports field: **Top ports** (57 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 7 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 8 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Cycle Mascot` 🦖, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
 | 9 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. Rows light up under the pointer. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown + a **severity-chip dashboard**: one live count pill per level, click a pill to filter, click it again to clear); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
 | 10 | **CVE dashboard tab** | 🛡 Gradient hero strip with clickable severity badges (click one to narrow the findings tables, click again to clear), the CVE table, and an inline record pane showing the selected CVE's full NVD record + applicability notice |
-| 11 | **Devices tab** | 🌐 Hybrid network graph answering "who is on this network?": passive fill (the OS ARP cache, instant, no packets sent) + live TCP sweep (common ports 22/80/443/445/3389 across the applied range, streamed as hosts answer). Honours the scan-restriction policy; plots around the applied CIDR cover |
+| 11 | **Devices tab** | 🌐 Hybrid network graph answering "who is on this network?": passive fill (the OS ARP cache, instant, no packets sent) + live TCP sweep (common ports 22/80/443/445/3389 across the applied range, streamed as hosts answer) + a bounded reverse-DNS naming pass. Honours the scan-restriction policy; plots around the applied CIDR cover. Hover a pill for the device's full record, or use the detail table below the graph (status, IP, hostname, MAC, vendor, open ports + service names, latency, interface) — pill and row selections stay in sync |
 | 12 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 13 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 14 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
@@ -307,6 +307,7 @@ Tips:
 - Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
 - The **galloping mascot** is your scan-in-progress indicator: when it stops galloping, the scan is done. The 🦖 Cycle Mascot button chooses its personality — stegosaurus (steady), tyrannosaurus (fast, RAWRR!) or diplodocus (sleepy, z Z z) — and the choice lasts for the session.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively via `ScanContext`.
+- **Nothing crashes on bad input**: the range field turns start-end ranges, CIDRs (IPv4 *and* IPv6) and single IPs into the smallest set of CIDR blocks, and garbage gets a translated error bubble instead of a traceback; timeout (0.1–60.0 s) and concurrency (1–4096) are validated against the same bounds the CLI enforces with exit code 2; the flow window's port field warns and falls back instead of crashing on out-of-range values. Hover any input to see what it accepts.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP/SMTP/FTP/Redis/MQTT/Modbus/VNC/LDAP are L7 Application, ICMP is L3 Network, ARP/MAC and the WoL magic packet are L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
 - **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
@@ -517,7 +518,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 673 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 690 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 
@@ -562,7 +563,7 @@ Ubuntu to keep them).
 
 - **`icmp` finds nothing / "raw socket unavailable" in debug logs** — raw ICMP sockets need privileges: on Linux run as root or grant `CAP_NET_RAW` (`sudo setcap cap_net_raw+ep $(which python3)` or use `sudo`); macOS does not allow unprivileged raw ICMP for normal users. The module degrades gracefully — it logs a debug line and continues; TCP-based modules need no privileges at all.
 - **`wol` doesn't wake a machine** — routers do not forward `255.255.255.255`, so the magic packet only reaches NICs on the local broadcast domain; the sending host must be on the same L2 segment (or use directed-broadcast/unicast tooling, out of scope). MAC resolution: a MAC literal is used as-is, an IP-literal host is looked up in the OS ARP cache (the host must have talked recently); hostnames are never resolved.
-- **The Devices tab is empty** — apply an IP range first (From/To + **📐 Apply range**): the passive ARP fill only plots entries inside the applied CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine. Blocked-by-policy hosts are skipped and counted, never dialled.
+- **The Devices tab is empty** — enter a range and start a scan: the passive ARP fill only plots entries inside the scanned CIDR cover, and the live sweep is capped so an enormous range cannot exhaust the machine. Blocked-by-policy hosts are skipped and counted, never dialled.
 - **GUI won't start (`No module named tkinter` / Tcl/Tk error)** — tkinter ships with the official python.org and Homebrew installers; on Debian/Ubuntu it's a separate package (`sudo apt install python3-tk`). The CLI and the whole `stegolinopy.analysis` parsing toolkit work fine without Tkinter (views are lazy-loaded).
 - **CVE findings missing for a service** — product detection maps known port names to NVD CPE products and parses banner hints (`Server: nginx/1.20.1`, `SSH-2.0-OpenSSH_8.9`). Vendor names must match the NVD CPE dictionary exactly (OpenSSH lives under `openbsd`, not `openssh`); services without a CPE entry (telnet, ntp, tftp, ...) yield an info finding with a hint. API failures never abort the scan.
 - **NVD lookups crawl** — the unauthenticated rate limit is ~5 requests/30 s; export `NVD_API_KEY` (free, from the [NVD developer portal](https://nvd.nist.gov/developers/request-an-api-key)) to lift it to ~50 requests/30 s.
