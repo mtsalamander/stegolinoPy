@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-28 08:05
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -232,19 +232,19 @@ stegolinopy-gui
 
 | # | Area | What to try |
 |---|---|---|
-| 1 | **Hero banner** | The gradient indigo→cyan strip across the top: brand title, tagline, a `v…` version chip and the silhouette stegosaurus standing guard on the right; it repaints when you flip the theme or switch language |
+| 1 | **Hero banner** | The gradient indigo→cyan strip across the top: brand title, tagline, a `v…` version chip and the silhouette mascot standing guard on the right; it repaints when you flip the theme or switch language |
 | 2 | **Tabs** | 📡 Scan / 🔬 Analysis / 🧰 Tools — the Scan tab holds the connection card and findings tables, the Analysis tab the hexdump + layer tree, the Tools tab groups the utility buttons into labeled sections |
 | 3 | **Inputs** | Enter targets (hosts, IPs, CIDRs), a port list, timeout, concurrency |
 | 4 | **IP range helper** | Dedicated **From** / **To** fields + **📐 Apply range** button: converts any IP range into the smallest set of CIDR blocks in the Targets field (IPv4/IPv6, order self-corrects) |
 | 5 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | 6 | **Port presets** | One click fills the ports field: **Top ports** (55 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 7 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
-| 8 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
+| 8 | **Buttons** | `Start Scan`, `Stop`, `Self-Test`, `Run Tests`, `Flow`, `Pipeline`, `OSI Model`, `Cycle Mascot` 🦖, `Analyze`, `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`, `History` 🕘 |
 | 9 | **Findings tables** | Left: **Protocol Findings** (severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)). Right: **CVEs** (severity, CVE ID, CVSS score, status, summary) — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. Rows light up under the pointer. The **Filter** bar above them live-narrows both tables (free text over every cell + severity dropdown + a **severity-chip dashboard**: one live count pill per level, click a pill to filter, click it again to clear); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |
 | 10 | **Analysis pane** | Hexdump + protocol layer tree + TCP Frames summary for the selected finding |
 | 11 | **"What is this good for?" pane** | Click a module checkbox, a port preset (or `?`), a table header, or a findings row — the pane explains what that information is and why it matters |
 | 12 | **OSI Model window** | The ISO/OSI 7-layer model; click a layer to see which protocols and stegolinopy components live there, plus the findings from the last scan at that layer |
-| 13 | **Scan animation** | While a scan runs, a galloping pixel-art stegosaurus shimmers alongside a progress bar, a live finding counter and a sparkline of the findings count over time |
+| 13 | **Scan animation** | While a scan runs, a galloping pixel-art mascot shimmers alongside a progress bar, a live finding counter and a sparkline of the findings count over time; the 🦖 Cycle Mascot button picks the personality (stegosaurus / tyrannosaurus / diplodocus) — each gallops at its own tempo, and a high-severity finding makes it exclaim |
 
 Every window body is a scrollable page: the mouse wheel (or the scrollbars) scrolls it when it is taller or wider than the window, and the window opens sized to fit its content.
 
@@ -255,7 +255,7 @@ Tips:
 - The **Capture** column is `-` for `portscan` and `icmp` by design — those modules only check liveness and never read response bytes. `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe` and `dnsprobe` carry real wire captures.
 - **Double-click** a row (or select it and press `Analyze`) to open the analysis pane. Double-click a **CVE** row for the full NVD detail window.
 - Clicking a **module checkbox** or a **port preset** explains, in the help pane, what that probe/preset is good for — no guessing required.
-- The **galloping stegosaurus** is your scan-in-progress indicator: when it stops galloping, the scan is done.
+- The **galloping mascot** is your scan-in-progress indicator: when it stops galloping, the scan is done. The 🦖 Cycle Mascot button chooses its personality — stegosaurus (steady), tyrannosaurus (fast, RAWRR!) or diplodocus (sleepy, z Z z) — and the choice lasts for the session.
 - Scans run in a worker thread with bounded concurrency, so the UI never freezes; **Stop** cancels cooperatively via `ScanContext`.
 - The **Scan restriction** row defaults to *Private only*: public addresses are blocked with a clear error, exactly like the CLI. Switch to *Any* (or use `--scan-range any`) to scan the internet — the GUI then asks you to confirm before each scan that touches a public IP.
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP are L7 Application, ICMP is L3 Network, ARP/MAC is L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.

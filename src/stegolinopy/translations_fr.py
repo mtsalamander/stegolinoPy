@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 08:05
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -153,6 +153,8 @@ TABLE: dict[str, str] = {
     "import_json": "Importer JSON",
     "import_pcap": "Importer un PCAP",
     "history": "Historique",
+    "mascot_cycle": "Changer de mascotte",
+    "mascot_switched": "Mascotte : {name}",
     "play": "Lecture",
     "pause": "Pause",
     "step": "Étape",
@@ -205,6 +207,7 @@ TABLE: dict[str, str] = {
     "tools_group_visualizers": "Visualisation",
     "tools_group_import_export": "Import / Export",
     "tools_group_findings": "Détections",
+    "tools_group_mascot": "Mascotte",
     "cve_id_col": "ID CVE",
     "cve_score_col": "CVSS",
     "cve_status_col": "Statut NVD",
@@ -504,6 +507,13 @@ TABLE: dict[str, str] = {
         "Cet hôte est-il un serveur d'annuaire LDAP ? Envoie un BindRequest anonyme (version 3, nom vide) et "
         "décode le code de résultat — succès, identifiants invalides, accès insuffisant. Ne lit rien."
     ),
+    "help.mascot_cycle": (
+        "Qui galope pendant ton scan ? Fait défiler les personnalités de la "
+        "mascotte : le stégosaure classique (trot régulier), le fringant "
+        "tyrannosaure (fougue rapide, RAWRR !) ou le somnolent diplodocus "
+        "(lent, long de cou, z Z z). Chaque personnalité apporte son propre "
+        "sprite, son tempo et son humeur ; le choix vaut pour cette session."
+    ),
     "help.wol": (
         "Cet hôte peut-il être réveillé ? Envoie le magic packet Wake-on-LAN "
         "(6×0xFF + MAC×16, trois fois) à l'adresse de diffusion. Cible : une adresse "
@@ -797,6 +807,19 @@ TABLE: dict[str, str] = {
     "stego_findings": "{count} détections",
     "stego_scanning": "  (scan en cours...)",
     "stego_intro": "Je suis un puissant stégosaure,\nau cas où vous ne m'auriez\npas reconnu au premier regard.",
+    "personality.stego": "Stégosaure",
+    "personality.trex": "Tyrannosaure",
+    "personality.diplodocus": "Diplodocus",
+    "trex_intro": (
+        "RAWRR ! Je suis le tyrannosaure,\n"
+        "petits bras, grandes enjambées —\n"
+        "aucun hôte de ce réseau ne m'échappe."
+    ),
+    "diplodocus_intro": (
+        "z Z z ... je suis le diplodocus,\n"
+        "lent et ancien, long de cou —\n"
+        "chaque scan mérite une sieste."
+    ),
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - scanner réseau",
     "tagline": "Analyse réseau sans dépendance, à l'âme pixelisée",

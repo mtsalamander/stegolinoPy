@@ -1,5 +1,5 @@
 """The CVE tab: gradient hero banner, severity badges, inline detail pane.
-Last updated: 2026-12-27 20:50
+Last updated: 2026-12-28 08:05
 
 What it is for:
     The fourth notebook tab is the CVE dashboard. Three pieces:
@@ -180,8 +180,8 @@ class CveHeroBanner(HeroBanner):
             x += pill_w + 8
 
     def _draw_mascot(self, w: int, h: int) -> None:
-        # Silhouette stegosaurus guarding the right edge (no version chip:
-        # the main window's banner already carries that).
+        # Silhouette mascot (the current gui_mascot personality) guarding the
+        # right edge; no version chip: the main window's banner carries that.
         if w < 420:
             return  # too narrow: keep the badges readable instead
         scale = 3

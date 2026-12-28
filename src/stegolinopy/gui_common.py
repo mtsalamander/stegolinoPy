@@ -1,5 +1,5 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-27 18:24
+Last updated: 2026-12-28 08:05
 
 What it is for:
     DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
@@ -141,12 +141,13 @@ class TransportControls(ttk.Frame):
 
 
 class ScanActivityCanvas(tk.Canvas):
-    """Animated "scan in progress" strip: galloping stegosaurus + progress.
+    """Animated "scan in progress" strip: galloping mascot + progress.
 
     Pure Tk; the owner just calls start()/stop() around a scan and
     update_counts() when findings arrive. The animation is the 4-frame
     pixel-art gallop cycle from gui_mascot (legs alternate planted/gathered,
-    tail wags) while a scan runs.
+    tail wags) while a scan runs; the sprite, tempo, mood glyphs and
+    self-introduction all follow the active gui_mascot personality.
     """
 
     def __init__(self, master, height: int = 120, **kwargs):
@@ -156,6 +157,8 @@ class ScanActivityCanvas(tk.Canvas):
         self._phase = 0
         self._findings = 0
         self._progress = 0.0
+        #: animation ticks the mascot's high-severity exclaim stays on screen
+        self._alert_ticks = 0
         #: findings count per animation tick — the sparkline's time series
         self._samples: list[int] = []
         self.bind("<Configure>", lambda _e: self._redraw())
@@ -168,19 +171,28 @@ class ScanActivityCanvas(tk.Canvas):
         self._active = True
         self._frame = 0
         self._phase = 0
+        self._alert_ticks = 0
         self._samples = []
         self._pump()
 
     def stop(self) -> None:
         """Stop the animation and show the final state."""
         self._active = False
+        self._alert_ticks = 0
         self._redraw()
 
-    def update_counts(self, findings: int, progress: float | None = None) -> None:
-        """Refresh the finding counter / progress fraction (0..1 or None)."""
+    def update_counts(self, findings: int, progress: float | None = None,
+                      severity: str | None = None) -> None:
+        """Refresh the finding counter / progress fraction (0..1 or None).
+
+        A finding with severity "high" makes the mascot react: its exclaim
+        pops above it for a few animation ticks.
+        """
         self._findings = findings
         if progress is not None:
             self._progress = progress
+        if severity == "high":
+            self._alert_ticks = 8
         if self._active:
             self._redraw()
 
@@ -191,12 +203,14 @@ class ScanActivityCanvas(tk.Canvas):
             return
         self._frame = (self._frame + 1) % gui_mascot.frame_count()
         self._phase = (self._phase + 1) % 60
+        if self._alert_ticks > 0:
+            self._alert_ticks -= 1
         # One sparkline sample per tick; keep the most recent window only.
         self._samples.append(self._findings)
         if len(self._samples) > 120:
             self._samples = self._samples[-120:]
         self._redraw()
-        self.after(140, self._pump)
+        self.after(gui_mascot.current().tempo_ms, self._pump)
 
     def _redraw(self) -> None:
         self.delete("all")
@@ -213,19 +227,25 @@ class ScanActivityCanvas(tk.Canvas):
             frame=self._frame % gui_mascot.frame_count(),
         )
         if self._active:
-            # the stegosaurus introduces itself while it gallops
+            # the current mascot personality introduces itself while it gallops
             self.create_text(
-                16 + dino_w * scale + 24, h // 2 + bob, text=tr("stego_intro"),
+                16 + dino_w * scale + 24, h // 2 + bob, text=tr(gui_mascot.current().intro_key),
                 anchor="w", fill="#ffe082", font=("TkDefaultFont", 9, "italic"),
                 justify="left",
             )
             # little "notes" flying off while it gallops
-            notes = ["~", "*", "~"]
+            notes = gui_mascot.current().notes
             note_char = notes[self._phase // 20 % len(notes)]
             self.create_text(
                 16 + dino_w * scale // 2, 18 - bob, text=note_char,
                 fill="#ffe082", font=("TkDefaultFont", 12, "bold"),
             )
+            # the mascot's exclaim while a high-severity finding is fresh
+            if self._alert_ticks > 0:
+                self.create_text(
+                    16 + 4 * scale, (h - dino_h * scale) // 2, text=gui_mascot.current().react,
+                    anchor="s", fill="#ef5350", font=("TkDefaultFont", 11, "bold"),
+                )
 
         # progress bar + finding counter on the right side
         bar_x0, bar_x1 = w - 220, w - 20
@@ -276,8 +296,8 @@ class HeroBanner(tk.Canvas):
     window. Every color is read from gui_theme at draw time (the owner calls
     redraw() from its theme observer), the tagline from tr("tagline") and
     the title from tr("app_title") (both refreshed on language switch), and
-    the version chip from the package __version__. The silhouette
-    stegosaurus stands guard on the right edge.
+    the version chip from the package __version__. The silhouette mascot
+    (the current gui_mascot personality) stands guard on the right edge.
     """
 
     def __init__(self, master, height: int = 76, **kwargs):

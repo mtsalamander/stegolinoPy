@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 08:05
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -147,6 +147,8 @@ TABLE: dict[str, str] = {
     "import_json": "Import JSON",
     "import_pcap": "Import PCAP",
     "history": "History",
+    "mascot_cycle": "Cycle Mascot",
+    "mascot_switched": "Mascot: {name}",
     "play": "Play",
     "pause": "Pause",
     "step": "Step",
@@ -198,6 +200,7 @@ TABLE: dict[str, str] = {
     "tools_group_visualizers": "Visualizers",
     "tools_group_import_export": "Import / Export",
     "tools_group_findings": "Findings",
+    "tools_group_mascot": "Mascot",
     "cve_id_col": "CVE ID",
     "cve_score_col": "CVSS",
     "cve_status_col": "NVD status",
@@ -493,6 +496,13 @@ TABLE: dict[str, str] = {
         "empty name) and decodes the result code — success, invalid credentials, insufficient "
         "access. Reads nothing."
     ),
+    "help.mascot_cycle": (
+        "Who gallops while you scan? Cycles the mascot personality: the classic "
+        "stegosaurus (steady gallop), the feisty tyrannosaurus (fast stride, "
+        "RAWRR!) or the sleepy diplodocus (slow, long of neck, z Z z). Each "
+        "personality brings its own sprite, tempo and mood; the choice lasts "
+        "for this session."
+    ),
     "help.wol": (
         "Can this host be woken from sleep? Sends the Wake-on-LAN magic packet "
         "(6×0xFF + MAC×16, three times) to the broadcast address. Target: a MAC "
@@ -783,6 +793,19 @@ TABLE: dict[str, str] = {
     "stego_findings": "{count} findings",
     "stego_scanning": "  (scanning...)",
     "stego_intro": "I'm a mighty stegosaurus,\nin case you did not recognize\nme at first glance.",
+    "personality.stego": "Stegosaurus",
+    "personality.trex": "Tyrannosaurus",
+    "personality.diplodocus": "Diplodocus",
+    "trex_intro": (
+        "RAWRR! I am the tyrannosaurus,\n"
+        "small arms but mighty strides —\n"
+        "no host on this subnet hides from me."
+    ),
+    "diplodocus_intro": (
+        "z Z z ... I am the diplodocus,\n"
+        "slow and ancient, long of neck —\n"
+        "every scan deserves a nap."
+    ),
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - network scanner",
     "tagline": "Zero-dependency network scanning with a pixel-art heart",

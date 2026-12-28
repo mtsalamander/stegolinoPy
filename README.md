@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 08:05
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -200,8 +200,8 @@ Features:
 - **IP range helper** — dedicated From/To fields plus an "Apply range" button convert any IP range into the smallest set of CIDR blocks and write them into the Targets field (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed)
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
-- **Galloping stegosaurus** — while a scan runs, a pixel-art stegosaurus gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
-- **Hero banner** — a gradient indigo→cyan strip across the top of the main window carries the brand title, a tagline, a `v…` version chip and the silhouette stegosaurus; it repaints on theme flip and language switch. The mascot doubles as the window icon on X11/Windows, and the dark palette is the first-launch default
+- **Galloping mascot personalities** — while a scan runs, a pixel-art mascot gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. Three personalities await the 🦖 Cycle Mascot button: the classic **stegosaurus** (steady gallop), a feisty **tyrannosaurus** (fast stride, RAWRR!) and a sleepy **diplodocus** (slow, long of neck, z Z z) — each with its own sprite, animation tempo, mood glyphs and self-introduction poem; a high-severity finding makes the mascot exclaim. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
+- **Hero banner** — a gradient indigo→cyan strip across the top of the main window carries the brand title, a tagline, a `v…` version chip and the silhouette mascot; it repaints on theme flip and language switch. The mascot doubles as the window icon on X11/Windows, and the dark palette is the first-launch default
 - **Language dropdown** — switch between English, German, and French at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`

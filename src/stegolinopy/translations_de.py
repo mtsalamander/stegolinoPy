@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 08:05
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -139,6 +139,8 @@ TABLE: dict[str, str] = {
     "import_json": "JSON importieren",
     "import_pcap": "PCAP importieren",
     "history": "Verlauf",
+    "mascot_cycle": "Maskottchen wechseln",
+    "mascot_switched": "Maskottchen: {name}",
     "play": "Abspielen",
     "pause": "Pause",
     "step": "Einzeln",
@@ -191,6 +193,7 @@ TABLE: dict[str, str] = {
     "tools_group_visualizers": "Visualisierung",
     "tools_group_import_export": "Import / Export",
     "tools_group_findings": "Befunde",
+    "tools_group_mascot": "Maskottchen",
     "cve_id_col": "CVE-ID",
     "cve_score_col": "CVSS",
     "cve_status_col": "NVD-Status",
@@ -471,6 +474,14 @@ TABLE: dict[str, str] = {
         "Ist dieser Host ein LDAP-Verzeichnisservers? Sendet eine anonyme BindRequest (Version 3, "
         "leerer Name) und dekodiert den Ergebniscode — Erfolg, ungültige Zugangsdaten, "
         "unzureichende Zugriffsrechte. Liest nichts."
+    ),
+    "help.mascot_cycle": (
+        "Wer trabt während deines Scans durchs Netzwerk? Wechselt die "
+        "Maskottchen-Persönlichkeit: den klassischen Stegosaurus (gemütlicher "
+        "Trab), den flotten Tyrannosaurus (schneller Schritt, RAWRR!) oder den "
+        "schläfrigen Diplodocus (langsam, langer Hals, z Z z). Jede "
+        "Persönlichkeit bringt eigenes Sprite, Tempo und Stimmung mit; die Wahl "
+        "gilt für diese Sitzung."
     ),
     "help.wol": (
         "Kann dieser Host aus dem Ruhezustand geweckt werden? Sendet das "
@@ -764,6 +775,19 @@ TABLE: dict[str, str] = {
     "stego_intro": (
         "Ich bin ein mächtiger Stegosaurus,\nfür den Fall, dass du mich\n"
         "auf den ersten Blick nicht erkannt hast."
+    ),
+    "personality.stego": "Stegosaurus",
+    "personality.trex": "Tyrannosaurus",
+    "personality.diplodocus": "Diplodocus",
+    "trex_intro": (
+        "RAWRR! Ich bin der Tyrannosaurus,\n"
+        "kleine Arme, große Schritte —\n"
+        "kein Host in diesem Netz verbirgt sich vor mir."
+    ),
+    "diplodocus_intro": (
+        "z Z z ... ich bin der Diplodocus,\n"
+        "langsam und uralt, langer Hals —\n"
+        "kein Scan kommt ohne Schläfchen aus."
     ),
     "capture_bytes": "{size} B",
     "window_title": "stegolinopy - Netzwerk-Scanner",

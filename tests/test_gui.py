@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-27 23:06
+Last updated: 2026-12-28 08:05
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -542,24 +542,26 @@ def test_cve_pane_tracks_the_selected_cve_finding() -> None:
 
 
 def test_tools_tab_groups_every_tool_button() -> None:
-    """The Tools tab holds all tool buttons in four labeled sections."""
+    """The Tools tab holds all tool buttons in five labeled sections."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         groups = app._tool_groups
-        assert len(groups) == 4, "expected four tool-button groups"
+        assert len(groups) == 5, "expected five tool-button groups"
         buttons = [btn for _frame, group in groups for btn in group]
-        assert len(buttons) == 14, "expected the fourteen tool buttons"
+        assert len(buttons) == 15, "expected the fifteen tool buttons"
         # Every group frame is a titled card section whose title re-renders.
         for frame, _group in groups:
             assert isinstance(frame.master, ttk.LabelFrame)
             assert str(frame.master.cget("text")), "a tool group has no title"
         i18n.set_language("de")
         for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
-                          "tools_group_import_export", "tools_group_findings"):
+                          "tools_group_mascot", "tools_group_import_export",
+                          "tools_group_findings"):
             assert static_widget(app, group_key).cget("text") == DE_TABLE[group_key]
         i18n.set_language("en")
         for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
-                          "tools_group_import_export", "tools_group_findings"):
+                          "tools_group_mascot", "tools_group_import_export",
+                          "tools_group_findings"):
             assert static_widget(app, group_key).cget("text") == EN_TABLE[group_key]
     finally:
         app._on_close()
@@ -594,20 +596,96 @@ def test_cve_analysis_opens_a_window_and_stays_on_the_scan_tab() -> None:
 
 
 def test_mascot_frames_are_well_formed() -> None:
-    """The gallop cycle is a uniform character grid inside the palettes."""
+    """Every personality's gallop cycle is a uniform character grid inside the palettes."""
     from stegolinopy import gui_mascot
 
-    frames = gui_mascot._FRAMES
-    assert len(frames) == 4, "the gallop cycle has four frames"
-    for frame in frames:
-        assert len(frame) == 12, "every frame has the same height"
-        for row in frame:
-            assert set(row) <= set(gui_mascot._PALETTES["neon"]) | {"."}, row
+    assert gui_mascot.personality_names() == ["stego", "trex", "diplodocus"]
+    for name in gui_mascot.personality_names():
+        personality = gui_mascot._PERSONALITIES[name]
+        frames = personality.frames
+        assert len(frames) == 4, "the gallop cycle has four frames"
+        for frame in frames:
+            assert len(frame) == 12, "every frame has the same height"
+            for row in frame:
+                assert set(row) <= set(gui_mascot._PALETTES["neon"]) | {"."}, row
+        # The behavior keys resolve in both tables (FR symmetry is table-wide).
+        assert personality.intro_key in EN_TABLE and personality.intro_key in DE_TABLE
+        assert personality.label_key in EN_TABLE and personality.label_key in DE_TABLE
     w, h = gui_mascot.sprite_size()
     assert h == 12
-    assert w == max(len(row) for row in frames[0])
+    assert w == max(len(row) for row in gui_mascot._FRAMES[0])
     assert gui_mascot.frame_count() == 4
     assert gui_mascot.palette_names() == ["neon", "silhouette"]
+
+
+def test_mascot_personality_switching_follows_the_cycle() -> None:
+    """set_personality() walks stego -> trex -> diplodocus and ignores unknown names."""
+    from stegolinopy import gui_mascot
+
+    try:
+        assert gui_mascot.current_name() == "stego"
+        assert gui_mascot._PERSONALITIES["stego"].frames is gui_mascot._FRAMES
+        assert gui_mascot._PERSONALITIES["trex"].frames is gui_mascot._TREX_FRAMES
+        assert gui_mascot._PERSONALITIES["diplodocus"].frames is gui_mascot._DIPLODOCUS_FRAMES
+        for name in ("trex", "diplodocus", "stego"):
+            gui_mascot.set_personality(name)
+            assert gui_mascot.current_name() == name
+            assert gui_mascot.frame_count() == 4
+            assert gui_mascot.sprite_size()[1] == 12
+        # An unknown name silently keeps the current personality.
+        gui_mascot.set_personality("no_such_dino")
+        assert gui_mascot.current_name() == "stego"
+        assert gui_mascot.current() is gui_mascot._PERSONALITIES["stego"]
+    finally:
+        gui_mascot.set_personality("stego")
+
+
+def test_cycle_mascot_button_walks_the_personalities() -> None:
+    """The Tools-tab mascot button cycles the sprite and reports the new personality."""
+    from stegolinopy import gui_mascot
+
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        button = static_widget(app, "mascot_cycle")
+        for name in ("trex", "diplodocus", "stego"):
+            button.invoke()
+            assert gui_mascot.current_name() == name
+            label = gui_mascot._PERSONALITIES[gui_mascot.current_name()].label_key
+            assert app.status_var.get() == i18n.tr("mascot_switched", name=i18n.tr(label))
+    finally:
+        gui_mascot.set_personality("stego")
+        app._on_close()
+
+
+def test_high_severity_finding_makes_the_mascot_react() -> None:
+    """A high-severity finding pops the mascot's exclaim for a few animation ticks."""
+    from stegolinopy import gui_mascot
+
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        canvas = app.activity
+        react = gui_mascot.current().react
+
+        def texts() -> list[str]:
+            return [canvas.itemcget(i, "text") for i in canvas.find_all()
+                    if canvas.type(i) == "text"]
+
+        canvas.start()
+        try:
+            canvas.update_counts(1, severity="high")
+            assert react in texts(), "the mascot reacts to a high-severity finding"
+            for _ in range(8):
+                canvas._pump()
+            assert react not in texts(), "the exclaim clears once the tick window passes"
+            # Lower severities never trigger the exclaim.
+            canvas.update_counts(2, severity="medium")
+            canvas._redraw()
+            assert react not in texts(), "medium severity does not trigger the exclaim"
+        finally:
+            canvas.stop()
+        assert react not in texts(), "stop() clears the exclaim"
+    finally:
+        app._on_close()
 
 
 def test_mascot_draw_merges_runs_and_the_icon_builds() -> None:

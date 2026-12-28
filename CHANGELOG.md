@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two palettes (neon for the dark activity canvas, silhouette for the hero
   banner) replaces the old ASCII animation, stands guard on the banner and
   becomes the window icon on X11/Windows
+- Selectable mascot personalities: the classic **stegosaurus** (steady
+  gallop), a feisty new **tyrannosaurus** (fast stride, RAWRR!) and a sleepy
+  **diplodocus** (slow, long of neck, z Z z) — each with its own sprite,
+  animation tempo, mood glyphs, self-introduction poem (EN/DE/FR) and
+  high-severity exclaim; the new 🦖 Cycle Mascot button switches between them
+  and every consumer (activity strip, both hero banners, window icon) follows
 - Dark palette is the first-launch default (the light palette remains one
   toggle away, and every palette test covers both directions)
 - Gradient hero banner (`HeroBanner`): an indigo→cyan strip across the top of
@@ -65,11 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hexdump + OSI layer tree and is selected automatically when a finding is
   analyzed; the CVE tab is the new CVE dashboard (see Added); the Devices tab
   is the new hybrid network graph (see Added); the Tools tab groups the tool
-  buttons into labeled sections (Diagnostics / Visualizers / Import-Export /
-  Findings), each group wrapping independently to the window width
-- Twenty-seven new translation keys across the CVE, Devices and Wake-on-LAN
-  features (tab labels, tool-group titles, CVE + device + WOL strings),
-  EN/DE/FR tables stay key-symmetric (664 keys each)
+  buttons into labeled sections (Diagnostics / Visualizers / Mascot /
+  Import-Export / Findings), each group wrapping independently to the window
+  width
+- Thirty-six new translation keys across the CVE, Devices, Wake-on-LAN and
+  mascot-personality features (tab labels, tool-group titles, CVE + device +
+  WOL + personality strings), EN/DE/FR tables stay key-symmetric (673 keys
+  each)
 
 ### Fixed
 

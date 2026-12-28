@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 08:05
 
 What it is for:
     The desktop front end: pick targets/ports/modules, run scans or the
@@ -175,6 +175,7 @@ _TOOL_ICON = {
     "stop": "\u23f9",          # ⏹
     "theme": "\U0001f317",     # 🌗 waxing gibbous moon (light/dark toggle)
     "range_apply": "\U0001f4d0",  # 📐 triangular ruler (IP-range helper)
+    "mascot_cycle": "\U0001f996",  # 🦖 tyrannosaurus head (mascot personalities)
 }
 
 #: Emoji prefix per notebook tab, keyed by the tr() label key.
@@ -773,6 +774,9 @@ class App(tk.Tk):
                 ("flow", self._open_flow, "help.flow"),
                 ("pipeline", self._open_pipeline, "help.pipeline"),
                 ("osi_model", self._open_osi, "help.osi_model"),
+            )),
+            ("tools_group_mascot", (
+                ("mascot_cycle", self._cycle_mascot, "help.mascot_cycle"),
             )),
             ("tools_group_import_export", (
                 ("export_json", self._export, "help.export_json"),
@@ -1553,7 +1557,7 @@ class App(tk.Tk):
         else:
             self.tree.yview_moveto(1.0)
         self._set_status(tr("findings_count", count=len(self._findings)))
-        self.activity.update_counts(len(self._findings))
+        self.activity.update_counts(len(self._findings), severity=finding.severity)
         key = _MODULE_HELP_KEYS.get(finding.module)
         if key is not None:
             self._show_help(tr(key))
@@ -2248,6 +2252,21 @@ class App(tk.Tk):
     def _toggle_theme(self) -> None:
         """Flip light/dark palette; the observer re-colors this window."""
         gui_theme.toggle_dark_mode()
+
+    def _cycle_mascot(self) -> None:
+        """Tools button: cycle the mascot personality (sprite, tempo, mood).
+
+        The choice is session-scoped (like the theme): every consumer follows
+        immediately — window icon, both hero banners, and the scan-activity
+        strip from its next animation tick.
+        """
+        names = gui_mascot.personality_names()
+        nxt = names[(names.index(gui_mascot.current_name()) + 1) % len(names)]
+        gui_mascot.set_personality(nxt)
+        gui_mascot.set_window_icon(self)
+        self._banner.redraw()
+        self._cve_hero.redraw()
+        self._set_status(tr("mascot_switched", name=tr(gui_mascot.current().label_key)))
 
     def _on_theme_changed(self) -> None:
         """Theme observer: re-color this window for the new palette."""
