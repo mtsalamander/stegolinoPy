@@ -1,5 +1,5 @@
 """Tests for the scan-target restriction policy (engine/restriction.py).
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Verifies that RestrictionPolicy allows/denies the right IP ranges:
@@ -121,27 +121,32 @@ class TestHelpers:
 class TestParseTargetsEnforcement:
     def test_public_blocked_in_private_mode(self):
         with pytest.raises(ScanPolicyError):
-            parse_targets(["8.8.8.8"])
+            parse_targets("8.8.8.8")
 
     def test_private_allowed(self):
-        targets = parse_targets(["127.0.0.1"], ["80"])
+        targets = parse_targets("127.0.0.1", ["80"])
         assert len(targets) == 1
 
     def test_cidr_expansion_blocked(self):
         # 10.0.0.0/8 is private -> allowed in private mode
-        targets = parse_targets(["10.0.0.0/30"], ["80"], policy=RestrictionPolicy(mode="private"))
+        targets = parse_targets("10.0.0.0/30", ["80"], policy=RestrictionPolicy(mode="private"))
         assert len(targets) >= 2
         # 8.8.8.0/24 is public -> blocked in private mode
         with pytest.raises(ScanPolicyError):
-            parse_targets(["8.8.8.0/30"], policy=RestrictionPolicy(mode="private"))
+            parse_targets("8.8.8.0/30", policy=RestrictionPolicy(mode="private"))
 
     def test_public_cidr_blocked(self):
         with pytest.raises(ScanPolicyError):
-            parse_targets(["8.8.8.0/30"])
+            parse_targets("8.8.8.0/30")
+
+    def test_start_end_range_spanning_public_blocked(self):
+        # A start-end range whose CIDR cover reaches public space is blocked too.
+        with pytest.raises(ScanPolicyError):
+            parse_targets("10.0.0.1-8.8.8.8")
 
     def test_policy_kwarg_used(self):
         policy = RestrictionPolicy(mode="public")
         with pytest.raises(ScanPolicyError):
-            parse_targets(["127.0.0.1"], policy=policy)
-        targets = parse_targets(["8.8.8.8"], ["53"], policy=policy)
+            parse_targets("127.0.0.1", policy=policy)
+        targets = parse_targets("8.8.8.8", ["53"], policy=policy)
         assert len(targets) == 1
