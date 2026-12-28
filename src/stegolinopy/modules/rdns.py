@@ -1,5 +1,5 @@
 """Reverse DNS (PTR) and forward resolution for scan targets.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Maps every target IP to the DNS name that belongs to it, in both
@@ -93,6 +93,30 @@ def _is_ip(host: str) -> bool:
         return True
     except OSError:
         return False
+
+
+def resolve_ptr(host: str, timeout: float) -> str:
+    """Best-effort bounded PTR lookup for one IP literal (GUI helper).
+
+    Same machinery as RdnsModule: the blocking system resolver runs on a
+    daemon thread behind a hard join deadline and the process-wide slot cap,
+    so a dead resolver can neither hang the caller forever nor leak threads.
+    Returns "" for non-IP input, when there is no PTR record, or when the
+    deadline passes. Used by the Devices tab to name discovered hosts.
+    """
+    if not _is_ip(host):
+        return ""
+    deadline = time.monotonic() + max(timeout, 0.05)
+
+    def _do() -> tuple[str, list[str]]:
+        try:
+            return (socket.gethostbyaddr(host)[0], [])
+        except Exception:
+            logger.debug("resolve_ptr: no PTR for %s", host, exc_info=True)
+            return ("", [])
+
+    hostname, _addresses = _resolve_in_daemon(_do, deadline)
+    return hostname
 
 
 class RdnsModule(ScanModule):
