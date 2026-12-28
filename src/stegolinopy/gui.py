@@ -1,16 +1,17 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 21:40
 
 What it is for:
-    The desktop front end: pick targets/ports/modules, run scans or the
+    The desktop front end: pick the scan range/ports/modules, run scans or the
     self-test, inspect findings, and analyze captured bytes (hexdump +
     layer tree). Launch with: python -m stegolinopy.gui
 
 Flow:
-    1. Inputs: targets, ports, timeout, concurrency, module checkboxes
-       (generated from default_registry()).
+    1. Inputs: range (start-end IPs, a CIDR, or a single IP), ports, timeout,
+       concurrency, module checkboxes (generated from default_registry()).
     2. Start Scan: parse_targets() -> ScanRunner in a worker thread;
-       findings stream back via a queue polled by the Tk event loop.
+       findings stream back via a queue polled by the Tk event loop; the
+       Devices tab sweeps the scanned range alongside the scan.
     3. Double-click a row: JSON details, hexdump, and layer tree of its
        capture; "Flow" opens gui_flow.FlowAnimator for the protocol steps;
        "Pipeline" opens gui_analysis.PipelineAnimator for the analysis
@@ -42,8 +43,10 @@ Flow:
       is selected automatically whenever a finding is analyzed; the CVE tab is
       the CVE dashboard (gui_cve: hero banner with severity badges, the CVE
       table, an inline record pane); the Devices tab is the hybrid network
-      graph (gui_devices: an ARP-cache fill plus a live TCP sweep, plotted
-      around the applied CIDR cover as soon as a range is applied); the Tools
+      graph (gui_devices: an ARP-cache fill plus a live TCP sweep and a
+      bounded reverse-DNS naming pass, plotted around the scanned range as
+      soon as a scan starts — hover a pill for its full record, or use the
+      detail table below the graph); the Tools
       tab holds the tool buttons grouped into labeled sections. Each tool group
       wraps into as many rows as its width requires (_relayout_tool_buttons),
       so no button is ever clipped.
@@ -74,15 +77,38 @@ from typing import Any
 from stegolinopy import gui_mascot, gui_theme
 from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
-from stegolinopy.core.models import DEFAULT_CONCURRENCY, Finding, ScanContext, ScanReport, Target
+from stegolinopy.core.models import (
+    CONCURRENCY_MAX,
+    CONCURRENCY_MIN,
+    DEFAULT_CONCURRENCY,
+    TIMEOUT_MAX,
+    TIMEOUT_MIN,
+    Finding,
+    ScanContext,
+    ScanReport,
+    Target,
+)
 from stegolinopy.core.module import ScanModule
-from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, is_private, parse_targets
+from stegolinopy.engine import (
+    RestrictionPolicy,
+    ScanPolicyError,
+    is_private,
+    parse_range_spec,
+    parse_targets,
+)
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.gui_analysis import PipelineAnimator
 from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, SeverityChips, set_text
 from stegolinopy.gui_cve import CveDetailPane, CveHeroBanner, cve_detail_fields
-from stegolinopy.gui_devices import DeviceGraphPane, arp_devices, expand_networks, sweep_network
+from stegolinopy.gui_devices import (
+    Device,
+    DeviceGraphPane,
+    arp_devices,
+    expand_networks,
+    resolve_device_hostnames,
+    sweep_network,
+)
 from stegolinopy.gui_flow import FlowAnimator
 from stegolinopy.gui_history import HistoryWindow
 from stegolinopy.gui_osi import OsIModelWindow
@@ -117,6 +143,13 @@ CVE_COLUMNS = ("severity", "id", "score", "status", "summary")
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 # Dropdown order for the severity filter (matches _SEVERITY_RANK).
 _SEVERITY_ORDER = ("high", "medium", "low", "info")
+
+#: Bounds for the timing spinboxes. The widgets accept arbitrary typed text,
+#: so every read goes through App._timing_inputs(), which validates type +
+#: range and shows a translated error instead of crashing the callback.
+#: The values themselves live in core.models (shared with the CLI).
+_TIMEOUT_MIN, _TIMEOUT_MAX = TIMEOUT_MIN, TIMEOUT_MAX
+_CONCURRENCY_MIN, _CONCURRENCY_MAX = CONCURRENCY_MIN, CONCURRENCY_MAX
 
 #: Display glyphs shown in the severity column (macOS Tk renders emoji).
 _SEVERITY_GLYPH = {"high": "\U0001f534", "medium": "\U0001f7e0", "low": "\U0001f7e1", "info": "\U0001f7e2"}
@@ -174,7 +207,6 @@ _TOOL_ICON = {
     "start_scan": "\u25b6",    # ▶
     "stop": "\u23f9",          # ⏹
     "theme": "\U0001f317",     # 🌗 waxing gibbous moon (light/dark toggle)
-    "range_apply": "\U0001f4d0",  # 📐 triangular ruler (IP-range helper)
     "mascot_cycle": "\U0001f996",  # 🦖 tyrannosaurus head (mascot personalities)
 }
 
@@ -279,33 +311,6 @@ def _column_key(name: str) -> str:
 
 def _preset_help(name: str) -> str:
     return tr(_PRESET_HELP_KEYS[name])
-
-
-def covering_networks(first: str, last: str) -> list[str]:
-    """Smallest set of CIDR blocks that exactly covers [first, last].
-
-    Accepts IPv4 or IPv6 address literals; the endpoints may be given in
-    either order (they are swapped when reversed). Raises ValueError for
-    unparseable or mixed-family input — the GUI turns that into a warning
-    dialog. Pure function, no Tk involved (see tests/test_gui.py).
-    """
-    a = ipaddress.ip_address(first.strip())
-    b = ipaddress.ip_address(last.strip())
-    if a.version != b.version:
-        raise ValueError("mixed address families")
-    lo, hi = sorted((int(a), int(b)))
-    bits = a.max_prefixlen
-    nets: list[str] = []
-    while lo <= hi:
-        # Largest power-of-two block aligned at lo; shrink until it fits.
-        size = (lo & -lo) if lo else (1 << bits)
-        while size > 1 and lo + size - 1 > hi:
-            size >>= 1
-        prefix = bits - (size.bit_length() - 1)
-        addr_cls = ipaddress.IPv4Address if a.version == 4 else ipaddress.IPv6Address
-        nets.append(f"{addr_cls(lo)}/{prefix}")
-        lo += size
-    return nets
 
 
 def _layer_name(number: int) -> str:
@@ -529,6 +534,7 @@ class App(tk.Tk):
             lang_box.pack(side="left", padx=(6, 0))
             lang_box.bind("<<ComboboxSelected>>", self._on_language_selected)
             self._lang_box = lang_box
+        gui_theme.add_tooltip(lang_box, tr("help.language"))
         # Dark-mode toggle sits right of the language picker.
         theme_btn = self._make_action_button(
             lang_frame, _tool_label("theme"), "", self._toggle_theme, "help.theme"
@@ -563,17 +569,19 @@ class App(tk.Tk):
         conn.columnconfigure(1, weight=3)
         conn.columnconfigure(3, weight=2)
 
-        ttk.Label(conn, text=tr("targets_label"), style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 4))
-        self.host_var = tk.StringVar(value="127.0.0.1")
+        ttk.Label(conn, text=tr("range_label"), style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 4))
+        self.range_var = tk.StringVar(value="127.0.0.1")
         if ctk is not None:
-            host_entry: Any = ctk.CTkEntry(
-                conn, textvariable=self.host_var, corner_radius=8, fg_color=gui_theme.CARD,
+            range_entry: Any = ctk.CTkEntry(
+                conn, textvariable=self.range_var, corner_radius=8, fg_color=gui_theme.CARD,
                 border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
+                placeholder_text="192.168.1.1-192.168.1.254 / 192.168.1.0/24",
             )
         else:
-            host_entry = ttk.Entry(conn, textvariable=self.host_var)
-        host_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10))
-        host_entry.bind("<Return>", lambda _e: self._start_scan())
+            range_entry = ttk.Entry(conn, textvariable=self.range_var)
+        range_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10))
+        range_entry.bind("<Return>", lambda _e: self._start_scan())
+        gui_theme.add_tooltip(range_entry, tr("help.range_input"))
 
         ttk.Label(conn, text=tr("ports_label"), style="CardMuted.TLabel").grid(row=0, column=2, sticky="w")
         self.port_var = tk.StringVar(value="22,80,443,11434")
@@ -586,56 +594,25 @@ class App(tk.Tk):
             port_entry = ttk.Entry(conn, textvariable=self.port_var)
         port_entry.grid(row=0, column=3, sticky="ew", padx=(4, 10))
         port_entry.bind("<Return>", lambda _e: self._start_scan())
+        gui_theme.add_tooltip(port_entry, tr("help.ports_input"))
 
         ttk.Label(conn, text=tr("timeout_label"), style="CardMuted.TLabel").grid(row=0, column=4, sticky="w")
         self.timeout_var = tk.DoubleVar(value=2.0)
-        timeout_box = ttk.Spinbox(conn, from_=0.1, to=60.0, increment=0.5, textvariable=self.timeout_var, width=5)
+        timeout_box = ttk.Spinbox(conn, from_=_TIMEOUT_MIN, to=_TIMEOUT_MAX, increment=0.5,
+                                  textvariable=self.timeout_var, width=5)
         timeout_box.grid(row=0, column=5, padx=(4, 10))
+        gui_theme.add_tooltip(timeout_box, tr("help.timeout_input"))
 
         ttk.Label(conn, text=tr("concurrency_label"), style="CardMuted.TLabel").grid(row=0, column=6, sticky="w")
         self.concurrency_var = tk.IntVar(value=DEFAULT_CONCURRENCY)
-        concurrency_box = ttk.Spinbox(conn, from_=1, to=4096, textvariable=self.concurrency_var, width=5)
+        concurrency_box = ttk.Spinbox(conn, from_=_CONCURRENCY_MIN, to=_CONCURRENCY_MAX,
+                                      textvariable=self.concurrency_var, width=5)
         concurrency_box.grid(row=0, column=7, padx=(4, 0))
-
-        # Dedicated IP-range row: two literals -> smallest CIDR cover in Targets.
-        range_row = ttk.Frame(conn, style="Card.TFrame")
-        range_row.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(4, 0))
-        ttk.Label(range_row, text=tr("range_label"), style="CardMuted.TLabel").pack(side="left", padx=(0, 4))
-        ttk.Label(range_row, text=tr("range_from_label"), style="CardMuted.TLabel").pack(side="left", padx=(6, 2))
-        self.range_from_var = tk.StringVar()
-        from_entry: Any
-        if ctk is not None:
-            from_entry = ctk.CTkEntry(
-                range_row, textvariable=self.range_from_var, corner_radius=8, fg_color=gui_theme.CARD,
-                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
-                placeholder_text="192.168.1.1", width=170,
-            )
-        else:
-            from_entry = ttk.Entry(range_row, textvariable=self.range_from_var, width=18)
-        from_entry.pack(side="left")
-        from_entry.bind("<Return>", lambda _e: self._apply_ip_range())
-        ttk.Label(range_row, text="\u2192", style="CardMuted.TLabel").pack(side="left", padx=(8, 2))
-        ttk.Label(range_row, text=tr("range_to_label"), style="CardMuted.TLabel").pack(side="left", padx=(6, 2))
-        self.range_to_var = tk.StringVar()
-        to_entry: Any
-        if ctk is not None:
-            to_entry = ctk.CTkEntry(
-                range_row, textvariable=self.range_to_var, corner_radius=8, fg_color=gui_theme.CARD,
-                border_color=gui_theme.BORDER, text_color=gui_theme.TEXT, placeholder_text_color=gui_theme.TEXT_MUTED,
-                placeholder_text="192.168.1.254", width=170,
-            )
-        else:
-            to_entry = ttk.Entry(range_row, textvariable=self.range_to_var, width=18)
-        to_entry.pack(side="left")
-        to_entry.bind("<Return>", lambda _e: self._apply_ip_range())
-        range_btn = self._make_action_button(
-            range_row, _tool_label("range_apply"), "", self._apply_ip_range, "range_apply_help"
-        )
-        self._static_text_map.append((range_btn, "range_apply"))
+        gui_theme.add_tooltip(concurrency_box, tr("help.concurrency_input"))
 
         # Presets + scan-restriction policy share one compact row.
         control_row = ttk.Frame(conn, style="Card.TFrame")
-        control_row.grid(row=2, column=0, columnspan=8, sticky="ew", pady=(4, 2))
+        control_row.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(4, 2))
         control_row.columnconfigure(1, weight=1)
 
         presets = ttk.Frame(control_row, style="Card.TFrame")
@@ -871,7 +848,7 @@ class App(tk.Tk):
 
         # ---- Devices tab: hybrid network graph (gui_devices) ------------------------
         # The pane owns the device book and the radial graph; it fills itself
-        # whenever a range is applied (passive ARP cache + live TCP sweep).
+        # whenever a scan starts (passive ARP cache + live TCP sweep).
         self._devices_pane = DeviceGraphPane(tab_devices)
         self._devices_pane.pack(fill="both", expand=True, padx=8, pady=(6, 4))
 
@@ -1696,10 +1673,21 @@ class App(tk.Tk):
         name = simpledialog.askstring(title=tr("profile_save_title"), prompt=tr("profile_save_prompt"))
         if name is None:
             return
-        try:
-            self._profile_store.save(TimingProfile(name.strip(), float(self.timeout_var.get()), int(self.concurrency_var.get())))
-        except ValueError:
+        if not name.strip():
             messagebox.showwarning(tr("app_title"), tr("profile_name_empty"))
+            return
+        timing = self._timing_inputs()
+        if timing is None:
+            return
+        timeout, concurrency = timing
+        try:
+            self._profile_store.save(TimingProfile(name.strip(), timeout, concurrency))
+        except ValueError as exc:  # store-level validation (name/timing bounds)
+            messagebox.showwarning(tr("app_title"), str(exc))
+            return
+        except OSError as exc:  # unwritable config directory/disk
+            logger.exception("timing template save failed: %s", exc)
+            messagebox.showerror(tr("app_title"), tr("error_prefix", message=exc))
             return
         self._refresh_profile_names()
         self.profile_var.set(name.strip())
@@ -1769,17 +1757,6 @@ class App(tk.Tk):
             default=messagebox.NO,
         )
 
-    # ----------------------------------------------------------- IP range helper --
-    def _apply_ip_range(self) -> None:
-        """Turn the From/To literals into the smallest CIDR cover in Targets."""
-        try:
-            nets = covering_networks(self.range_from_var.get(), self.range_to_var.get())
-        except ValueError:
-            messagebox.showwarning(tr("app_title"), tr("range_invalid"))
-            return
-        self.host_var.set(",".join(nets))
-        self._start_device_discovery(nets)
-
     def _start_device_discovery(self, nets: list[str]) -> None:
         """Kick off hybrid device discovery for an applied range (Devices tab).
 
@@ -1789,36 +1766,51 @@ class App(tk.Tk):
         call always supersedes a running sweep: the old context is cancelled
         (cooperatively, between hosts) and the generation counter is bumped, so
         anything the old worker still queues is dropped by _poll_queue.
+
+        Timeout/concurrency come from the spinboxes and go through
+        _timing_inputs(): bad user input shows a translated error instead of
+        reaching the worker thread.
         """
+        timing = self._timing_inputs()
+        if timing is None:
+            return
+        timeout, concurrency = timing
         if self._device_ctx is not None:
             self._device_ctx.cancel()
         self._device_gen += 1
         gen = self._device_gen
         self._devices_pane.clear()
         self._devices_pane.set_network(" + ".join(nets))
-        ctx = ScanContext(timeout=float(self.timeout_var.get()))
+        ctx = ScanContext(timeout=timeout)
         self._device_ctx = ctx
         threading.Thread(
             target=self._device_worker,
-            args=(nets, ctx, gen, self._current_policy(), int(self.concurrency_var.get())),
+            args=(nets, ctx, gen, self._current_policy(), concurrency),
             daemon=True,
         ).start()
 
     def _device_worker(self, nets: list[str], ctx: ScanContext, gen: int,
                        policy: RestrictionPolicy, concurrency: int) -> None:
-        """Discovery worker: passive ARP fill, then the async live sweep.
+        """Discovery worker: passive ARP fill, async live sweep, PTR naming.
 
         Runs off the Tk event loop: read_arp_cache() shells out (blocking, up
-        to 5 s) and the sweep gets its own asyncio loop (the same
-        new_event_loop/run_until_complete pattern as _scan_worker). Everything
-        found is queued as ("device", (gen, device)); the Tk side drops stale
-        generations, so a superseded sweep can never contaminate a newer graph.
+        to 5 s) and the sweep + the reverse-DNS naming pass get their own
+        asyncio loop (the same new_event_loop/run_until_complete pattern as
+        _scan_worker). Everything found is queued as ("device", (gen,
+        device)); the Tk side drops stale generations, so a superseded sweep
+        can never contaminate a newer graph.
         """
         try:
+            seen: set[str] = set()
+
+            def _report(device: Device) -> None:
+                seen.add(device.ip)
+                self._queue.put(("device", (gen, device)))
+
             for device in arp_devices(nets):
                 if ctx.cancelled:
                     return
-                self._queue.put(("device", (gen, device)))
+                _report(device)
             hosts = expand_networks(nets)
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -1829,10 +1821,21 @@ class App(tk.Tk):
                         timeout=ctx.timeout,
                         concurrency=concurrency,
                         policy=policy,
-                        on_device=lambda device: self._queue.put(("device", (gen, device))),
+                        on_device=_report,
                         ctx=ctx,
                     )
                 )
+                # Cosmetic naming pass: one bounded PTR lookup per discovered
+                # host (ARP ∩ range + live-confirmed); best effort, silent on
+                # failure, cancelled together with the sweep.
+                if not ctx.cancelled and seen:
+                    names = loop.run_until_complete(
+                        resolve_device_hostnames(seen, timeout=ctx.timeout, ctx=ctx)
+                    )
+                    for ip, hostname in names.items():
+                        if ctx.cancelled:
+                            break
+                        self._queue.put(("device", (gen, Device(ip=ip, hostname=hostname))))
             finally:
                 loop.close()
             logger.info(
@@ -1851,20 +1854,53 @@ class App(tk.Tk):
         self._devices_pane.note_sweep_done(blocked)
 
     # ---------------------------------------------------------------- scan flows --
+    def _timing_inputs(self) -> tuple[float, int] | None:
+        """Read timeout+concurrency from the spinboxes, validating them.
+
+        Spinbox text variables accept arbitrary typed text, so .get() raises
+        (ValueError/TclError) on garbage input; the range check catches
+        out-of-bounds numbers. On any problem a translated error is shown and
+        None is returned — callers must abort, never use unvalidated values.
+        """
+        try:
+            timeout = float(self.timeout_var.get())
+        except (ValueError, tk.TclError):
+            timeout = float("nan")  # fails the range check below
+        if not (_TIMEOUT_MIN <= timeout <= _TIMEOUT_MAX):
+            messagebox.showerror(
+                tr("app_title"), tr("invalid_timeout", lo=_TIMEOUT_MIN, hi=_TIMEOUT_MAX)
+            )
+            return None
+        try:
+            concurrency = int(self.concurrency_var.get())
+        except (ValueError, tk.TclError):
+            concurrency = -1  # fails the range check below
+        if not (_CONCURRENCY_MIN <= concurrency <= _CONCURRENCY_MAX):
+            messagebox.showerror(
+                tr("app_title"), tr("invalid_concurrency", lo=_CONCURRENCY_MIN, hi=_CONCURRENCY_MAX)
+            )
+            return None
+        return timeout, concurrency
+
     def _start_scan(self) -> None:
         if self._scanning:
             messagebox.showinfo(tr("app_title"), tr("a_scan_is_running"))
             return
 
-        hosts = [h.strip() for h in self.host_var.get().replace(";", ",").split(",") if h.strip()]
+        spec = self.range_var.get().strip()
         ports = [p.strip() for p in self.port_var.get().replace(";", ",").split(",") if p.strip()]
-        if not hosts:
+        if not spec:
             messagebox.showwarning(tr("app_title"), tr("enter_target"))
             return
 
+        timing = self._timing_inputs()
+        if timing is None:
+            return
+        timeout, concurrency = timing
+
         policy = self._current_policy()
         try:
-            targets = parse_targets(hosts, ports or None, policy=policy)
+            targets = parse_targets(spec, ports or None, policy=policy)
         except ScanPolicyError as exc:
             messagebox.showerror(tr("app_title"), tr("restricted_target"))
             self._show_help(tr("blocked_by_policy", policy=policy.describe(), reason=exc) + "\n" + tr("blocked_hint"))
@@ -1886,7 +1922,7 @@ class App(tk.Tk):
             self._show_help(tr("scan_cancelled_declined"))
             return
 
-        self._ctx = ScanContext(timeout=float(self.timeout_var.get()))
+        self._ctx = ScanContext(timeout=timeout)
         self._scanning = True
         self._scan_total = len(targets) * len(modules)
         self._scan_done = 0
@@ -1896,14 +1932,16 @@ class App(tk.Tk):
         self.activity.start()
         self._set_status(tr("scan_progress", done=0, total=self._scan_total, pct=0, eta="?"))
         logger.info(
-            "GUI scan starting: %d target(s), modules=%s, timeout=%.1fs, concurrency=%d",
-            len(targets), [m.name for m in modules], float(self.timeout_var.get()),
-            int(self.concurrency_var.get()),
+            "GUI scan starting: range=%s, %d target(s), modules=%s, timeout=%.1fs, concurrency=%d",
+            spec, len(targets), [m.name for m in modules], timeout, concurrency,
         )
+
+        # The Devices tab follows the scan: sweep the scanned range alongside.
+        self._start_device_discovery(parse_range_spec(spec))
 
         threading.Thread(
             target=self._scan_worker,
-            args=(targets, modules, self._ctx, int(self.concurrency_var.get())),
+            args=(targets, modules, self._ctx, concurrency),
             daemon=True,
         ).start()
 
@@ -1914,7 +1952,11 @@ class App(tk.Tk):
             messagebox.showwarning(tr("app_title"), tr("select_module"))
             return
         names = [m.name for m in modules]
-        host = self.host_var.get().strip() or "127.0.0.1"
+        spec = self.range_var.get().strip() or "127.0.0.1"
+        try:
+            host = parse_range_spec(spec)[0].split("/", 1)[0]
+        except ValueError:
+            host = "127.0.0.1"
         port_text = self.port_var.get().strip()
         port = int(port_text) if port_text.isdigit() else None
         FlowAnimator(self, names, host=host, port=port, default_module=names[0])
@@ -1925,10 +1967,10 @@ class App(tk.Tk):
         if self._ctx:
             targets = [Target(f.target.host, f.target.port) for f in self._findings]
         else:
-            hosts = [h.strip() for h in self.host_var.get().replace(";", ",").split(",") if h.strip()]
+            spec = self.range_var.get().strip()
             ports = [p.strip() for p in self.port_var.get().replace(";", ",").split(",") if p.strip()]
             try:
-                targets = parse_targets(hosts, ports or None)
+                targets = parse_targets(spec, ports or None)
             except ValueError:
                 targets = []
         PipelineAnimator(self, targets=targets, findings=list(self._findings))
