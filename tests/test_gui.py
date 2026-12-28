@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 22:10
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -48,6 +48,7 @@ import pytest
 
 from stegolinopy import gui, gui_devices, gui_history, gui_scroll, gui_testrunner, gui_theme, i18n
 from stegolinopy.core.models import Finding, ScanContext, ScanReport, Target
+from stegolinopy.engine import covering_networks, parse_range_spec
 from stegolinopy.history import HistoryStore
 from stegolinopy.modules import default_registry
 from stegolinopy.output import findings_to_pcap
@@ -1078,7 +1079,7 @@ def test_timing_template_combo_lists_and_applies() -> None:
 
 def test_save_and_delete_user_timing_template(monkeypatch) -> None:
     """A saved template persists to the (test-isolated) JSON file and deletes again."""
-    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: "mine")
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda _title=None, _prompt=None, **_kw: "mine")
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         app.timeout_var.set(3.0)
@@ -1098,7 +1099,7 @@ def test_save_and_delete_user_timing_template(monkeypatch) -> None:
 
 def test_save_timing_template_cancelled_or_empty_changes_nothing(monkeypatch) -> None:
     """Cancel (None) leaves the combo untouched; a blank name warns instead of saving."""
-    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: None)
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda _title=None, _prompt=None, **_kw: None)
     app, _box = make_app(pytest.MonkeyPatch())
     try:
         app._save_profile()
@@ -1106,7 +1107,7 @@ def test_save_timing_template_cancelled_or_empty_changes_nothing(monkeypatch) ->
     finally:
         app._on_close()
 
-    monkeypatch.setattr(gui.simpledialog, "askstring", lambda title=None, prompt=None, **kw: "   ")
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda _title=None, _prompt=None, **_kw: "   ")
     app, box = make_app(pytest.MonkeyPatch())
     try:
         app._save_profile()
@@ -1627,7 +1628,7 @@ def test_analyze_selected_without_selection_shows_info() -> None:
 def test_empty_target_blocks_the_scan() -> None:
     app, box = make_app(pytest.MonkeyPatch())
     try:
-        app.host_var.set("")
+        app.range_var.set("")
         app._start_scan()
         assert box.calls and box.calls[-1][0] == "warning"
         assert box.calls[-1][2] == i18n.tr("enter_target")
@@ -1640,7 +1641,7 @@ def test_empty_target_blocks_the_scan() -> None:
 def test_bad_port_blocks_the_scan() -> None:
     app, box = make_app(pytest.MonkeyPatch())
     try:
-        app.host_var.set("127.0.0.1")
+        app.range_var.set("127.0.0.1")
         app.port_var.set("not-a-port")
         app._start_scan()
         assert box.calls and box.calls[-1][0] == "error"
@@ -1652,7 +1653,7 @@ def test_bad_port_blocks_the_scan() -> None:
 def test_private_policy_blocks_public_target() -> None:
     app, box = make_app(pytest.MonkeyPatch())
     try:
-        app.host_var.set("8.8.8.8")
+        app.range_var.set("8.8.8.8")
         app.port_var.set("80")
         app.policy_var.set("private")
         app._start_scan()
@@ -1665,7 +1666,7 @@ def test_private_policy_blocks_public_target() -> None:
 def test_declined_public_scan_is_recorded() -> None:
     app, box = make_app(pytest.MonkeyPatch(), answer=False)
     try:
-        app.host_var.set("8.8.8.8")
+        app.range_var.set("8.8.8.8")
         app.port_var.set("80")
         app.policy_var.set("public")
         app._start_scan()
@@ -2123,7 +2124,7 @@ def test_empty_placeholders_track_the_findings_model() -> None:
 
 
 # ---------------------------------------------------------------------------
-# IP-range helper: covering_networks() + the From/To fields
+# Range specs: covering_networks() + parse_range_spec() live in the engine
 # ---------------------------------------------------------------------------
 
 
@@ -2150,7 +2151,7 @@ def _blocks(nets: list[str]) -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
 )
 def test_covering_networks_is_an_exact_cover(first: str, last: str) -> None:
     """The blocks tile [first, last] exactly: no gaps, no overlap, aligned."""
-    nets = gui.covering_networks(first, last)
+    nets = covering_networks(first, last)
     lo = min(int(ipaddress.ip_address(first)), int(ipaddress.ip_address(last)))
     hi = max(int(ipaddress.ip_address(first)), int(ipaddress.ip_address(last)))
     cursor = lo
@@ -2162,13 +2163,13 @@ def test_covering_networks_is_an_exact_cover(first: str, last: str) -> None:
 
 
 def test_covering_networks_known_decompositions() -> None:
-    assert gui.covering_networks("10.0.0.7", "10.0.0.7") == ["10.0.0.7/32"]
-    assert gui.covering_networks("10.0.0.0", "10.0.0.255") == ["10.0.0.0/24"]
-    assert gui.covering_networks("0.0.0.0", "255.255.255.255") == ["0.0.0.0/0"]
-    assert gui.covering_networks("192.168.1.1", "192.168.1.7") == [
+    assert covering_networks("10.0.0.7", "10.0.0.7") == ["10.0.0.7/32"]
+    assert covering_networks("10.0.0.0", "10.0.0.255") == ["10.0.0.0/24"]
+    assert covering_networks("0.0.0.0", "255.255.255.255") == ["0.0.0.0/0"]
+    assert covering_networks("192.168.1.1", "192.168.1.7") == [
         "192.168.1.1/32", "192.168.1.2/31", "192.168.1.4/30",
     ]
-    assert gui.covering_networks("::1", "::4") == ["::1/128", "::2/127", "::4/128"]
+    assert covering_networks("::1", "::4") == ["::1/128", "::2/127", "::4/128"]
 
 
 @pytest.mark.parametrize(
@@ -2182,22 +2183,38 @@ def test_covering_networks_known_decompositions() -> None:
 )
 def test_covering_networks_rejects_bad_input(first: str, last: str) -> None:
     with pytest.raises(ValueError):
-        gui.covering_networks(first, last)
+        covering_networks(first, last)
 
 
-def test_apply_ip_range_fills_targets_and_warns_on_garbage() -> None:
-    app, box = make_app(pytest.MonkeyPatch())
+@pytest.mark.parametrize(
+    "spec,expected",
+    [
+        ("192.168.1.7", ["192.168.1.7/32"]),                      # bare IP -> /32
+        ("192.168.1.1-192.168.1.7", ["192.168.1.1/32", "192.168.1.2/31", "192.168.1.4/30"]),
+        ("192.168.1.7-192.168.1.1", ["192.168.1.1/32", "192.168.1.2/31", "192.168.1.4/30"]),
+        ("10.0.0.5/24", ["10.0.0.0/24"]),                          # host bits cleared
+        ("::", ["::/128"]),
+    ],
+)
+def test_parse_range_spec_normalises(spec: str, expected: list[str]) -> None:
+    assert parse_range_spec(spec) == expected
+
+
+@pytest.mark.parametrize("spec", ["", "   ", "example.com", "256.1.1.1", "10.0.0.1-::1"])
+def test_parse_range_spec_rejects_garbage(spec: str) -> None:
+    with pytest.raises(ValueError):
+        parse_range_spec(spec)
+
+
+def test_start_scan_triggers_device_discovery() -> None:
+    """The Devices tab follows the scan: _start_scan sweeps the scanned range."""
+    app, _box = make_app(pytest.MonkeyPatch())
     try:
-        app.range_from_var.set("192.168.1.1")
-        app.range_to_var.set("192.168.1.7")
-        app._apply_ip_range()
-        assert app.host_var.get() == "192.168.1.1/32,192.168.1.2/31,192.168.1.4/30"
-        assert box.calls == []  # success is silent: the Targets field shows it
-        app.range_from_var.set("not-an-ip")
-        app._apply_ip_range()
-        assert box.calls[-1][0] == "warning"
-        assert box.calls[-1][2] == i18n.tr("range_invalid")
-        assert app.host_var.get() == "192.168.1.1/32,192.168.1.2/31,192.168.1.4/30"
+        app.range_var.set("127.0.0.1")
+        app.port_var.set("80")
+        app._start_scan()
+        assert app._device_ctx is not None, "a scan must kick off device discovery"
+        assert _wait_until(app, lambda: not app._scanning), "the loopback scan should finish"
     finally:
         app._on_close()
 
@@ -2615,8 +2632,8 @@ def test_context_menu_on_cve_row_resolves_own_table() -> None:
 def test_device_sweep_helpers_are_bounded_and_filtered() -> None:
     """expand_networks() caps the probe list; ip_in_networks() filters literals."""
     hosts = gui_devices.expand_networks(["10.0.0.0/29"], cap=4)
-    assert hosts == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"], \
-        "the cap truncates in network order"
+    assert hosts == ["10.0.0.0", "10.0.0.1", "10.0.0.2", "10.0.0.3"], \
+        "the cap truncates in network order; full blocks expand"
     assert gui_devices.expand_networks(["10.0.0.6/31"]) == ["10.0.0.6", "10.0.0.7"], \
         "/31 keeps both ends"
     assert gui_devices.expand_networks(["10.0.0.9/32"]) == ["10.0.0.9"], \
@@ -2633,11 +2650,10 @@ def test_applying_a_range_discovers_the_live_banner_host(
 ) -> None:
     """Hybrid discovery E2E: applying 127.0.0.1-127.0.0.1 plots the sweep's live hit."""
     monkeypatch.setattr(gui_devices, "_SWEEP_PORTS", (sync_banner_server,))
+    monkeypatch.setattr(gui_devices, "resolve_ptr", lambda ip, timeout: "")
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        app.range_from_var.set("127.0.0.1")
-        app.range_to_var.set("127.0.0.1")
-        app._apply_ip_range()
+        app._start_device_discovery(["127.0.0.1/32"])
         assert _wait_until(app, lambda: "127.0.0.1" in app._devices_pane._devices), \
             "the live sweep should confirm 127.0.0.1"
         device = app._devices_pane._devices["127.0.0.1"]
@@ -2649,20 +2665,42 @@ def test_applying_a_range_discovers_the_live_banner_host(
         app._on_close()
 
 
+def test_device_sweep_survives_closed_ports(
+    sync_banner_server: int, closed_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: probe_port() yields None for closed ports; unpacking those
+    Nones before filtering raised TypeError, which failed the whole sweep and
+    left the worker closing its loop over orphaned tasks ("Event loop is
+    closed"). The sweep must finish and report only the open port."""
+    monkeypatch.setattr(gui_devices, "_SWEEP_PORTS", (sync_banner_server, closed_port))
+    monkeypatch.setattr(gui_devices, "resolve_ptr", lambda ip, timeout: "")
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        app._start_device_discovery(["127.0.0.1/32"])
+        assert _wait_until(app, lambda: app._devices_pane._sweep_done), \
+            "the sweep must finish even with a closed port in the mix"
+        device = app._devices_pane._devices["127.0.0.1"]
+        assert device.live and device.ports == {sync_banner_server}, \
+            "only the open port is reported"
+        assert device.latency_ms is not None, "the open connect still measured"
+    finally:
+        app._on_close()
+
+
 def test_passive_arp_fill_merges_with_the_live_sweep(
     sync_banner_server: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An ARP-only fact survives the live confirmation: mac/vendor kept, live upgraded."""
     monkeypatch.setattr(gui_devices, "_SWEEP_PORTS", (sync_banner_server,))
     monkeypatch.setattr(
-        gui_devices, "read_arp_cache",
-        lambda: [("127.0.0.1", "3c:22:fb:00:11:22"), ("10.9.8.7", "00:1a:1b:22:33:44")],
+        gui_devices, "read_arp_cache_with_interface",
+        lambda: [("127.0.0.1", "3c:22:fb:00:11:22", "lo0"),
+                 ("10.9.8.7", "00:1a:1b:22:33:44", "en0")],
     )
+    monkeypatch.setattr(gui_devices, "resolve_ptr", lambda ip, timeout: "")
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        app.range_from_var.set("127.0.0.1")
-        app.range_to_var.set("127.0.0.1")
-        app._apply_ip_range()
+        app._start_device_discovery(["127.0.0.1/32"])
 
         def merged() -> bool:
             device = app._devices_pane._devices.get("127.0.0.1")
@@ -2672,6 +2710,8 @@ def test_passive_arp_fill_merges_with_the_live_sweep(
         device = app._devices_pane._devices["127.0.0.1"]
         assert device.vendor == "Apple", "the OUI lookup fills the vendor"
         assert device.ports == {sync_banner_server}, "the live ports merge in"
+        assert device.interface == "lo0", "the ARP interface token survives the merge"
+        assert device.latency_ms is not None, "the sweep measured a connect latency"
         assert "10.9.8.7" not in app._devices_pane._devices, "out-of-range ARP stays out"
     finally:
         app._on_close()
@@ -2681,9 +2721,7 @@ def test_policy_blocks_public_hosts_during_the_sweep() -> None:
     """The default private policy never dials public hosts; the sweep counts them."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        app.range_from_var.set("8.8.8.8")
-        app.range_to_var.set("8.8.8.8")
-        app._apply_ip_range()
+        app._start_device_discovery(["8.8.8.8/32"])
         assert _wait_until(app, lambda: app._devices_pane._sweep_done), "the sweep must finish"
         assert not app._devices_pane._devices, "a blocked host never reaches the book"
         assert app._devices_pane._blocked == 1
@@ -2716,5 +2754,92 @@ def test_device_graph_pill_click_pins_the_selection() -> None:
         graph._on_press(types.SimpleNamespace(x=0, y=0))
         summary = i18n.tr("devices.summary", total=2, live=1, arp=1)
         assert summary in str(pane._info.cget("text")), "deselection restores the summary"
+    finally:
+        root.destroy()
+
+
+def test_resolve_device_hostnames_bounded_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The PTR naming pass returns only successful lookups and honours the cap."""
+    import asyncio
+
+    calls: list[str] = []
+    monkeypatch.setattr(gui_devices, "_PTR_MAX_HOSTS", 2)
+
+    def fake_ptr(ip: str, timeout: float) -> str:
+        calls.append(ip)
+        return f"host-{ip.rsplit('.', 1)[-1]}.example" if ip.endswith(".10") else ""
+
+    monkeypatch.setattr(gui_devices, "resolve_ptr", fake_ptr)
+    ctx = ScanContext(timeout=1.0)
+    names = asyncio.run(gui_devices.resolve_device_hostnames(
+        ["10.0.0.11", "10.0.0.10", "10.0.0.12"], timeout=1.0, ctx=ctx,
+    ))
+    # The cap keeps the two lowest IPs (sorted order); only .10 resolves.
+    # (to_thread order is racy, so compare as a set.)
+    assert sorted(calls) == ["10.0.0.10", "10.0.0.11"], "the cap trims in IP-sorted order"
+    assert names == {"10.0.0.10": "host-10.example"}, "failed lookups stay absent"
+
+    # A cancelled context resolves nothing at all.
+    ctx.cancel()
+    assert asyncio.run(gui_devices.resolve_device_hostnames(
+        ["10.0.0.10"], timeout=1.0, ctx=ctx,
+    )) == {}
+
+
+def test_devices_detail_table_rows_and_selection_sync() -> None:
+    """The table shows every fact; table and graph selections stay in sync."""
+    from stegolinopy import services
+
+    root = tk.Tk()
+    root.geometry("640x360+50+50")
+    try:
+        pane = gui_devices.DeviceGraphPane(root)
+        pane.pack(fill="both", expand=True)
+        root.update_idletasks()
+        arp_only = gui_devices.Device(ip="10.0.0.1", mac="3c:22:fb:00:11:22",
+                                      vendor="Apple", interface="en0")
+        live = gui_devices.Device(ip="10.0.0.2", live=True, ports={22, 80},
+                                  latency_ms=1.5, hostname="box.example")
+        pane.upsert(arp_only)
+        pane.upsert(live)
+        root.update_idletasks()
+
+        rows = pane._table.get_children()
+        assert len(rows) == 2, "one row per device, IP-sorted"
+        assert list(pane._table.item(rows[0], "values")) == [
+            i18n.tr("devices.status.arp"), "10.0.0.1", "—", "3c:22:fb:00:11:22",
+            "Apple", "—", "—", "en0 · v4",
+        ], "the ARP-only row carries every known fact"
+        values = list(pane._table.item(rows[1], "values"))
+        assert values[0] == i18n.tr("devices.status.live")
+        assert values[1] == "10.0.0.2"
+        assert values[2] == "box.example", "the PTR name shows up"
+        assert values[5] == f"22/{services.lookup(22).name}, 80/{services.lookup(80).name}", \
+            "ports carry their service names"
+        assert values[6] == "1.5 ms", "the sweep latency is formatted"
+
+        # Table selection -> graph selection (the ring) and the info row.
+        pane._table.selection_set(rows[1])
+        pane._on_table_select()
+        assert pane._selected == "10.0.0.2"
+        assert i18n.tr("devices.status.live") in str(pane._info.cget("text"))
+        # Graph click -> table selection follows.
+        pane._on_pick("10.0.0.1")
+        assert list(pane._table.selection()) == [rows[0]]
+        assert pane._selected == "10.0.0.1"
+
+        # The hover tooltip formatter lists every known fact, one per line.
+        tip = pane._device_tooltip(live)
+        for fragment in ("10.0.0.2", "box.example", "22/", "1.5 ms", "v4"):
+            assert fragment in tip, f"the tooltip mentions {fragment!r}"
+        # Headings come from the translation table (and survive a switch).
+        assert pane._table.heading("hostname", "text") == i18n.tr("devices.col.hostname")
+        i18n.set_language("de")
+        try:
+            pane.retranslate()
+            assert pane._table.heading("iface", "text") == i18n.tr("devices.col.iface")
+            assert pane._table.heading("iface", "text") != "Interface"
+        finally:
+            i18n.set_language("en")
     finally:
         root.destroy()
