@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-28 22:10
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -76,7 +76,7 @@ TABLE: dict[str, str] = {
     "running_pytest": "pytest en cours...",
     "test_runner_failed": "Le lanceur de tests a échoué : {exc}",
     "a_scan_is_running": "Un scan est déjà en cours",
-    "enter_target": "Saisissez au moins une cible",
+    "enter_target": "Saisissez une plage à analyser (p. ex. 10.0.0.1-10.0.0.50 ou 10.0.0.0/24)",
     "no_targets_parsed": "Aucune cible analysée à partir de la saisie",
     "select_module": "Sélectionnez au moins un module",
     "restricted_target": "cible restreinte",
@@ -201,6 +201,16 @@ TABLE: dict[str, str] = {
         "Aucun périphérique trouvé dans cette plage — elle est peut-être inactive, "
         "filtrée, ou au-delà de la limite de balayage."
     ),
+    "devices.col.status": "État",
+    "devices.col.ip": "Adresse IP",
+    "devices.col.hostname": "Nom d'hôte",
+    "devices.col.mac": "MAC",
+    "devices.col.vendor": "Fabricant",
+    "devices.col.ports": "Ports ouverts",
+    "devices.col.latency": "Latence",
+    "devices.col.iface": "Interface",
+    "devices.status.live": "en ligne",
+    "devices.status.arp": "ARP seul",
     "cve.hero.tagline": "Chaque détection confrontée au catalogue CVE",
     "cve.pane.select_hint": "Sélectionnez une ligne CVE pour afficher sa fiche ici.",
     "tools_group_diagnostics": "Diagnostic",
@@ -211,21 +221,13 @@ TABLE: dict[str, str] = {
     "cve_id_col": "ID CVE",
     "cve_score_col": "CVSS",
     "cve_status_col": "Statut NVD",
-    "targets_label": "Cibles :",
     "ports_label": "Ports :",
     "timeout_label": "Délai d'attente (s) :",
     "concurrency_label": "Concurrence :",
-    "range_label": "Plage d'IP :",
-    "range_from_label": "De :",
-    "range_to_label": "À :",
-    "range_apply": "Appliquer la plage",
-    "range_invalid": (
-        "Impossible de lire la plage d'IP : saisissez deux adresses de la même famille "
-        "(ex. 192.168.1.1 et 192.168.1.254)."
-    ),
-    "range_apply_help": (
-        "Convertit la plage d'IP De-À en l'ensemble minimal de blocs CIDR et les écrit dans le "
-        "champ Cibles."
+    "range_label": "Plage :",
+    "invalid_range_spec": (
+        "Plage invalide {spec!r} : saisissez une plage début-fin (10.0.0.1-10.0.0.50), "
+        "un CIDR (10.0.0.0/24) ou une IP unique."
     ),
     "port_presets": "Préréglages de ports :",
     "timing_templates": "Modèles de timing :",
@@ -262,7 +264,7 @@ TABLE: dict[str, str] = {
     "summary": "Résumé",
     # --- CLI ---
     "cli_description": "Scanner réseau à architecture modulaire",
-    "cli_hosts_help": "Hôtes, IP ou réseaux CIDR",
+    "cli_range_help": "Plage à analyser : début-fin (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) ou IP unique",
     "cli_ports_help": "Ports à scanner (ex. 80 443 1-1024)",
     "cli_timeout_help": "Délai d'attente en secondes",
     "cli_concurrency_help": "Connexions simultanées maximales",
@@ -848,6 +850,29 @@ TABLE: dict[str, str] = {
         "Filtre en direct des deux tableaux sur toutes les cellules ; le menu déroulant restreint à une "
         "sévérité."
     ),
+    # --- input-field help tooltips (hover over the entry widgets) ---
+    "help.range_input": (
+        "Plage cible : une IP unique (10.0.0.1), une plage début-fin (10.0.0.1-10.0.0.50) "
+        "ou un réseau CIDR (10.0.0.0/24). IPv4 et IPv6 ; les noms d'hôte ne sont pas acceptés."
+    ),
+    "help.ports_input": (
+        "Ports à analyser : ports uniques et plages incluses, séparés par des virgules "
+        "(p. ex. 22,80,443,1-1024). Vide = chaque module utilise ses ports par défaut."
+    ),
+    "help.timeout_input": "Délai d'attente par sonde, en secondes (0,1-60).",
+    "help.concurrency_input": "Nombre de sondes parallèles (1-4096). Plus élevé = plus rapide mais plus bruyant.",
+    "help.language": "Langue de l'interface ; les libellés et messages se réaffichent immédiatement.",
+    "help.flow_host": (
+        "La cible affichée dans l'animation : une IP, un réseau CIDR ou un nom d'hôte "
+        "(affichage uniquement - rien n'est analysé)."
+    ),
+    "help.flow_port": "Le port affiché dans l'animation (0-65535). Vide = aucun port.",
+    "help.flow_module": "Choisissez le module de protocole à animer.",
+    "help.finding_selector": "Choisissez une détection à examiner : hexdump, arbres de couches et JSON brut.",
+    # --- input validation errors ---
+    "invalid_timeout": "Le délai d'attente doit être un nombre compris entre {lo} et {hi} secondes.",
+    "invalid_concurrency": "La concurrence doit être un entier compris entre {lo} et {hi}.",
+    "flow_port_invalid": "Le port doit être compris entre 0 et 65535 - l'animation n'affichera aucun port.",
     # --- findings-row context menu ---
     "ctx_analyze": "Analyser la détection",
     "ctx_copy_summary": "Copier le résumé",
