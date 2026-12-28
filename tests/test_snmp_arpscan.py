@@ -1,5 +1,5 @@
 """Tests for the SNMP client (BER encode/decode) and the snmp/arpscan modules.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-28 22:10
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from stegolinopy.modules.arpscan import (
     is_local_link,
     lookup_vendor,
     parse_arp_output,
+    parse_arp_output_with_interface,
 )
 from stegolinopy.modules.snmp import classify_device
 
@@ -179,6 +180,26 @@ def test_parse_arp_output_darwin() -> None:
     assert ("192.168.1.1", "00:01:02:03:04:05") in entries
     assert ("192.168.1.50", "aa:bb:cc:dd:ee:ff") in entries
     assert ("10.0.0.1", "01:02:03:04:05:06") in entries
+
+
+def test_parse_arp_output_with_interface_per_os() -> None:
+    """(ip, mac, interface) triples: macOS "on en0", Linux "dev eth0", bare -> ""."""
+    darwin = """? (192.168.1.1) at 0:1:2:3:4:5 on en0 ifscope [ethernet]
+"""
+    assert parse_arp_output_with_interface(darwin) == [
+        ("192.168.1.1", "00:01:02:03:04:05", "en0")
+    ]
+    linux = """192.168.1.1 dev eth0 lladdr a4:83:e7:11:22:33 REACHABLE
+"""
+    assert parse_arp_output_with_interface(linux) == [
+        ("192.168.1.1", "a4:83:e7:11:22:33", "eth0")
+    ]
+    # Windows-style output carries no per-entry interface token -> "" best effort.
+    windows = """  192.168.1.1          aa-bb-cc-dd-ee-ff     dynamic
+"""
+    assert parse_arp_output_with_interface(windows) == [
+        ("192.168.1.1", "aa:bb:cc:dd:ee:ff", "")
+    ]
 
 
 def test_lookup_vendor() -> None:
