@@ -1,13 +1,13 @@
 """Orchestration: target parsing and the scan runner.
-Last updated: 2026-12-20 09:45
+Last updated: 2026-12-28 21:40
 
 What it is for:
-    The engine layer: turns user input into Targets (targets.py) and executes
-    modules against them with bounded concurrency and error isolation
-    (runner.py).
+    The engine layer: turns one user range spec (start-end range, CIDR, or
+    bare IP) into Targets (targets.py) and executes modules against them with
+    bounded concurrency and error isolation (runner.py).
 
 Flow:
-    parse_targets() -> list[Target]; ScanRunner(modules).run(targets, ctx)
+    parse_targets(spec) -> list[Target]; ScanRunner(modules).run(targets, ctx)
     -> ScanReport.
 """
 # ------------------------------------------------------------------------------
@@ -25,15 +25,17 @@ from .restriction import (
     parse_cidr_list,
 )
 from .runner import ScanRunner
-from .targets import parse_targets
+from .targets import covering_networks, parse_range_spec, parse_targets
 
 __all__ = [
     "PRIVATE_RANGES",
     "RestrictionPolicy",
     "ScanPolicyError",
     "ScanRunner",
+    "covering_networks",
     "default_policy",
     "is_private",
     "parse_cidr_list",
+    "parse_range_spec",
     "parse_targets",
 ]
