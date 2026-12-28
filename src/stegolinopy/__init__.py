@@ -1,5 +1,5 @@
 """Public API of stegolinopy: a modular network scanner (stdlib only).
-Last updated: 2026-12-28 18:37
+Last updated: 2026-12-28 21:40
 
 What it is for:
     The package entry point: exposes the pieces external users need
@@ -8,9 +8,10 @@ What it is for:
     subpackages.
 
 Flow:
-    parse_targets() turns user input into Target objects, ScanRunner fans
-    them out to modules with bounded concurrency, and the format_* functions
-    render the resulting ScanReport as text or JSON.
+    parse_targets(spec) turns one range spec (start-end IPs, a CIDR, or a
+    single IP) into Target objects, ScanRunner fans them out to modules with
+    bounded concurrency, and the format_* functions render the resulting
+    ScanReport as text or JSON.
 
     This module is also the single source of truth for the package version
     (read by pyproject.toml via dynamic metadata).
