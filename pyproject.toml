@@ -46,6 +46,8 @@ dev = [
     "customtkinter>=5.2",
     # Only needed to regenerate the tutorial images (docs/make_images.py).
     "Pillow>=10.0",
+    # Only needed to capture the real tutorial screenshots (scripts/capture_tutorial_screenshots.py).
+    "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
 ]
 
 [project.scripts]

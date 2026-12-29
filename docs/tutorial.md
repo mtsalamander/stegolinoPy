@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 11:40
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -105,6 +105,10 @@ or via the main GUI's **OSI Model** button.
 
 Extras: `gui` pulls in `customtkinter` for the modern look; `dev` adds pytest, ruff, mypy,
 bandit, vulture, pre-commit, and Pillow (only needed to regenerate the tutorial images).
+On macOS the `dev` extra also pulls in `pyobjc-framework-Quartz`: the three app-screen pictures
+(`gui.png`, `flow.png`, `analysis.png`) are real screenshots captured by
+`scripts/capture_tutorial_screenshots.py`, while `docs/make_images.py` draws the one diagram
+(`architecture.png`).
 
 Sanity check everything works:
 
