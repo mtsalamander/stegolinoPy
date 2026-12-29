@@ -1,5 +1,5 @@
 """Local discovery services probe: SSDP/UPnP, mDNS, NetBIOS name service.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Asks each target host which local discovery services it offers, using
@@ -44,6 +44,7 @@ from stegolinopy.analysis.dns import parse_dns
 from stegolinopy.analysis.parser import Layer
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import PROBE_TIMEOUT_FACTOR
 from stegolinopy.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -65,14 +66,6 @@ _NBNS_SERVICES: dict[tuple[int, bool], str] = {
     (0x20, True): "file server service",
     (0x21, True): "RAS client service",
 }
-
-
-#: Fraction of the scan timeout the probes may spend waiting for replies.
-#: The module must finish strictly BEFORE the runner's budget (ctx.timeout),
-#: otherwise the runner cancels it and every finding — including ones from
-#: responsive probes — is lost. A silent probe must not veto a finding from
-#: a responsive sibling; 20% headroom absorbs the scheduling overhead.
-_PROBE_TIMEOUT_FACTOR = 0.8
 
 
 def _is_ipv4(host: str) -> bool:
@@ -233,7 +226,7 @@ def _udp_exchange(payload: bytes, addr: tuple[str, int], timeout: float) -> list
 
     Returns as soon as a reply arrives — the full timeout is only spent on
     silent probes, so responsive services keep the module well inside the
-    runner's budget (see _PROBE_TIMEOUT_FACTOR).
+    runner's budget (see PROBE_TIMEOUT_FACTOR).
     """
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(timeout)
@@ -262,8 +255,8 @@ class DiscoveryModule(ScanModule):
         if target.port is not None:
             return []  # discovery services belong to hosts, not ports
 
-        # Probe waits stay inside the runner's budget (see _PROBE_TIMEOUT_FACTOR).
-        timeout = max(ctx.timeout * _PROBE_TIMEOUT_FACTOR, 0.05)
+        # Probe waits stay inside the runner's budget (see PROBE_TIMEOUT_FACTOR).
+        timeout = max(ctx.timeout * PROBE_TIMEOUT_FACTOR, 0.05)
         findings: list[Finding] = []
 
         results = await asyncio.gather(
@@ -305,6 +298,7 @@ class DiscoveryModule(ScanModule):
                     target=target,
                     severity="info",
                     summary=tr("summary.discovery_ssdp", server=server or "(none)", st=st or "(none)"),
+                    key="ssdp",
                     data={
                         "service": "ssdp",
                         "server": server,
@@ -341,6 +335,7 @@ class DiscoveryModule(ScanModule):
                     target=target,
                     severity="info",
                     summary=tr("summary.discovery_mdns", names=", ".join(names)),
+                    key="mdns",
                     data={"service": "mdns", "ptr_names": names},
                     capture=data,
                 )
@@ -369,6 +364,7 @@ class DiscoveryModule(ScanModule):
                     target=target,
                     severity="info",
                     summary=tr("summary.discovery_netbios", count=len(names), names=summary_names or "(none)"),
+                    key="netbios",
                     data={"service": "netbios", "names": names, "mac": mac},
                     capture=data,
                 )

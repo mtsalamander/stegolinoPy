@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 20:37
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -89,6 +89,7 @@ TABLE: dict[str, str] = {
         "explicite.\n\n"
         "Continuer ?"
     ),
+    "clear_confirm": "Supprimer les {n} détections de la vue ? L'historique des scans n'est pas affecté.",
     "blocked_by_policy": "Bloqué par la politique de restriction de scan ({policy}) :\n{reason}",
     "blocked_hint": (
         "Changez le mode de restriction (Privé uniquement / Public uniquement / Tout) ou "
@@ -229,6 +230,10 @@ TABLE: dict[str, str] = {
         "Plage invalide {spec!r} : saisissez une plage début-fin (10.0.0.1-10.0.0.50), "
         "un CIDR (10.0.0.0/24) ou une IP unique."
     ),
+    "range_too_large": (
+        "La plage {spec!r} est trop grande : une plage ne peut pas couvrir plus de "
+        "{cap} adresses."
+    ),
     "port_presets": "Préréglages de ports :",
     "timing_templates": "Modèles de timing :",
     "timing_templates_help": (
@@ -264,7 +269,10 @@ TABLE: dict[str, str] = {
     "summary": "Résumé",
     # --- CLI ---
     "cli_description": "Scanner réseau à architecture modulaire",
-    "cli_range_help": "Plage à analyser : début-fin (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) ou IP unique",
+    "cli_range_help": (
+        "Plage à analyser : début-fin (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) "
+        "ou IP unique (max. 65 536 adresses)"
+    ),
     "cli_ports_help": "Ports à scanner (ex. 80 443 1-1024)",
     "cli_timeout_help": "Délai d'attente en secondes",
     "cli_concurrency_help": "Connexions simultanées maximales",
@@ -272,6 +280,11 @@ TABLE: dict[str, str] = {
     "cli_self_test_help": "Scanner un serveur de bouclage local",
     "cli_osi_model_help": "Affiche le mapping ISO/OSI 7 couches des protocoles de stegolinopy puis quitte",
     "cli_analyze_pcap_help": "Analyser un fichier de capture libpcap classique au lieu de scanner",
+    "cli_wake_help": (
+        "Envoyer des magic packets Wake-on-LAN à ces adresses MAC puis quitter — "
+        "l'opt-in explicite pour réveiller ; littéraux MAC uniquement "
+        "(3c:22:fb:00:11:22), pas de scan"
+    ),
     "cli_verbose_help": "Journalisation détaillée",
     "cli_scan_range_help": (
         "Quelles plages d'IP peuvent être scannées : private (par défaut, RFC 1918 + réservées), "
@@ -294,6 +307,11 @@ TABLE: dict[str, str] = {
     "no_targets_parsed_err": "Aucune cible analysée",
     "invalid_port_range": "plage de ports invalide : {spec!r}",
     "invalid_port": "port invalide : {port}",
+    "invalid_mac": "adresse MAC invalide : {mac}",
+    "wake_send_failed": (
+        "Le magic packet Wake-on-LAN pour {mac} n'a pas pu être envoyé — "
+        "détails dans le journal"
+    ),
     "unknown_restriction_mode": "mode de restriction inconnu : {mode!r}",
     "denied_by_deny_list": "refusé par la liste de refus explicite ({net})",
     "not_private_range": "n'est pas une plage privée/réservée (mode='private')",
@@ -519,7 +537,8 @@ TABLE: dict[str, str] = {
     "help.wol": (
         "Cet hôte peut-il être réveillé ? Envoie le magic packet Wake-on-LAN "
         "(6×0xFF + MAC×16, trois fois) à l'adresse de diffusion. Cible : une adresse "
-        "MAC (3c:22:fb:00:11:22) ou une IP présente dans le cache ARP du système. "
+        "MAC (3c:22:fb:00:11:22) — tout le reste est ignoré. Réveiller une machine "
+        "est un opt-in explicite (CLI : --wake), jamais partie d'un scan normal. "
         "Fire-and-forget — aucune réponse attendue."
     ),
     "help.custom": "module personnalisé (pas d'explication intégrée)",
@@ -853,7 +872,8 @@ TABLE: dict[str, str] = {
     # --- input-field help tooltips (hover over the entry widgets) ---
     "help.range_input": (
         "Plage cible : une IP unique (10.0.0.1), une plage début-fin (10.0.0.1-10.0.0.50) "
-        "ou un réseau CIDR (10.0.0.0/24). IPv4 et IPv6 ; les noms d'hôte ne sont pas acceptés."
+        "ou un réseau CIDR (10.0.0.0/24). IPv4 et IPv6 ; les noms d'hôte ne sont pas "
+        "acceptés ; une plage couvre au plus 65 536 adresses."
     ),
     "help.ports_input": (
         "Ports à analyser : ports uniques et plages incluses, séparés par des virgules "
@@ -953,6 +973,21 @@ TABLE: dict[str, str] = {
     "osi_layer_line": "C{number} {name}",
     "preset_help_line": "{name} : {text}",
     "more_targets": "... ({count} au total)",
+    # --- web app ---
+    "invalid_request": "Requête invalide — {field} : {reason}",
+    "not_found": "Introuvable",
+    "web_static_missing": (
+        "L'interface web compilée est manquante (recherchée dans {static_dir}). "
+        "Compilez-la avec : cd web && npm install && npm run build"
+    ),
+    "web_too_many_scans": "Trop de scans sont en cours (maximum {max}).",
+    "web_unknown_module": "Module inconnu : {name}.",
+    "web_ws_reconnecting": "Connexion perdue — reconnexion…",
+    "web_scan_cancelled": "Scan annulé",
+    "web_proceed": "Continuer",
+    "web_cancel": "Annuler",
+    "web_hexdump": "Hexdump",
+    "web_close": "Fermer",
 }
 
 register_language("fr", TABLE)

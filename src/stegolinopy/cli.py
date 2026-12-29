@@ -1,5 +1,5 @@
 """Command-line interface for stegolinopy.
-Last updated: 2026-12-28 21:40
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Non-GUI access to all scan modules: parse the range/ports, run the
@@ -8,11 +8,14 @@ What it is for:
     (see history.py), so CLI and GUI runs share one diffable history.
     Also provides --self-test for CI smoke testing. Scan-target restriction
     (which IP ranges may be scanned) is enforced via RestrictionPolicy and
-    the --scan-range/--allow-range/--deny-range flags.
+    the --scan-range/--allow-range/--deny-range flags. --wake is the explicit
+    Wake-on-LAN opt-in: waking machines has a persistent physical side
+    effect, so the wol module is deliberately not part of the default
+    registry and only runs when --wake says so.
 
 Flow:
     1. Parse arguments: range, --ports, --timeout, --concurrency, --format,
-       --self-test, --osi-model, --analyze-pcap, --history-list,
+       --self-test, --osi-model, --analyze-pcap, --wake, --history-list,
        --history-diff, --verbose, --scan-range, --allow-range, --deny-range.
     2. Build a RestrictionPolicy from the flags; parse_targets() enforces it.
     3. --history-list / --history-diff: read the sqlite3 scan history
@@ -21,7 +24,9 @@ Flow:
     5. --analyze-pcap: read a classic libpcap file (analysis/pcapreader) and
        print its conversations as a report in the chosen --format; no scan,
        no history recording.
-    6. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
+    6. --wake: validate every MAC before the first packet, then send one
+       magic packet per MAC (modules/wol.py); no scan, no history recording.
+    7. Otherwise: parse_targets() -> ScanRunner.run() over default_registry()
        modules -> format_text/json/csv/html to stdout; the report is recorded
        in the history database (best effort, failures are logged and ignored).
 """
@@ -48,7 +53,9 @@ from stegolinopy.core.models import (
     TIMEOUT_MIN,
     ScanContext,
     ScanReport,
+    Target,
 )
+from stegolinopy.core.netio import MAX_USER_FILE_BYTES
 from stegolinopy.engine import RestrictionPolicy, ScanPolicyError, parse_targets
 from stegolinopy.engine.restriction import parse_cidr_list
 from stegolinopy.engine.runner import ScanRunner
@@ -57,6 +64,7 @@ from stegolinopy.history import HistoryStore
 from stegolinopy.i18n import SUPPORTED_LANGUAGES, detect_language, set_language, tr
 from stegolinopy.logging_setup import setup_logging
 from stegolinopy.modules import default_registry
+from stegolinopy.modules.wol import WolModule, parse_mac
 from stegolinopy.output import findings_to_csv, findings_to_html, format_json, format_text
 
 logger = logging.getLogger(__name__)
@@ -85,13 +93,11 @@ def _analyze_pcap(path: str, fmt: str) -> int:
     """Read a classic libpcap capture and print it as a report (no scan)."""
     try:
         with open(path, "rb") as fh:
-            data = fh.read()
-    except OSError as exc:
-        print(tr("error_prefix", message=exc), file=sys.stderr)
-        return 1
-    try:
+            data = fh.read(MAX_USER_FILE_BYTES + 1)
+        if len(data) > MAX_USER_FILE_BYTES:
+            raise ValueError(f"capture file exceeds the {MAX_USER_FILE_BYTES // (1024 * 1024)} MiB limit")
         parsed = read_pcap(data)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         print(tr("error_prefix", message=exc), file=sys.stderr)
         return 1
     logger.info("pcap analysis: %d packet(s), %d conversation(s) from %s",
@@ -106,6 +112,41 @@ def _analyze_pcap(path: str, fmt: str) -> int:
     else:
         print(format_text(report))
     return 0
+
+
+async def _wake_async(macs: list[str]) -> int:
+    """Send one magic packet per MAC; exit 0 when all sends succeeded."""
+    module = WolModule()
+    ctx = ScanContext()
+    failed = False
+    for text in macs:
+        findings = await module.run(Target(text.strip()), ctx)
+        if findings:
+            print(findings[0].summary)
+        else:
+            # Every MAC was validated before the first send, so empty
+            # findings here can only mean the broadcast could not be sent.
+            print(tr("wake_send_failed", mac=text.strip()), file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
+def _wake_macs(macs: list[str]) -> int:
+    """--wake: the explicit Wake-on-LAN opt-in (no scan, no history).
+
+    All MACs are validated before the first packet goes out — one invalid
+    MAC aborts the whole request (user input error, exit code 2). A send
+    failure is a runtime error (exit code 1) with details in the log.
+    """
+    for text in macs:
+        if parse_mac(text) is None:
+            print(tr("invalid_mac", mac=text), file=sys.stderr)
+            return 2
+    try:
+        return asyncio.run(_wake_async(macs))
+    except KeyboardInterrupt:
+        print("\n" + tr("interrupted"), file=sys.stderr)
+        return 130
 
 
 def _history_list(fmt: str, limit: int) -> int:
@@ -201,6 +242,13 @@ def main() -> int:
         default=None,
         help=tr("cli_analyze_pcap_help"),
     )
+    parser.add_argument(
+        "--wake",
+        nargs="+",
+        metavar="MAC",
+        default=None,
+        help=tr("cli_wake_help"),
+    )
     parser.add_argument("--verbose", "-v", action="store_true", help=tr("cli_verbose_help"))
     parser.add_argument(
         "--scan-range",
@@ -278,6 +326,9 @@ def main() -> int:
     if args.analyze_pcap is not None:
         return _analyze_pcap(args.analyze_pcap, args.format)
 
+    if args.wake is not None:
+        return _wake_macs(args.wake)
+
     if args.range is None:
         print(tr("enter_target"), file=sys.stderr)
         return 1
@@ -292,12 +343,25 @@ def main() -> int:
         print(tr("error_prefix", message=exc), file=sys.stderr)
         return 2
 
+    # Phase 1 -- parse: any error here is user input (bad range/port spec,
+    # policy-blocked target, oversized range), all documented as exit code 2.
     try:
         targets = parse_targets(args.range, args.ports, policy=policy)
-        if not targets:
-            print(tr("no_targets_parsed_err"), file=sys.stderr)
-            return 1
+    except KeyboardInterrupt:
+        print("\n" + tr("interrupted"), file=sys.stderr)
+        return 130
+    except ScanPolicyError as exc:
+        print(tr("blocked_by_policy", policy=policy.describe(), reason=exc), file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(tr("error_prefix", message=exc), file=sys.stderr)
+        return 2
+    if not targets:
+        print(tr("no_targets_parsed_err"), file=sys.stderr)
+        return 1
 
+    # Phase 2 -- scan and print: runtime failures are exit code 1.
+    try:
         registry = default_registry()
         runner = ScanRunner(registry.all(), concurrency=args.concurrency)
 
@@ -319,9 +383,6 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\n" + tr("interrupted"), file=sys.stderr)
         return 130
-    except ScanPolicyError as exc:
-        print(tr("blocked_by_policy", policy=policy.describe(), reason=exc), file=sys.stderr)
-        return 2
     except Exception as e:
         print(tr("error_prefix", message=e), file=sys.stderr)
         return 1

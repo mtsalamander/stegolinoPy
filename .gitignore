@@ -80,3 +80,6 @@ docs/_build/
 .coverage
 coverage.xml
 htmlcov/
+
+# Node (web frontend tooling)
+node_modules/

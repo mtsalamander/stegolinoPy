@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 22:50
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -31,16 +31,16 @@ This is the exhaustive reference: every CLI flag, exit code, environment variabl
 
 ```bash
 # Scan common ports on a host
-stegolinopy example.com -p 22 80 443
+stegolinopy 192.168.1.10 -p 22 80 443
 
 # Scan a subnet
 stegolinopy 192.168.1.0/24 -p 1-1024
 
-# Multiple hosts, JSON output
-stegolinopy host1 host2 host3 -p 80,443 --format json
+# A whole host range, JSON output
+stegolinopy 10.0.0.1-10.0.0.50 -p 80,443 --format json
 
 # With custom timeout and concurrency
-stegolinopy example.com -p 80 --timeout 5 --concurrency 128
+stegolinopy 192.168.1.10 -p 80 --timeout 5 --concurrency 128
 
 # Scan restriction policy (default: private only — public IPs are blocked)
 stegolinopy 8.8.8.8 -p 53 --scan-range any
@@ -48,7 +48,7 @@ stegolinopy 10.0.0.0/8 -p 22 --scan-range public
 stegolinopy 192.168.0.0/16 -p 22 --deny-range 192.168.1.50
 
 # Interface language (default: system locale; STEGOLINOPYPY_LANG env works too)
-stegolinopy example.com -p 80 --lang de
+stegolinopy 192.168.1.10 -p 80 --lang de
 
 # Loopback smoke test (no network needed)
 stegolinopy --self-test
@@ -75,6 +75,7 @@ stegolinopy --analyze-pcap capture.pcap --format json
 | `--self-test` | — | off | Scan local loopback fixtures with every registered module |
 | `--osi-model` | — | off | Print the 7-layer mapping table, exit 0 |
 | `--analyze-pcap` | — | — | Read a classic libpcap capture (DLT_EN10MB) and print its conversations as a report (`--format` applies); no scan, no history recording |
+| `--wake` | — | — | Send Wake-on-LAN magic packets to these MAC literals (repeatable) and exit — the explicit opt-in for waking; MAC literals only, no scan, no history recording |
 | `--history-list` | — | off | Print the most recent recorded scans, then exit (`--history-limit` caps the rows; `--format json` for machine-readable output) |
 | `--history-diff` | — | — | Compare two recorded scans by id (`OLD NEW`): new vs. resolved findings; no scan |
 | `--history-limit` | — | `20` | How many recent scans `--history-list` shows |
@@ -85,9 +86,9 @@ stegolinopy --analyze-pcap capture.pcap --format json
 
 | Code | Meaning |
 |---|---|
-| `0` | Success — scan completed, `--self-test`, `--osi-model`, or `--analyze-pcap` on a readable capture |
-| `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, or an unexpected error (message on stderr) |
-| `2` | Target blocked by the restriction policy, an invalid range spec, or an out-of-bounds `--timeout`/`--concurrency` |
+| `0` | Success — scan completed, `--self-test`, `--osi-model`, `--analyze-pcap` on a readable capture, or `--wake` with every packet sent |
+| `1` | No targets parsed, an unreadable/malformed `--analyze-pcap` file, a `--wake` packet that could not be sent, or an unexpected error (message on stderr) |
+| `2` | Target blocked by the restriction policy, an invalid or oversized range spec, an invalid port spec, an invalid `--wake` MAC, or an out-of-bounds `--timeout`/`--concurrency` |
 | `130` | Interrupted (Ctrl-C / `KeyboardInterrupt`) |
 
 ### Environment variables
@@ -105,7 +106,7 @@ stegolinopy --analyze-pcap capture.pcap --format json
 
 ## Scan restriction policy
 
-Default mode `private` permits only private/reserved ranges (RFC 1918, loopback `127/8` + `::1`, link-local `169.254/16` + `fe80::/10`, CGNAT `100.64/10`, documentation nets `192.0.2/24` / `198.51.100/24` / `203.0.113/24`, multicast/reserved `224/4` / `240/4` / `ff00::/8`, IPv6 ULA `fc00::/7`). Hostnames are always allowed in private mode — they may resolve anywhere, and the GUI warns about that. Blocked targets abort with exit code 2:
+Default mode `private` permits only private/reserved ranges (RFC 1918, loopback `127/8` + `::1`, link-local `169.254/16` + `fe80::/10`, CGNAT `100.64/10`, documentation nets `192.0.2/24` / `198.51.100/24` / `203.0.113/24`, multicast/reserved `224/4` / `240/4` / `ff00::/8`, IPv6 ULA `fc00::/7`). Targets are IP literals only — hostnames are deliberately not accepted — so the policy always classifies a concrete address. Blocked targets abort with exit code 2:
 
 ```bash
 $ stegolinopy 8.8.8.8 -p 53
@@ -142,7 +143,7 @@ Evaluation order per target: **deny list → allow list → mode**. The GUI mirr
 | `modbusprobe` | host:port | Modbus TCP function 0x07 | yes | MBAP frame + Read Exception Status (ICS/SCADA fieldbus); writes nothing |
 | `vncprobe` | host:port | VNC RFB greeting + security types | yes | 12-byte `RFB 003.008` greeting; decodes the offered security-type list; never authenticates |
 | `ldapprobe` | host:port | LDAP anonymous bind | yes | BER-encoded BindRequest (v3, empty name/credentials) → BindResponse result code |
-| `wol` | host/MAC | Wake-on-LAN magic packet | yes | 6×0xFF + MAC×16 broadcast three times to 255.255.255.255:9; MAC literal used as-is, IP literal looked up in the OS ARP cache |
+| `wol` | MAC literal | Wake-on-LAN magic packet — opt-in, not part of the default scans | yes | 6×0xFF + MAC×16 broadcast three times to 255.255.255.255:9; wake is an explicit act: `stegolinopy --wake 3c:22:fb:00:11:22` (MAC literals only) |
 
 Host-scoped modules report nothing for targets with an explicit port; silence is normal when a host does not answer.
 
@@ -191,9 +192,11 @@ stegolinopy 192.168.1.1 -p 22,80,443
 ## Service probe modules: smtpprobe, ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol
 
 Seven more read-only service probes cover the protocols that run the LAN: mail, file transfer,
-directories, IoT messaging, industrial control and remote desktop — plus Wake-on-LAN for power
-management. Each probe speaks its protocol on the wire, captures the reply, and decodes it — and
-none of them writes anything (no mail queued, no keys stored, no framebuffer requested):
+directories, IoT messaging, industrial control and remote desktop. Each probe speaks its protocol
+on the wire, captures the reply, and decodes it — and none of them writes anything (no mail
+queued, no keys stored, no framebuffer requested). The Wake-on-LAN transmitter `wol` is covered
+here too, but it is deliberately not part of a default scan — waking has a persistent physical
+side effect, so it is opt-in only:
 
 - **smtpprobe** — TCP/25: reads the 220 greeting (multi-line RFC 5321 replies handled), sends `EHLO`, decodes the multi-line 250 extension list (STARTTLS, AUTH, SIZE, …). Never sends MAIL FROM/RCPT TO.
 - **ftpprobe** — TCP/21: reads the 220 greeting, asks `SYST` (read-only, no login needed), then says `QUIT`. Fingerprints the control-channel software only.
@@ -202,17 +205,18 @@ none of them writes anything (no mail queued, no keys stored, no framebuffer req
 - **modbusprobe** — TCP/502: sends a Read Exception Status request (function 0x07, the simplest read-only Modbus request, no addressing needed) inside an MBAP frame; decodes the exception-status byte or the exception code.
 - **vncprobe** — TCP/5900: reads the 12-byte version greeting (`RFB 003.008`), echoes it back as the client version, decodes the security-type list the server offers (None, VNC Auth, ARD, …). Never authenticates, never requests a framebuffer update.
 - **ldapprobe** — TCP/389: BER-encodes a BindRequest (version 3, empty name, simple auth with empty credentials — an anonymous bind) and decodes the BindResponse result code (success, invalid credentials, insufficient access rights, …).
-- **wol** — not a probe but a transmitter: sends the classic Wake-on-LAN magic packet (six 0xFF sync bytes + the MAC repeated sixteen times) three times over a broadcast UDP socket. A MAC literal is used as-is; an IP-literal host is looked up in the OS ARP cache; hostnames are never resolved. Routers do not forward 255.255.255.255, so only the local broadcast domain hears it.
+- **wol** — not a probe but a transmitter: sends the classic Wake-on-LAN magic packet (six 0xFF sync bytes + the MAC repeated sixteen times) three times over a broadcast UDP socket. It is deliberately not part of the default scans — wake is an explicit opt-in (`stegolinopy --wake 3c:22:fb:00:11:22`, or instantiating `WolModule()` yourself) and accepts MAC literals only; hostnames and IPs are never resolved or woken. Routers do not forward 255.255.255.255, so only the local broadcast domain hears it.
 
-All seven probes are port-scoped (they report nothing for targets with an explicit port) and attach
-the genuine reply bytes as a capture, so the analysis pane shows the decoded layer tree.
+All seven probes are port-scoped (they run only against `host:port` targets; a bare host is
+silently skipped) and attach the genuine reply bytes as a capture, so the analysis pane shows the
+decoded layer tree.
 
 ```bash
 # Mail/FTP/directory/IoT/ICS/desktop/datastore services in one sweep
 stegolinopy 192.168.1.0/24 -p 21,25,389,502,1883,5900,6379
 
-# Wake a sleeping machine by MAC — or by an IP that is in the ARP cache
-stegolinopy 3c:22:fb:00:11:22
+# Wake a sleeping machine — explicit opt-in, MAC literal only
+stegolinopy --wake 3c:22:fb:00:11:22
 ```
 
 ## GUI
@@ -250,10 +254,10 @@ The Protocol Findings table's **Capture** column shows how many bytes each findi
 
 ## Scan history
 
-Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; default `~/.stegolinopy/history.db`, override with `STEGOLINOPYPY_HISTORY_DB`). Recording is best effort — a database problem never breaks a scan. The GUI's History button (🕘) opens the browser window:
+Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; default `~/.stegolinopy/history.db`, override with `STEGOLINOPYPY_HISTORY_DB`). Recording is best effort — a database problem never breaks a scan. The database file is owner-only (`0600`, tightened on every open; a directory stegolinopy creates for it is `0700`), and databases from before the machine-readable `key` column existed are migrated on open. The GUI's History button (🕘) opens the browser window:
 
 - the scan list shows id, start time, duration, target and finding counts (newest first);
-- **Compare** (exactly two selected runs) diffs them by finding identity — module, host, port, severity, summary — and lists what the newer run added and what it resolved. Findings with the same identity but a different multiplicity count as new/resolved accordingly;
+- **Compare** (exactly two selected runs) diffs them by finding identity — module, host, port, severity, machine-readable `key` — and lists what the newer run added and what it resolved. The `key` is language- and variance-neutral (the translated `summary` is display-only), so scans recorded in different languages still diff correctly; findings with the same identity but a different multiplicity count as new/resolved accordingly;
 - **Delete** removes one run (findings included) after confirmation.
 
 The CLI records real scans too (not `--self-test`) and reads the database back:
@@ -268,7 +272,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (690 keys, key-symmetric with EN) and registering it (see the [tutorial, section 12](tutorial.md#12-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (706 keys, key-symmetric with EN) and registering it (see the [tutorial, section 12](tutorial.md#12-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -298,7 +302,7 @@ from stegolinopy import parse_targets, ScanRunner, default_registry, format_text
 from stegolinopy.core.models import ScanContext
 
 async def scan():
-    targets = parse_targets(["example.com"], ["80", "443"])   # hosts, CIDRs, port specs
+    targets = parse_targets("192.168.1.1-192.168.1.254", ["80", "443"])   # one range spec + port specs
     registry = default_registry()
     runner = ScanRunner(registry.all(), concurrency=64)
     ctx = ScanContext(timeout=2.0)
@@ -350,7 +354,7 @@ for conv in parsed.conversations.values():
 stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]  # reassembled bytes
 ```
 
-Full export list (`stegolinopy.analysis.__all__`, all pure functions — no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `read_pcap`, `PcapFile`, `PcapPacket`, `Conversation`, `CertFacts`, `cert_facts`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `OSI_LAYERS`, `LAYER_MAP`, `OsiLayer`, `layer_of`, `osi_layer_for`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them.
+Full export list (`stegolinopy.analysis.__all__` — pure analysis code, no Tkinter import needed): `Field`, `Layer`, `hexdump`, `parse_bytes`, `parse_frames`, `parse_packets`, `parse_packets_v6`, `parse_ipv4_header`, `parse_ipv6_header`, `parse_tcp_segment`, `parse_udp_datagram`, `parse_dns`, `read_pcap`, `PcapFile`, `PcapPacket`, `Conversation`, `CertFacts`, `cert_facts`, `parse_certificate_chain`, `ja3_fingerprint`, `ja4_fingerprint`, `parse_tls_fingerprint`, `os_fingerprint`, `parse_os_fingerprint`, `parse_ssh_kexinit`, `detect_http2_preface`, `parse_websocket_handshake`, `parse_quic_initial`, `parse_ntp`, `payload_entropy`, `classify_entropy`, `LAYER_MAP`, `layer_of`, `osi_table_text` — plus the Tkinter-backed `HexdumpView` / `LayerTreeView`, which are lazy-loaded (PEP 562) only when you ask for them. The OSI layer registry itself (`OsiLayer`, `OSI_LAYERS`, `osi_layer_for()`) lives in `stegolinopy.core.models`.
 
 `cert_facts()` projects one DER certificate into a machine-readable `CertFacts` record (version, serial, signature algorithm, issuer/subject DN, validity window, SPKI algorithm, key bits, SAN DNS names and IP addresses) without any crypto library — malformed input degrades to empty fields instead of raising. `tlsprobe` feeds it into its severity policy; use it directly to audit certificates you obtained by other means:
 
@@ -413,11 +417,11 @@ Scanned 3 targets, 5 findings
 
 ```json
 {"module": "tlsprobe", "target": {"host": "...", "port": 443}, "severity": "info",
- "summary": "...", "data": {}, "capture": "1603030001...", 
+ "summary": "...", "key": "", "data": {}, "capture": "1603030001...",
  "frames": [{"direction": "c2s", "size": 621}], "osi_layer": 7}
 ```
 
-`capture` is hex-encoded (or `null`), `frames` is a list of `{direction, size}` objects, `osi_layer` is the layer number or `null`. The GUI's **Import JSON** button reads this format back (via `stegolinopy.importer.findings_from_json`), accepting both the full report shape and a bare findings list; unknown extra keys are ignored, malformed input raises a `ValueError` naming the offending finding index.
+`capture` is hex-encoded (or `null`), `frames` is a list of `{direction, size}` objects, `osi_layer` is the layer number or `null`, and `key` is the stable machine code naming the detection kind (empty for modules that emit one kind per target — it is what the scan-history diff compares on). The GUI's **Import JSON** button reads this format back (via `stegolinopy.importer.findings_from_json`), accepting both the full report shape and a bare findings list; unknown extra keys are ignored, malformed input raises a `ValueError` naming the offending finding index.
 
 **CSV** (`--format csv`, GUI Export CSV): RFC-4180 table, header row `severity,module,host,port,summary`, one row per finding (`port` empty when the finding is host-scoped). **HTML** (`--format html`, GUI Export HTML): a self-contained page (inline CSS, no external assets) with a severity-count summary line and one table row per finding, severity cells tinted with the same palette as the GUI table. Both shapes escape hostile content (commas, quotes, HTML metacharacters) and reject unknown severities with a `ValueError`.
 
@@ -431,7 +435,7 @@ stegolinopy 192.168.1.0/24 --format json | jq -r '.findings[].target.host' | sor
 stegolinopy 192.168.1.0/24 -p 22,80,443 --format json | jq -r '.findings[].module' | sort | uniq -c
 
 # Only high/medium severity findings
-stegolinopy example.com -p 1-1024 --format json | jq '.findings[] | select(.severity=="high" or .severity=="medium")'
+stegolinopy 192.168.1.10 -p 1-1024 --format json | jq '.findings[] | select(.severity=="high" or .severity=="medium")'
 
 # German output for screenshots/docs
 STEGOLINOPYPY_LANG=de stegolinopy 127.0.0.1 -p 22
@@ -442,6 +446,6 @@ STEGOLINOPYPY_LANG=fr stegolinopy 127.0.0.1 -p 22
 # Service probes across the classic LAN ports (FTP/SMTP/LDAP/Modbus/MQTT/VNC/Redis)
 stegolinopy 192.168.1.0/24 -p 21,25,389,502,1883,5900,6379 --format json
 
-# Wake a sleeping machine: MAC literal, or an IP the OS ARP cache already knows
-stegolinopy 3c:22:fb:00:11:22 192.168.1.50
+# Wake a sleeping machine — explicit opt-in; --wake takes multiple MAC literals
+stegolinopy --wake 3c:22:fb:00:11:22 3c:22:fb:00:33:44
 ```

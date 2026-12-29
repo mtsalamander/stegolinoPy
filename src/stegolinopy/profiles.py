@@ -1,5 +1,5 @@
 """Named scan timing templates (timeout + concurrency presets).
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-29 19:56
 
 What it is for:
     Timing templates bundle a per-probe timeout and a concurrency limit
@@ -16,7 +16,9 @@ Flow:
     degrades to "no user templates", never crashes the GUI). list_profiles()
     merges built-ins with user templates (a user template shadows a
     built-in of the same name); save() validates and persists; delete()
-    removes user templates only — built-ins are read-only.
+    removes user templates only — built-ins are read-only; user_names()
+    reports the owned names, so a shadow is distinguishable from the
+    built-in it shadows.
 
 Scope:
     Validation lives here (ValueError on bad input); the GUI translates
@@ -103,6 +105,11 @@ class ProfileStore:
     def is_builtin(self, name: str) -> bool:
         """Whether the name is one of the read-only built-in templates."""
         return any(p.name == name for p in BUILTIN_PROFILES)
+
+    def user_names(self) -> set[str]:
+        """The template names the user has saved (a name may shadow a built-in)."""
+        with self._lock:
+            return set(self._user)
 
     def save(self, profile: TimingProfile) -> None:
         """Validate and persist one user template (shadows built-ins)."""

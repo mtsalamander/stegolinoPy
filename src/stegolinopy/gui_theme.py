@@ -1,5 +1,5 @@
 """Visual theme for the stegolinopy Tk front ends: palette + ttk/CTk styling.
-Last updated: 2026-12-27 18:35
+Last updated: 2026-12-29 17:56
 
 What it is for:
     One place that defines the app's colors and the widget styles used by
@@ -70,11 +70,13 @@ CANVAS_BG = "#0f172a"     # dark activity canvas (slate-900)
 ROW_HOVER = "#f1f5f9"     # slate-100 row hover tint
 ROW_SELECTED = "#e0e7ff"  # indigo-100 selected row tint
 ROW_ZEBRA = "#f8fafc"     # slate-50 striped table rows
+# 700-level foregrounds: the 600-level hues fell below WCAG AA (4.5:1)
+# against the -50 tints below (3.1-4.4:1); 700-level clears it everywhere.
 SEVERITY_COLORS = {
-    "info": "#16a34a",     # green-600
-    "low": "#d97706",      # amber-600
-    "medium": "#ea580c",   # orange-600
-    "high": "#dc2626",     # red-600
+    "info": "#15803d",     # green-700
+    "low": "#b45309",      # amber-700
+    "medium": "#c2410c",   # orange-700
+    "high": "#b91c1c",     # red-700
 }
 SEVERITY_TINTS = {
     "info": "#f0fdf4",     # green-50 row tint
@@ -335,7 +337,7 @@ def apply_theme() -> ttk.Style:
     _neutral_pressed = mix(CARD, TEXT_MUTED, 0.28)
     style.configure(
         "TButton", background=_neutral, foreground=TEXT, borderwidth=0,
-        lightcolor=_neutral, darkcolor=_neutral, focuscolor="none", padding=(8, 4),
+        lightcolor=_neutral, darkcolor=_neutral, focuscolor=ACCENT, padding=(8, 4),
         font=FONT_BASE,
     )
     style.map(

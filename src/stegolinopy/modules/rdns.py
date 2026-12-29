@@ -1,5 +1,5 @@
 """Reverse DNS (PTR) and forward resolution for scan targets.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Maps every target IP to the DNS name that belongs to it, in both
@@ -37,14 +37,10 @@ from collections.abc import Callable
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import PROBE_TIMEOUT_FACTOR
 from stegolinopy.i18n import tr
 
 logger = logging.getLogger(__name__)
-
-#: Fraction of the scan timeout the resolver may consume (the module must
-#: finish strictly before the runner's budget, or its finding is lost —
-#: see the sibling modules' identical constant).
-_PROBE_TIMEOUT_FACTOR = 0.8
 
 #: Process-wide cap on concurrently pending resolver calls. A black-holing
 #: system resolver would otherwise leak one daemon thread per target
@@ -155,7 +151,7 @@ class RdnsModule(ScanModule):
             return hostname, addresses
 
         try:
-            deadline = time.monotonic() + max(ctx.timeout * _PROBE_TIMEOUT_FACTOR, 0.05)
+            deadline = time.monotonic() + max(ctx.timeout * PROBE_TIMEOUT_FACTOR, 0.05)
             hostname, addresses = await asyncio.to_thread(_resolve_in_daemon, _resolve, deadline)
         except Exception:
             logger.debug("rdns module failed on %s", target, exc_info=True)

@@ -25,11 +25,12 @@ from .restriction import (
     parse_cidr_list,
 )
 from .runner import ScanRunner
-from .targets import covering_networks, parse_range_spec, parse_targets
+from .targets import ScanInputError, covering_networks, parse_range_spec, parse_targets
 
 __all__ = [
     "PRIVATE_RANGES",
     "RestrictionPolicy",
+    "ScanInputError",
     "ScanPolicyError",
     "ScanRunner",
     "covering_networks",

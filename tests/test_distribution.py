@@ -1,5 +1,5 @@
 """Distribution surface tests: python -m, the zipapp build, the pyz contents.
-Last updated: 2026-12-28 18:37
+Last updated: 2026-12-29 22:50
 
 What it is for:
     Guards the ways users can obtain and run stegolinopy without a pip
@@ -54,6 +54,9 @@ def test_build_pyz_produces_a_clean_runnable_archive(tmp_path: Path) -> None:
         assert "stegolinopy/__init__.py" in names
         assert "stegolinopy/gui_mascot.py" in names
         assert "stegolinopy/translations_fr.py" in names
+        assert not any(
+            name.startswith("stegolinopy/web/") for name in names
+        ), "the web subpackage leaked into the zipapp"
         assert not any("__pycache__" in name for name in names), "stale bytecode shipped"
         assert not any(name.endswith(".DS_Store") for name in names)
     # The single file runs the CLI through the suite's own interpreter.

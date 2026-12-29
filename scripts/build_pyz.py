@@ -1,5 +1,5 @@
 """Build the single-file stegolinopy.pyz distribution (a stdlib-only zipapp).
-Last updated: 2026-12-28 18:37
+Last updated: 2026-12-29 22:50
 
 What it is for:
     Zero-install distribution: one file that runs the whole scanner with
@@ -10,11 +10,11 @@ What it is for:
     PYTHONPATH=stegolinopy.pyz python -m stegolinopy.gui.
 
 Flow:
-    Stage a clean copy of src/stegolinopy (only *.py — no __pycache__,
-    no .DS_Store), drop the root shim beside it, run `python -m zipapp`
-    with a /usr/bin/env shebang (so the .pyz is directly executable on
-    POSIX), then smoke-test the result by running `--help` through the
-    current interpreter.
+    Stage a clean copy of src/stegolinopy (only *.py — the web
+    subpackage, __pycache__, and .DS_Store are left out), drop the root
+    shim beside it, run `python -m zipapp` with a /usr/bin/env shebang
+    (so the .pyz is directly executable on POSIX), then smoke-test the
+    result by running `--help` through the current interpreter.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -44,7 +44,7 @@ def build(out: Path = DEFAULT_OUT) -> Path:
         stage = Path(tmp) / "stage"
         shutil.copytree(
             PACKAGE_DIR, stage / "stegolinopy",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "web"),
         )
         # A zipapp needs __main__.py at the archive root; the package ships one.
         shutil.copyfile(PACKAGE_DIR / "__main__.py", stage / "__main__.py")

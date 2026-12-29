@@ -1,5 +1,5 @@
 """Service catalog: well-known port -> service metadata.
-Last updated: 2026-12-25 18:12
+Last updated: 2026-12-29 19:26
 
 What it is for:
     A single source of truth for "what does this port usually carry", used by
@@ -99,13 +99,10 @@ SERVICE_CATALOG: dict[int, str] = {
     50000: "db2",
 }
 
-# A commonly-scanned subset used for the GUI "top ports" preset.
-TOP_PORTS: list[int] = [
-    20, 21, 22, 23, 25, 53, 67, 68, 69, 80, 110, 111, 123, 135, 137, 138, 139,
-    143, 161, 162, 389, 443, 445, 465, 502, 514, 587, 636, 873, 990, 993, 995,
-    1080, 1433, 1521, 1723, 1883, 2049, 2181, 2375, 2376, 3000, 3306, 3389, 5432,
-    5672, 5900, 6379, 7001, 8080, 8443, 9092, 9200, 9300, 11211, 27017, 50000,
-]
+# The GUI "top ports" preset. The catalog above IS the curated
+# commonly-scanned set, so the preset is derived from it — one source of
+# truth; a new catalog entry can never be missed by the preset.
+TOP_PORTS: list[int] = sorted(SERVICE_CATALOG)
 
 
 def lookup(port: int) -> ServiceInfo:

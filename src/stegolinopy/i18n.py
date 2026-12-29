@@ -1,5 +1,5 @@
 """Runtime internationalization (i18n) for stegolinopy: English + German + French.
-Last updated: 2026-12-26 20:01
+Last updated: 2026-12-29 19:56
 
 What it is for:
     A small, dependency-free translation layer so every user-facing string
@@ -13,7 +13,9 @@ Flow:
     filled via tr("key", name=value). set_language() switches the active
     language and notifies registered observers so open GUI windows re-render.
     The CLI picks the language from --lang (or STEGOLINOPYPY_LANG), defaulting to
-    the system locale when available.
+    the system locale when available. translations_for() hands out a copy of one
+    language's full table — the web app serves those as JSON for client-side
+    translation.
 
 Extending:
     Add a new language by calling register_language("xx", {...}) from a
@@ -92,6 +94,16 @@ def available_languages() -> list[str]:
 def language_name(lang: str) -> str:
     """Human-readable name for a language code (falls back to the code)."""
     return LANGUAGE_NAMES.get(lang, lang)
+
+
+def translations_for(lang: str) -> dict[str, str] | None:
+    """A copy of one language's full translation table, or None if unknown.
+
+    The copy keeps the internal store private; the web app serves the
+    tables as JSON so the SPA can translate client-side.
+    """
+    table = _TRANSLATIONS.get(lang)
+    return dict(table) if table is not None else None
 
 
 def tr(key: str, **kwargs) -> str:

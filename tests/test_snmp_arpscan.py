@@ -1,5 +1,5 @@
 """Tests for the SNMP client (BER encode/decode) and the snmp/arpscan modules.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 17:25
 """
 from __future__ import annotations
 
@@ -361,37 +361,25 @@ def test_wol_module_end_to_end_via_mac_literal(monkeypatch: pytest.MonkeyPatch) 
     assert received == [expected] * 3, "three identical copies go out"
 
 
-def test_wol_module_resolves_an_ip_through_the_arp_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An IP-literal target wakes the MAC the OS ARP cache associates with it."""
+def test_wol_module_skips_non_mac_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Waking is explicit: hostnames and IPs wake nothing, no packets go out."""
     import asyncio
 
     from stegolinopy.modules import wol
 
     listener, port = _udp_listener()
     monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
-    monkeypatch.setattr(wol, "read_arp_cache", lambda: [("10.0.0.5", "3c:22:fb:00:11:22")])
-    module = wol.WolModule()
-    findings = asyncio.run(module.run(Target("10.0.0.5"), ScanContext()))
-    assert len(findings) == 1
-    assert findings[0].data["mac"] == "3c:22:fb:00:11:22"
-    data, _addr = listener.recvfrom(200)
-    listener.close()
-    assert data == b"\xff" * 6 + bytes.fromhex("3c22fb001122") * 16
-
-
-def test_wol_module_skips_unresolvable_targets(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hostnames and IPs missing from the ARP cache produce no findings, no packets."""
-    import asyncio
-
-    from stegolinopy.modules import wol
-
-    listener, port = _udp_listener()
-    monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
-    monkeypatch.setattr(wol, "read_arp_cache", lambda: [("10.0.0.5", "3c:22:fb:00:11:22")])
     module = wol.WolModule()
     assert asyncio.run(module.run(Target("printer.local"), ScanContext())) == []
-    assert asyncio.run(module.run(Target("8.8.8.8"), ScanContext())) == []
+    assert asyncio.run(module.run(Target("10.0.0.5"), ScanContext())) == []
     listener.settimeout(0.25)
     with pytest.raises(TimeoutError):
         listener.recvfrom(200)
     listener.close()
+
+
+def test_wol_not_in_default_registry() -> None:
+    """Waking has a persistent physical side effect: no scan may fire it silently."""
+    from stegolinopy.modules import default_registry
+
+    assert "wol" not in default_registry().names()

@@ -5,6 +5,128 @@ All notable changes to stegolinopy are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `SECURITY.md` at the repo root: the vulnerability-reporting policy —
+  what counts as report-worthy (scan-restriction bypass, unsafe parsing
+  of untrusted input, information disclosure, export/GUI injection),
+  private reporting via GitHub, coordinated disclosure and the
+  supported-version table
+- CLI `--wake MAC [...]`: the explicit Wake-on-LAN opt-in — every MAC is
+  validated before the first packet goes out (one invalid MAC aborts the
+  whole request with exit code 2), then one magic packet is sent per MAC;
+  no scan runs and nothing is recorded in the history
+- Timing bounds as a single source of truth: `TIMEOUT_MIN/MAX`
+  (0.1–60.0 s) and `CONCURRENCY_MIN/MAX` (1–4096) live in
+  `core/models.py`
+- Hover tooltips on every input field — range, ports, timeout,
+  concurrency, language, flow module/host/port, pipeline finding
+  selector: each field explains what it accepts, in all three languages
+- Devices tab: each connect latency is measured, a bounded reverse-DNS
+  pass names the discovered hosts, and a detail table below the graph
+  lists status, IP, hostname, MAC, vendor, open ports + service names,
+  latency and interface — clicking a pill or a row selects the device in
+  both views
+- `arpscan` parses (ip, mac, interface) triples per OS (macOS "on en0",
+  Linux "dev eth0"); the new `rdns.resolve_ptr()` is the bounded,
+  best-effort PTR helper behind the Devices-tab naming pass
+- `scripts/capture_tutorial_screenshots.py` regenerates the tutorial
+  screenshots from the live GUI, so the docs cannot drift from the app
+  unnoticed
+- Local web app: `pip install "stegolinopy[web]"`, then `stegolinopy-web`
+  serves a React/TypeScript/Tailwind SPA over the unchanged asyncio
+  engine — scan inputs with the restriction-policy picker, start/stop,
+  live progress and findings over a WebSocket feed, findings table with
+  free-text filter, severity chips and column sort, detail drawer
+  (finding JSON, hexdump, OSI tree), scan history with diff and delete,
+  JSON/CSV/HTML/PCAP exports, EN/DE/FR client-side i18n; binds
+  `127.0.0.1` by default (no auth in Phase 1). Dockerfile and
+  docker-compose.yml at the repo root; architecture and the REST/WS
+  reference in `docs/web.md`
+
+### Changed
+
+- **Breaking (Python API + CLI)**: `parse_targets()` takes one range
+  spec — a start-end range, a CIDR or a bare IP (IPv4 and IPv6;
+  hostnames are deliberately not accepted) — plus port specs, instead of
+  a host list; the CLI's range positional follows the same contract
+- Input validation everywhere: the GUI re-checks its spinboxes before
+  every scan, device sweep and profile save (translated error bubble
+  instead of a crash) and the flow window validates host/port; the CLI
+  validates `--timeout`/`--concurrency` against the shared bounds and
+  exits 2 on out-of-range or NaN values
+- Wake-on-LAN is MAC-literal-only and never part of a normal scan: the
+  module no longer infers a MAC from an IP through the ARP cache and is
+  deliberately absent from `default_registry()` — waking a machine has a
+  persistent physical side effect, so it runs only when `--wake` says so
+  (or when `WolModule()` is instantiated explicitly)
+- Scan history now diffs on the machine-readable `Finding.key` instead
+  of the translated summary string — re-scans in a different UI language
+  no longer report spurious changes; CVE and discovery findings carry
+  keys (`cve:<id>`, `no-product`, `lookup-failed`, `ssdp`/`mdns`/
+  `netbios`), databases predating the `key` column are migrated on open,
+  and the JSON findings export and import round-trip it
+- The recorded-scan database is tightened to 0600 and the app's own
+  directory to 0700 on every open — recorded scans are recon data
+- The OSI layer registry (`OsiLayer`, `OSI_LAYERS`, `osi_layer_for()`)
+  lives in `core.models` now, which removes the core → analysis import
+  inversion; `Finding.osi_layer()` and its output are unchanged
+- `services.TOP_PORTS` is derived from `SERVICE_CATALOG` — one source of
+  truth, so the GUI port preset can no longer drift from the catalog (the
+  hand-kept list was missing one entry); probe modules likewise share
+  one timeout constant (`PROBE_TIMEOUT_FACTOR`) from `core.netio`
+- Accessibility: severity chips and info notes meet WCAG AA contrast
+  (4.5:1) in both palettes, and buttons show a visible focus color
+- The GUI's "Clear findings" action asks for confirmation before
+  clearing the view (the scan history is not affected)
+- i18n grows by 33 keys since 0.3.0 — input tooltips, validation bounds,
+  flow-window warnings, device detail table, WoL gating,
+  clear-confirmation strings, and the web app's UI keys plus the two REST
+  error-envelope keys: EN/DE/FR reach 706 keys each and stay
+  key-symmetric
+- Development Status classifier: Production/Stable → Beta
+- CI: bandit and pip-audit results now gate the security workflow (a
+  silent `|| true` swallowed failures before); the coverage gate moved
+  into the CI pytest invocations (`--cov-fail-under=75`) so plain local
+  runs — which skip the GUI tests — no longer fail it; pre-commit hooks
+  run from isolated environments instead of requiring a local `.venv`,
+  vulture gets an explicit source path (bare `vulture` silently passed
+  on nothing) and ruff's scope includes `scripts/`
+
+### Fixed
+
+- `RuntimeError: Event loop is closed` when a scan probed many hosts or
+  the Devices tab swept a network: results are filtered before
+  unpacking and sweep tasks are contained per network with `finally`
+  cleanup (regression test in test_gui.py)
+- The GUI scroll speed multiplied with every open page: Tk's `bind_all`
+  accumulates handlers per interpreter, so the wheel dispatcher is now
+  installed exactly once
+- Documentation examples that could not run as written: hostnames in
+  `parse_targets()`/CLI examples (the API accepts IP literals only),
+  stale `ScanRecord` attribute names in the tutorial's history snippet,
+  the OSI registry's location, relative CI badge URLs and a
+  hand-maintained port count that had drifted from the catalog
+
+### Security
+
+- CSV exports neutralize formula injection: a cell whose first character
+  is `=`, `+`, `-`, `@`, tab or CR is apostrophe-prefixed, so a
+  spreadsheet reads server-supplied text as plain text (OWASP CSV
+  injection guidance)
+- libpcap TCP reassembly is memory-bounded: zero-filled holes share a
+  32 MiB budget per `read_pcap()` call and segments below the stream
+  anchor are dropped — a crafted capture cannot inflate memory through
+  huge sequence numbers
+- Whole-file reads of user-supplied files (JSON/pcap import, CLI pcap
+  analysis) are capped at `MAX_USER_FILE_BYTES` = 64 MiB; the
+  per-finding capture hex is capped at 128 MiB for programmatic callers
+- One target range may expand to at most 65,536 addresses; larger specs
+  are rejected with a translated error before any connection is
+  attempted
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
@@ -38,10 +160,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an inline record pane that mirrors the selected CVE row — the popup
   window and the pane render through one shared field builder, so they can
   never drift apart
-- Hover tooltips on every input field — range, ports, timeout, concurrency,
-  language, flow module/host/port, pipeline finding selector: each field
-  explains what it accepts, in all three languages (12 new i18n keys; the
-  tables now hold 690 keys each, still key-symmetric)
 - CLI scan-history access: `--history-list` / `--history-limit` print the
   recent recorded runs (text table or `--format json`), and
   `--history-diff OLD NEW` prints what the newer run added and what it
@@ -52,12 +170,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (every in-range entry is plotted instantly, no packets sent), then a bounded
   TCP-connect sweep (ports 22/80/443/445/3389, policy-gated,
   concurrency-bounded, capped at 4096 addresses per range) streams live hosts
-  in as they answer and measures each connect latency, then a bounded
-  reverse-DNS pass names the discovered hosts; devices are plotted as pills
-  around the applied CIDR cover's hub node (hover a pill for its full
-  record), and a detail table below the graph lists every device with status,
-  IP, hostname, MAC, vendor, open ports + service names, latency and
-  interface — clicking a pill or a row selects the device in both views
+  in as they answer; devices are plotted as pills around the applied CIDR
+  cover's hub node, and clicking one pins its MAC/vendor/open ports in the
+  info row
 - Wake-on-LAN scan module (`modules/wol.py`): wakes sleeping hosts over the
   local link — targets are MAC literals (colon- or dash-separated) or IPs
   resolved through the OS ARP cache; the module sends the classic 102-byte
@@ -87,19 +202,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   buttons into labeled sections (Diagnostics / Visualizers / Mascot /
   Import-Export / Findings), each group wrapping independently to the window
   width
-- Forty-six new translation keys across the CVE, Devices, Wake-on-LAN,
-  mascot-personality and device-detail-table features (tab labels, tool-group
-  titles, CVE + device + WOL + personality strings, device table column
-  headings + status words), EN/DE/FR tables stay key-symmetric
-
-- Input validation everywhere: the timing bounds (`TIMEOUT_MIN/MAX` =
-  0.1–60.0 s, `CONCURRENCY_MIN/MAX` = 1–4096) live in `core/models.py` as
-  the single source of truth and are enforced by both front ends — the GUI
-  re-checks its spinboxes before every scan, device sweep and profile save
-  (translated error bubble instead of a crash), the CLI exits 2 on
-  out-of-range or NaN timing values; the flow window validates host/port
-  (ports 0–65535, friendly warning instead of a crash), and saving a timing
-  profile with an empty name now reports the right error message
+- Thirty-six new translation keys across the CVE, Devices, Wake-on-LAN and
+  mascot-personality features (tab labels, tool-group titles, CVE + device +
+  WOL + personality strings), EN/DE/FR tables stay key-symmetric (673 keys
+  each)
 
 ### Fixed
 
@@ -108,11 +214,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default (`systemTextColor` — black on a light Aqua appearance), painting
   black-on-black. `HexdumpView` now sets an explicit palette foreground and
   re-colors itself on every theme flip (regression test in test_gui.py)
-- `RuntimeError: Event loop is closed` when a scan probed many hosts or the
-  Devices tab swept a network: `probe_host` unpacked results before
-  filtering out the cancelled ones, and the sweep let orphaned tasks touch a
-  closed loop — fixed with filter-before-unpack and per-sweep task
-  containment (`finally` cleanup); regression test added
 
 ## [0.2.0] - 2026-12-26
 
@@ -189,5 +290,6 @@ modules power the CLI, the Tkinter GUI and the Python API.
 - Headless-CI GUI tests skipped without a display; fullscreen geometry on
   Linux runners; benign CodeQL telemetry warning resolved
 
+[Unreleased]: https://github.com/mtsalamander/stegolinopy/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/mtsalamander/stegolinopy/releases/tag/v0.3.0
 [0.2.0]: https://github.com/mtsalamander/stegolinopy/releases/tag/v0.2.0

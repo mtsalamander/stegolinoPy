@@ -1,5 +1,5 @@
 """Tests for core, engine, modules, reporters.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 17:41
 
 What it is for:
     The main test suite: models (Target/Finding/ScanReport/ScanContext),
@@ -381,6 +381,17 @@ class TestTargetParsing:
         with pytest.raises(ValueError, match="invalid port"):
             parse_targets("127.0.0.1", ["99999"])
 
+    def test_oversized_range_rejected(self):
+        # The address cap applies to both spec shapes (CIDR and start-end).
+        with pytest.raises(ValueError, match="too large"):
+            parse_targets("10.0.0.0/8", None)
+        with pytest.raises(ValueError, match="too large"):
+            parse_targets("10.0.0.1-10.255.255.254", None)
+
+    def test_range_at_the_cap_allowed(self):
+        targets = parse_targets("10.0.0.0/16", None)  # exactly 65,536 addresses
+        assert len(targets) == 65536
+
 
 class TestIcmpChecksum:
     """Test ICMP checksum calculation."""
@@ -600,21 +611,28 @@ class TestScanRunner:
 
     @pytest.mark.asyncio
     async def test_concurrency_limit(self):
-        call_count = 0
+        """The semaphore must cap concurrent module runs -- and really run them."""
+        in_flight = 0
+        max_in_flight = 0
 
         class Counter(ScanModule):
             name = "counter"
 
             async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
-                nonlocal call_count
-                call_count += 1
+                nonlocal in_flight, max_in_flight
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
                 await asyncio.sleep(0.01)
+                in_flight -= 1
                 return [Finding(module=self.name, target=target, severity="info", summary="c")]
 
         runner = ScanRunner([Counter()], concurrency=2)
         targets = [Target(host=f"h{i}", port=80) for i in range(10)]
         report = await runner.run(targets)
         assert len(report.findings) == 10
+        # == 2, not just <= 2: a serialised runner would also pass the upper
+        # bound, so the equality is what proves parallelism actually happened.
+        assert max_in_flight == 2
 
 
 class TestScanCancellation:
@@ -1096,13 +1114,21 @@ class TestModules:
 
     @pytest.mark.asyncio
     async def test_icmp_ping_loopback(self):
-        """Real ICMP echo to loopback. Skipped without raw-socket privileges."""
+        """Real ICMP echo to loopback, asserted strictly.
+
+        Raw-socket privileges are probed up front with the very socket call
+        the module makes, so a skip can only ever mean "no privileges" --
+        never a broken module silently returning nothing.
+        """
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+            probe.close()
+        except OSError:
+            pytest.skip("raw ICMP socket requires privileges (run as root)")
         module = IcmpPingModule()
         target = Target(host=LOOPBACK)
         ctx = ScanContext(timeout=2.0)
         findings = await module.run(target, ctx)
-        if not findings:
-            pytest.skip("raw ICMP socket requires privileges (run as root)")
         assert len(findings) == 1
         assert findings[0].data["addr"] == LOOPBACK
         assert findings[0].data["rtt_ms"] >= 0

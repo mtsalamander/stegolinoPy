@@ -1,5 +1,5 @@
 """Scrollable page scaffolding for the Tk front ends.
-Last updated: 2026-12-20 13:57
+Last updated: 2026-12-29 17:56
 
 What it is for:
     The main window and the animator windows have tall, dense layouts that
@@ -21,9 +21,10 @@ Why a canvas:
 
 Wheel routing:
     Several scrollable pages can be open at once (main window + flow +
-    analysis). MouseWheel bindings are global (bind_all), so every page
-    installs one dispatcher that routes the event to the page under the
-    pointer — falling back to the most recently created page.
+    analysis). Tk's `bind all` bindings accumulate per interpreter, so the
+    dispatcher is installed exactly once and routes every wheel event to
+    the page under the pointer — falling back to the most recently created
+    live page.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -40,6 +41,11 @@ from tkinter import ttk
 #: Live pages, creation order; used to route wheel events.
 _pages: list[ScrollablePage] = []
 
+#: The wheel dispatcher is installed exactly once per interpreter: Tk's
+#: `bind all` accumulates, so one install per page would multiply the scroll
+#: speed by the number of open pages.
+_wheel_installed = False
+
 
 def _dispatch_wheel(event) -> None:
     """Route a wheel event to the page under the pointer."""
@@ -48,27 +54,49 @@ def _dispatch_wheel(event) -> None:
         page.scroll_wheel(event)
 
 
+def _install_wheel_bindings(canvas: tk.Canvas) -> None:
+    """Install the interpreter-wide wheel dispatcher (idempotent)."""
+    global _wheel_installed
+    if _wheel_installed:
+        return
+    canvas.bind_all("<MouseWheel>", _dispatch_wheel)
+    canvas.bind_all("<Button-4>", _dispatch_wheel)
+    canvas.bind_all("<Button-5>", _dispatch_wheel)
+    _wheel_installed = True
+
+
 def _page_under_pointer() -> ScrollablePage | None:
-    """The most recently created page whose canvas contains the pointer."""
-    if not _pages:
-        return None
-    try:
-        root = _pages[0].window.winfo_toplevel()
-        px = root.winfo_pointerx()
-        py = root.winfo_pointery()
-    except tk.TclError:
-        return None
+    """The most recently created page whose canvas contains the pointer.
+
+    Falls back to the most recently created live page when the pointer is
+    outside every canvas (e.g. over window chrome).
+    """
+    px: int | None = None
+    py: int | None = None
+    for page in _pages:
+        try:
+            root = page.window.winfo_toplevel()
+            px, py = root.winfo_pointerx(), root.winfo_pointery()
+            break
+        except tk.TclError:
+            continue
+    fallback: ScrollablePage | None = None
     for page in reversed(_pages):
         try:
             if not page.canvas.winfo_exists():
                 continue
+            if fallback is None:
+                fallback = page
+            if px is None or py is None:
+                continue
             x0, y0 = page.canvas.winfo_rootx(), page.canvas.winfo_rooty()
             x1, y1 = x0 + page.canvas.winfo_width(), y0 + page.canvas.winfo_height()
+            inside = x0 <= px <= x1 and y0 <= py <= y1
         except tk.TclError:
             continue
-        if x0 <= px <= x1 and y0 <= py <= y1:
+        if inside:
             return page
-    return _pages[-1] if _pages else None
+    return fallback
 
 
 class ScrollablePage:
@@ -95,41 +123,9 @@ class ScrollablePage:
         self._window_id = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.canvas.configure(yscrollcommand=self._on_scroll, xscrollcommand=self._on_hscroll)
         self.canvas.bind("<Configure>", self._on_canvas_configure)
-        # Mouse-wheel scrolling (bind_all covers any widget under the pointer).
-        self.canvas.bind_all("<MouseWheel>", _dispatch_wheel)
-        self.canvas.bind_all("<Button-4>", _dispatch_wheel)
-        self.canvas.bind_all("<Button-5>", _dispatch_wheel)
+        # One interpreter-wide wheel dispatcher serves every page.
+        _install_wheel_bindings(self.canvas)
         _pages.append(self)
-        # Size the window to the content on first display so the user never
-        # has to scroll to see the whole page (scrolling stays as a safety
-        # net when the user shrinks the window below the content size).
-        with contextlib.suppress(tk.TclError):
-            window.after(120, self.fit_window_to_content)
-
-    def fit_window_to_content(self) -> None:
-        """Resize the host window to fit the content's natural size.
-
-        The scrollable page makes the body as tall and as wide as its
-        content; measuring that bbox and resizing the window to it means the
-        user sees the whole page on first display without scrolling. Called
-        once, shortly after first display; safe to call again manually.
-        """
-        try:
-            window = self.window
-            if not window.winfo_exists():
-                return
-            bbox = self.canvas.bbox("all")
-            if not bbox:
-                return
-            content_w = self.body.winfo_reqwidth()
-            content_h = self.body.winfo_reqheight()
-            # Slack for window chrome (title bar is WM-managed, so only the
-            # in-window decoration differs between window and canvas).
-            geometry = getattr(window, "geometry", None)
-            if geometry is not None:
-                geometry(f"{content_w + 28}x{content_h + 28}")
-        except tk.TclError:
-            pass
 
     @staticmethod
     def _bg(window: tk.Misc) -> str:
@@ -181,15 +177,13 @@ class ScrollablePage:
         )
 
     def destroy(self) -> None:
-        """Unbind the wheel bindings and destroy the canvas."""
+        """Destroy this page; the interpreter-wide wheel bindings stay.
+
+        Other pages still route through them, and the dispatcher no-ops
+        while no page is live.
+        """
         if self in _pages:
             _pages.remove(self)
-        try:
-            self.canvas.unbind_all("<MouseWheel>")
-            self.canvas.unbind_all("<Button-4>")
-            self.canvas.unbind_all("<Button-5>")
-        except tk.TclError:
-            pass
         with contextlib.suppress(tk.TclError):
             self.container.destroy()
         self.canvas.destroy()

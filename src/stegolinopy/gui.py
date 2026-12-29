@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-28 21:40
+Last updated: 2026-12-29 18:55
 
 What it is for:
     The desktop front end: pick the scan range/ports/modules, run scans or the
@@ -75,6 +75,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
 from stegolinopy import gui_mascot, gui_theme
+from stegolinopy.analysis.osi_model import layer_name
 from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import (
@@ -89,6 +90,7 @@ from stegolinopy.core.models import (
     Target,
 )
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import MAX_USER_FILE_BYTES
 from stegolinopy.engine import (
     RestrictionPolicy,
     ScanPolicyError,
@@ -313,8 +315,13 @@ def _preset_help(name: str) -> str:
     return tr(_PRESET_HELP_KEYS[name])
 
 
-def _layer_name(number: int) -> str:
-    return tr(f"osi.layer.{number}.name")
+def _note_bg() -> str:
+    """Theme-aware amber note background (amber-50 light / amber-950 dark).
+
+    The help pane keeps its sticky-note identity across palettes; the muted
+    text on it clears WCAG AA in both (4.6:1 light, 5.7:1 dark).
+    """
+    return "#fffbeb" if not gui_theme.is_dark() else "#422006"
 
 
 def _finding_key(finding: Finding, column: str, timing: dict[tuple[str, str], float] | None = None) -> Any:
@@ -765,7 +772,7 @@ class App(tk.Tk):
             )),
             ("tools_group_findings", (
                 ("analyze", self._analyze_selected, "help.analyze"),
-                ("clear", self._clear, "help.clear"),
+                ("clear", self._request_clear, "help.clear"),
                 ("history", self._open_history, "help.history"),
             )),
         ):
@@ -870,7 +877,7 @@ class App(tk.Tk):
         help_frame = ttk.LabelFrame(bottom, text=tr("what_is_this_good_for"), style="Card.TLabelframe")
         help_frame.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
         self.help_text = tk.Text(help_frame, height=2, wrap="word", state="disabled",
-                                 bg="#fffbeb", fg=gui_theme.TEXT_MUTED, relief="flat", highlightthickness=0)
+                                 bg=_note_bg(), fg=gui_theme.TEXT_MUTED, relief="flat", highlightthickness=0)
         self.help_text.pack(fill="x", padx=4, pady=1)
 
         # ---- Analysis tab: hexdump + OSI layer tree --------------------------------
@@ -1084,7 +1091,7 @@ class App(tk.Tk):
         """Keyboard shortcuts: Cmd/Ctrl+Enter start, Cmd/Ctrl+L clear, Esc stop."""
         mod = "<Command-Return>" if sys.platform == "darwin" else "<Control-Return>"
         self.bind(mod, lambda _e: self._start_scan())
-        self.bind("<Command-l>" if sys.platform == "darwin" else "<Control-l>", lambda _e: self._clear())
+        self.bind("<Command-l>" if sys.platform == "darwin" else "<Control-l>", lambda _e: self._request_clear())
         self.bind("<Escape>", lambda _e: self._stop())
 
     # ------------------------------------------------------------------ helpers --
@@ -1157,7 +1164,7 @@ class App(tk.Tk):
         port_help = describe_port(finding.target.port) if finding.target.port is not None else tr("no_port_target")
         layer = finding.osi_layer()
         osi_help = (
-            tr("osi_help_layer", number=layer.number, name=_layer_name(layer.number), role=layer.role)
+            tr("osi_help_layer", number=layer.number, name=layer_name(layer.number), role=layer.role)
             if layer
             else tr("unmapped_module")
         )
@@ -1307,7 +1314,7 @@ class App(tk.Tk):
 
     def _osi_cell(self, finding: Finding) -> str:
         layer = finding.osi_layer()
-        return f"L{layer.number} {_layer_name(layer.number)}" if layer else "-"
+        return f"L{layer.number} {layer_name(layer.number)}" if layer else "-"
 
     def _timing_cell(self, finding: Finding) -> str:
         """Timing cell: how long this finding's probe ran, or "-" if unknown.
@@ -2107,6 +2114,20 @@ class App(tk.Tk):
         # the user actually sees the analysis they just triggered.
         self._notebook.select(self._tab_analysis)
 
+    def _request_clear(self) -> None:
+        """Toolbar/shortcut entry point: confirm once, then run the clear.
+
+        The confirmation lives here rather than in _clear() so programmatic
+        callers never meet a modal they cannot answer.
+        """
+        if self._findings and not messagebox.askyesno(
+            tr("app_title"),
+            tr("clear_confirm", n=len(self._findings)),
+            default=messagebox.NO,
+        ):
+            return
+        self._clear()
+
     def _clear(self) -> None:
         for tree in self._trees():
             tree.delete(*tree.get_children())
@@ -2220,7 +2241,8 @@ class App(tk.Tk):
         Append (not replace): the import never destroys the current model,
         and Clear first gives a clean slate when that is what you want.
         Capture bytes and frames survive the round trip, so the hexdump and
-        layer tree keep working on imported rows.
+        layer tree keep working on imported rows. The read is capped at
+        MAX_USER_FILE_BYTES so a giant file cannot exhaust memory.
         """
         path = filedialog.askopenfilename(
             title=tr("import_json"),
@@ -2230,8 +2252,11 @@ class App(tk.Tk):
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as fh:
-                imported = findings_from_json(fh.read())
+            with open(path, "rb") as fh:
+                raw = fh.read(MAX_USER_FILE_BYTES + 1)
+            if len(raw) > MAX_USER_FILE_BYTES:
+                raise ValueError(f"report file exceeds the {MAX_USER_FILE_BYTES // (1024 * 1024)} MiB limit")
+            imported = findings_from_json(raw.decode("utf-8"))
         except (OSError, ValueError) as exc:
             messagebox.showerror(tr("app_title"), tr("import_failed", path=path, error=exc))
             return
@@ -2252,7 +2277,8 @@ class App(tk.Tk):
         every conversation into an info-level Finding (module "pcap") whose
         capture is the reassembled TCP stream or the concatenated datagram
         payloads, so the double-click analysis (hexdump, layer tree) works on
-        imported rows just like on live scan findings.
+        imported rows just like on live scan findings. The read is capped at
+        MAX_USER_FILE_BYTES so a giant file cannot exhaust memory.
         """
         path = filedialog.askopenfilename(
             title=tr("import_pcap"),
@@ -2262,7 +2288,10 @@ class App(tk.Tk):
             return
         try:
             with open(path, "rb") as fh:
-                parsed = read_pcap(fh.read())
+                data = fh.read(MAX_USER_FILE_BYTES + 1)
+            if len(data) > MAX_USER_FILE_BYTES:
+                raise ValueError(f"capture file exceeds the {MAX_USER_FILE_BYTES // (1024 * 1024)} MiB limit")
+            parsed = read_pcap(data)
         except (OSError, ValueError) as exc:
             messagebox.showerror(tr("app_title"), tr("import_failed", path=path, error=exc))
             return
@@ -2335,10 +2364,15 @@ class App(tk.Tk):
             gui_theme.configure_severity_tags(tree)
             gui_theme.configure_zebra_tag(tree)
             gui_theme.configure_hover_tag(tree)
-        # tk.Text detail/help panes hold palette-fixed colors; refresh them too.
-        for text in (getattr(self, "detail", None), getattr(self, "help_text", None)):
-            if text is not None:
-                text.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED)
+        # tk.Text panes hold palette-fixed colors; refresh them too. The detail
+        # pane follows the card surface; the help pane keeps its amber note
+        # identity in both palettes.
+        detail = getattr(self, "detail", None)
+        if detail is not None:
+            detail.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT)
+        help_text = getattr(self, "help_text", None)
+        if help_text is not None:
+            help_text.configure(bg=_note_bg(), fg=gui_theme.TEXT_MUTED)
         self.hexdump_view.apply_palette()
         self.cve_pane.apply_palette()
         self._devices_pane.apply_palette()

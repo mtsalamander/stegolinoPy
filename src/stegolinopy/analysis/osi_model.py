@@ -1,5 +1,5 @@
 """ISO/OSI model mapping: where each protocol and stegolinopy component fits.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Explains the ISO/OSI 7-layer model and maps every protocol stegolinopy
@@ -7,9 +7,11 @@ What it is for:
     the app doubles as a teaching tool for networking fundamentals.
 
 Flow:
-    OSI_LAYERS defines the 7 layers bottom-up. LAYER_MAP maps protocol /
-    component names -> (layer index, note). The GUI's "OSI Model" window
-    renders the table; the CLI can print it with --osi-model.
+    The layer registry (OsiLayer, OSI_LAYERS) and the module -> layer
+    mapping (osi_layer_for) live in core/models.py; this module builds
+    the teaching table on top: LAYER_MAP maps protocol / component names
+    -> (layer index, note). The GUI's "OSI Model" window renders the
+    table; the CLI can print it with --osi-model.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -21,49 +23,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from stegolinopy.core.models import OSI_LAYERS, OsiLayer
 from stegolinopy.i18n import tr
 
 
-def _layer_name(number: int) -> str:
+def layer_name(number: int) -> str:
+    """Translated name of one OSI layer."""
     return tr(f"osi.layer.{number}.name")
 
 
-def _layer_role(number: int) -> str:
+def layer_role(number: int) -> str:
+    """Translated plain-language role of one OSI layer."""
     return tr(f"osi.layer.{number}.role")
 
 
-def _entry_name_by_key(entry: LayerEntry) -> str:
+def entry_name(entry: LayerEntry) -> str:
+    """Translated name of one mapped protocol/component."""
     key = f"osi.map.{entry.key}.name"
     return tr(key) if entry.key else entry.name
 
 
-def _entry_note(entry: LayerEntry) -> str:
+def entry_note(entry: LayerEntry) -> str:
+    """Translated note of one mapped protocol/component."""
     key = f"osi.map.{entry.key}.note"
     return tr(key) if entry.key else entry.note
-
-
-
-
-
-@dataclass(frozen=True, slots=True)
-class OsiLayer:
-    """One ISO/OSI layer with its number, name, and plain-language role."""
-
-    number: int  # 7 (application) down to 1 (physical)
-    name: str
-    role: str
-
-
-# Layers ordered top-down (7 -> 1), the way people usually draw them.
-OSI_LAYERS: list[OsiLayer] = [
-    OsiLayer(7, "Application", "Network applications and protocols (HTTP, DNS, SSH, SNMP, TLS handshake content)"),
-    OsiLayer(6, "Presentation", "Data representation: encryption, compression, syntax (TLS records, ASN.1/BER)"),
-    OsiLayer(5, "Session", "Session control between applications (TLS session resumption, NetBIOS session service)"),
-    OsiLayer(4, "Transport", "End-to-end delivery: TCP (reliable, ordered) and UDP (best-effort)"),
-    OsiLayer(3, "Network", "Addressing and routing: IP, ICMP, CIDR subnets, NAT"),
-    OsiLayer(2, "Data Link", "Frame delivery on one link: Ethernet, MAC addresses, ARP, VLAN"),
-    OsiLayer(1, "Physical", "Bits on the wire: cables, radio, hubs, signal levels"),
-]
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,57 +129,11 @@ def osi_table_text() -> str:
             tr(
                 "osi_help_layer",
                 number=layer.number,
-                name=_layer_name(layer.number),
-                role=_layer_role(layer.number),
+                name=layer_name(layer.number),
+                role=layer_role(layer.number),
             )
         )
         for entry in by_layer[layer.number]:
-            lines.append(f"    {_entry_name_by_key(entry)}: {_entry_note(entry)}")
+            lines.append(f"    {entry_name(entry)}: {entry_note(entry)}")
         lines.append("")
     return "\n".join(lines)
-
-
-# Module name -> OSI layer number. Explicit table: fuzzy substring matching
-# over LAYER_MAP is ambiguous (e.g. "snmp" also appears in the L6 note).
-# Each module probes exactly one protocol, so one layer is the right answer.
-_MODULE_LAYER: dict[str, int] = {
-    "portscan": 4,    # TCP connection attempts -> Transport
-    "banner": 7,       # application banner strings -> Application
-    "httpprobe": 7,    # HTTP -> Application
-    "tlsprobe": 7,     # TLS handshake content -> Application (records span L6/L4)
-    "icmp": 3,         # IP diagnostics -> Network
-    "snmp": 7,         # SNMP application protocol -> Application
-    "arpscan": 2,      # ARP/MAC -> Data Link
-    "cve": 7,           # CVE lookup over banners/HTTP -> Application
-    "rdns": 7,          # DNS name resolution (PTR/A) -> Application
-    "osfingerprint": 3, # OS guess from TTL/banner -> Network heuristics
-    "discovery": 7,     # SSDP/mDNS/NetBIOS probes -> Application
-    "sshprobe": 7,      # SSH banner + KEXINIT -> Application
-    "ntpprobe": 7,      # NTP mode/stratum analysis -> Application
-    "quicprobe": 7,     # QUIC long-header fields -> Application
-    "wsprobe": 7,       # WebSocket upgrade handshake -> Application
-    "dnsprobe": 7,      # DNS query/response analysis -> Application
-    "smtpprobe": 7,     # SMTP greeting + EHLO -> Application
-    "ftpprobe": 7,      # FTP greeting + SYST -> Application
-    "redisprobe": 7,     # Redis PING + INFO -> Application
-    "mqttprobe": 7,      # MQTT CONNECT + CONNACK -> Application
-    "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
-    "vncprobe": 7,       # VNC RFB greeting + security types -> Application
-    "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
-    "wol": 2,         # WoL magic packet broadcast -> Data Link
-}
-
-
-def osi_layer_for(module: str) -> OsiLayer | None:
-    """The OSI layer a scan module's findings live at (None when unmapped).
-
-    Used to tag every Finding with its layer number/name, so results can
-    be grouped/filtered by where in the protocol stack they were observed.
-    """
-    if module not in _MODULE_LAYER:
-        return None
-    number = _MODULE_LAYER[module]
-    for layer in OSI_LAYERS:
-        if layer.number == number:
-            return layer
-    return None

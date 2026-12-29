@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 20:37
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -86,6 +86,7 @@ TABLE: dict[str, str] = {
         "Only continue if you have explicit authorization.\n\n"
         "Proceed?"
     ),
+    "clear_confirm": "Delete all {n} findings from the view? The scan history is not affected.",
     "blocked_by_policy": "Blocked by scan restriction policy ({policy}):\n{reason}",
     "blocked_hint": (
         "Switch the restriction mode (Private only / Public only / Any) or remove the "
@@ -222,6 +223,9 @@ TABLE: dict[str, str] = {
         "Invalid range {spec!r}: enter a start-end range (10.0.0.1-10.0.0.50), "
         "a CIDR (10.0.0.0/24), or a single IP."
     ),
+    "range_too_large": (
+        "Range {spec!r} is too large: one range may cover at most {cap} addresses."
+    ),
     "port_presets": "Port presets:",
     "timing_templates": "Timing templates:",
     "timing_templates_help": (
@@ -254,7 +258,10 @@ TABLE: dict[str, str] = {
     "summary": "Summary",
     # --- CLI ---
     "cli_description": "Network scanner with modular architecture",
-    "cli_range_help": "Range to scan: start-end (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24), or a single IP",
+    "cli_range_help": (
+        "Range to scan: start-end (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24), "
+        "or a single IP (max 65,536 addresses)"
+    ),
     "cli_ports_help": "Ports to scan (e.g. 80 443 1-1024)",
     "cli_timeout_help": "Timeout in seconds",
     "cli_concurrency_help": "Max concurrent connections",
@@ -262,6 +269,10 @@ TABLE: dict[str, str] = {
     "cli_self_test_help": "Scan a local loopback server",
     "cli_osi_model_help": "Print the ISO/OSI 7-layer mapping of stegolinopy's protocols and exit",
     "cli_analyze_pcap_help": "Analyze a classic libpcap capture file instead of scanning",
+    "cli_wake_help": (
+        "Send Wake-on-LAN magic packets to these MAC addresses and exit — the "
+        "explicit opt-in for waking; MAC literals only (3c:22:fb:00:11:22), no scan"
+    ),
     "cli_verbose_help": "Verbose logging",
     "cli_scan_range_help": (
         "Which IP ranges may be scanned: private (default, RFC 1918 + reserved), public "
@@ -284,6 +295,8 @@ TABLE: dict[str, str] = {
     "no_targets_parsed_err": "No targets parsed",
     "invalid_port_range": "invalid port range: {spec!r}",
     "invalid_port": "invalid port: {port}",
+    "invalid_mac": "invalid MAC address: {mac}",
+    "wake_send_failed": "Wake-on-LAN packet for {mac} could not be sent — see the log for details",
     "unknown_restriction_mode": "unknown restriction mode: {mode!r}",
     "denied_by_deny_list": "denied by explicit deny list ({net})",
     "not_private_range": "not a private/reserved range (mode='private')",
@@ -508,8 +521,9 @@ TABLE: dict[str, str] = {
     "help.wol": (
         "Can this host be woken from sleep? Sends the Wake-on-LAN magic packet "
         "(6×0xFF + MAC×16, three times) to the broadcast address. Target: a MAC "
-        "literal (3c:22:fb:00:11:22) or an IP present in the OS ARP cache. "
-        "Fire-and-forget — no reply expected."
+        "literal (3c:22:fb:00:11:22) — anything else is skipped. Waking a "
+        "machine is explicit opt-in (CLI: --wake), never part of a normal "
+        "scan. Fire-and-forget — no reply expected."
     ),
     "help.custom": "custom module (no built-in explanation)",
     # --- control tooltips ---
@@ -837,7 +851,8 @@ TABLE: dict[str, str] = {
     # --- input-field help tooltips (hover over the entry widgets) ---
     "help.range_input": (
         "Target range: a single IP (10.0.0.1), a start-end range (10.0.0.1-10.0.0.50), "
-        "or a CIDR network (10.0.0.0/24). IPv4 and IPv6; hostnames are not accepted."
+        "or a CIDR network (10.0.0.0/24). IPv4 and IPv6; hostnames are not accepted; "
+        "one range covers at most 65,536 addresses."
     ),
     "help.ports_input": (
         "Ports to scan: single ports and inclusive ranges, comma-separated "
@@ -937,6 +952,21 @@ TABLE: dict[str, str] = {
     "osi_layer_line": "L{number} {name}",
     "preset_help_line": "{name}: {text}",
     "more_targets": "... ({count} total)",
+    # --- web app ---
+    "invalid_request": "Invalid request — {field}: {reason}",
+    "not_found": "Not found",
+    "web_static_missing": (
+        "The built web interface is missing (looked in {static_dir}). "
+        "Build it with: cd web && npm install && npm run build"
+    ),
+    "web_too_many_scans": "Too many scans are running at once (max {max}).",
+    "web_unknown_module": "Unknown module: {name}.",
+    "web_ws_reconnecting": "Connection lost — reconnecting…",
+    "web_scan_cancelled": "Scan cancelled",
+    "web_proceed": "Proceed",
+    "web_cancel": "Cancel",
+    "web_hexdump": "Hexdump",
+    "web_close": "Close",
 }
 
 register_language("en", TABLE)

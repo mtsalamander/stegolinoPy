@@ -1,11 +1,11 @@
 """Tests for the timing-template store (profiles.py).
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-29 19:56
 
 What it is for:
     Regression coverage for the named timeout+concurrency presets: built-in
     templates, the save/delete JSON round trip, user shadowing of built-ins,
-    the STEGOLINOPYPY_PROFILES override, corrupt-file degradation, and the
-    ValueError validation contract.
+    user_names ownership, the STEGOLINOPYPY_PROFILES override, corrupt-file
+    degradation, and the ValueError validation contract.
 
 Flow:
     Pure-python tests on tmp_path files; the autouse conftest fixture already
@@ -80,6 +80,16 @@ def test_delete_unshadowing_restores_the_builtin(tmp_path) -> None:
     store.save(TimingProfile("fast", 9.0, 4))
     store.delete("fast")
     assert store.get("fast") == next(p for p in BUILTIN_PROFILES if p.name == "fast")
+
+
+def test_user_names_reports_ownership(tmp_path) -> None:
+    store = ProfileStore(tmp_path / "profiles.json")
+    assert store.user_names() == set()
+    store.save(TimingProfile("mine", 1.0, 8))
+    store.save(TimingProfile("fast", 9.0, 4))  # shadows the built-in of the same name
+    assert store.user_names() == {"mine", "fast"}
+    assert store.delete("fast") is True, "a shadow deletes like any user template"
+    assert store.user_names() == {"mine"}
 
 
 def test_save_validates_input(tmp_path) -> None:

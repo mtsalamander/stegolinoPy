@@ -1,5 +1,5 @@
 """Scan-target restriction policy: which IP ranges are allowed to be scanned.
-Last updated: 2026-12-20 11:15
+Last updated: 2026-12-29 19:42
 
 What it is for:
     Safety guard for a network scanner. By default only private/reserved
@@ -65,12 +65,23 @@ class ScanPolicyError(ValueError):
 
     Plain exception subclass (not a dataclass): a frozen slots dataclass
     would break ``except`` semantics under Python 3.10+ slot re-binding.
+    ``key``/``params`` carry the i18n key + JSON-serializable parameters so
+    the web layer can translate the denial client-side; ``str()`` stays the
+    tr()-formatted message, so CLI/GUI behaviour is unchanged.
     """
 
-    def __init__(self, target: str, reason: str) -> None:
+    def __init__(
+        self,
+        target: str,
+        reason: str,
+        key: str = "",
+        params: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(target, reason)
         self.target = target
         self.reason = reason
+        self.key = key
+        self.params: dict[str, object] = params or {}
 
     def __str__(self) -> str:
         return f"target {self.target!r} is not allowed: {self.reason}"
@@ -119,7 +130,10 @@ class RestrictionPolicy:
         # deny wins
         for net in self.deny:
             if _contains(net, addr):
-                raise ScanPolicyError(host, tr("denied_by_deny_list", net=net))
+                raise ScanPolicyError(
+                    host, tr("denied_by_deny_list", net=net),
+                    key="denied_by_deny_list", params={"net": str(net)},
+                )
         # explicit allow
         for net in self.allow:
             if _contains(net, addr):
@@ -130,11 +144,11 @@ class RestrictionPolicy:
         if self.mode == "private":
             if any(_contains(net, addr) for net in PRIVATE_RANGES):
                 return
-            raise ScanPolicyError(host, tr("not_private_range"))
+            raise ScanPolicyError(host, tr("not_private_range"), key="not_private_range")
         # mode == "public"
         if not any(_contains(net, addr) for net in PRIVATE_RANGES):
             return
-        raise ScanPolicyError(host, tr("is_private_range"))
+        raise ScanPolicyError(host, tr("is_private_range"), key="is_private_range")
 
     def describe(self) -> str:
         """Human-readable summary of the policy, for the GUI/log."""

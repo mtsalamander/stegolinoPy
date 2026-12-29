@@ -1,5 +1,5 @@
 """Wake-on-LAN magic packet transmission for powering on sleeping hosts.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-29 17:23
 
 What it is for:
     Sends the classic Wake-on-LAN magic packet — six 0xFF sync bytes followed
@@ -8,11 +8,10 @@ What it is for:
     firmware wake the machine they belong to.
 
 Flow:
-    1. Resolve the target MAC: a target whose host is a MAC literal
-       (3c:22:fb:00:11:22 or 3c-22-fb-00-11-22) is used as-is; an IP
-       literal host is looked up in the OS ARP cache (arpscan.read_arp_cache,
-       read once and memoised). Hostnames are not resolved — the scan simply
-       skips them (the module help documents the accepted formats).
+    1. The target host must be a MAC literal (3c:22:fb:00:11:22 or
+       3c-22-fb-00-11-22, any case); anything else is skipped. Waking a
+       machine is an explicit act, so the module never infers a MAC from a
+       hostname or an ARP-cache lookup.
     2. Build the magic packet: b"\xff" * 6 + mac * 16 (102 bytes).
     3. Send it three times over a broadcast UDP socket (SO_BROADCAST) to
        255.255.255.255:9 in a worker thread — blocking socket work never
@@ -23,6 +22,10 @@ Flow:
        a logged warning, the way the icmp module degrades without privileges.
 
 Note:
+    Waking a host has a persistent physical side effect, so this module is
+    deliberately NOT part of default_registry() — a scan must never wake
+    machines silently. Opt in explicitly via the CLI's --wake flag or by
+    instantiating WolModule() yourself (Python API).
     Routers do not forward 255.255.255.255, so the magic packet only reaches
     hosts on the directly attached local link; waking hosts across subnets
     needs directed-broadcast/unicast support in network tooling (out of scope).
@@ -36,7 +39,6 @@ Note:
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 import re
 import socket
@@ -44,8 +46,6 @@ import socket
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
 from stegolinopy.i18n import tr
-
-from .arpscan import read_arp_cache
 
 logger = logging.getLogger(__name__)
 
@@ -107,39 +107,11 @@ class WolModule(ScanModule):
 
     name = "wol"
 
-    def __init__(self) -> None:
-        self._cache: list[tuple[str, str]] | None = None
-
-    async def _arp_cache(self) -> list[tuple[str, str]]:
-        """The OS ARP cache, read once and memoised (see ArpScanModule for why)."""
-        if self._cache is None:
-            self._cache = await asyncio.to_thread(read_arp_cache)
-        return self._cache
-
-    def _is_ip_literal(self, host: str) -> bool:
-        try:
-            ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return True
-
-    async def _resolve_mac(self, target: Target) -> bytes | None:
-        """MAC literal -> itself; IP literal -> ARP cache; anything else -> None."""
-        mac = parse_mac(target.host)
-        if mac is not None:
-            return mac
-        if not self._is_ip_literal(target.host):
-            return None
-        for ip, entry in await self._arp_cache():
-            if ip == target.host:
-                return parse_mac(entry)
-        return None
-
     async def run(self, target: Target, ctx: ScanContext) -> list[Finding]:
         ctx.check()
-        mac = await self._resolve_mac(target)
+        mac = parse_mac(target.host)
         if mac is None:
-            return []  # not a MAC literal and not a resolvable IP: nothing to wake
+            return []  # not a MAC literal: waking must be explicit, never inferred
         payload = magic_packet(mac)
         mac_text = format_mac(mac)
         addr_text = f"{_BROADCAST_ADDR[0]}:{_BROADCAST_ADDR[1]}"

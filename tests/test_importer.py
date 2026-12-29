@@ -1,12 +1,12 @@
 """Tests for the JSON report importer (importer.py).
-Last updated: 2026-12-25 23:40
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Regression coverage for the export->import round trip: findings survive
     ScanReport.to_json() -> findings_from_json() unchanged (including hex
-    capture bytes and frame records), bare-list payloads work, unknown keys
-    are ignored, and every malformed shape raises a ValueError that names
-    the offending finding index.
+    capture bytes, frame records and the machine-readable key), bare-list
+    payloads work, unknown keys are ignored, and every malformed shape
+    raises a ValueError that names the offending finding index.
 
 Flow:
     Pure-function tests only; the GUI-side import button is covered in
@@ -25,19 +25,21 @@ import json
 
 import pytest
 
+from stegolinopy import importer
 from stegolinopy.core.models import Finding, ScanReport, Target
 from stegolinopy.importer import findings_from_json
 
 
 def _finding(module: str = "bannerprobe", host: str = "10.0.0.1", port: int | None = 22,
-             severity: str = "info", summary: str = "ok", data: dict | None = None,
-             capture: bytes | None = None,
+             severity: str = "info", summary: str = "ok", key: str = "",
+             data: dict | None = None, capture: bytes | None = None,
              frames: list[tuple[str, int]] | None = None) -> Finding:
     return Finding(
         module=module,
         target=Target(host=host, port=port),
         severity=severity,  # type: ignore[arg-type]
         summary=summary,
+        key=key,
         data=data or {},
         capture=capture,
         frames=frames or [],
@@ -88,6 +90,20 @@ def test_capture_and_frames_round_trip_exactly() -> None:
     assert restored.frames == [("c2s", 5), ("s2c", 0)]
 
 
+def test_key_round_trips_and_defaults_to_empty() -> None:
+    keyed = _finding(summary="CVE hit", key="cve:CVE-2024-1234")
+    (restored,) = findings_from_json(json.dumps({"findings": [keyed.to_json()]}))
+    assert restored == keyed
+    # An export without a key (or with a non-string one) imports as key "".
+    raw = keyed.to_json()
+    raw.pop("key")
+    (no_key,) = findings_from_json(json.dumps({"findings": [raw]}))
+    assert no_key.key == ""
+    raw["key"] = 42
+    (bad_key,) = findings_from_json(json.dumps({"findings": [raw]}))
+    assert bad_key.key == ""
+
+
 # ---------------------------------------------------------------------------
 # Malformed input
 # ---------------------------------------------------------------------------
@@ -136,3 +152,15 @@ def test_error_message_names_the_finding_index() -> None:
     payload = json.dumps({"findings": [good, bad]})
     with pytest.raises(ValueError, match=r"findings\[1\]"):
         findings_from_json(payload)
+
+
+def test_capture_hex_beyond_the_cap_is_rejected(monkeypatch) -> None:
+    """An oversized 'capture' hex string is rejected before bytes.fromhex()."""
+    monkeypatch.setattr(importer, "_MAX_CAPTURE_HEX", 8)
+    base = {"module": "m", "severity": "info", "target": {"host": "h"}}
+    over = json.dumps({"findings": [{**base, "capture": "414243444546474849"}]})
+    with pytest.raises(ValueError, match="exceeds"):
+        findings_from_json(over)
+    at_cap = json.dumps({"findings": [{**base, "capture": "41424344"}]})
+    imported = findings_from_json(at_cap)
+    assert imported[0].capture == b"ABCD"

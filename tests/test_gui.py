@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -1255,6 +1255,44 @@ def test_clear_is_idempotent_and_resets_sort_state() -> None:
         app._on_close()
 
 
+def test_request_clear_confirms_before_discarding_findings() -> None:
+    """A declining answer keeps every finding; the dialog is recorded."""
+    app, box = make_app(pytest.MonkeyPatch(), answer=False)
+    try:
+        app._on_finding(finding("portscan"))
+        app._request_clear()
+        assert box.calls[-1] == ("askyesno", i18n.tr("app_title"), i18n.tr("clear_confirm", n=1))
+        assert len(app._findings) == 1
+        assert len(app.tree.get_children()) == 1
+    finally:
+        app._on_close()
+
+
+def test_request_clear_proceeds_when_confirmed() -> None:
+    """An accepting answer runs the clear like the raw _clear() does."""
+    app, box = make_app(pytest.MonkeyPatch(), answer=True)
+    try:
+        app._on_finding(finding("portscan"))
+        app._request_clear()
+        assert box.calls[-1][0] == "askyesno"
+        assert app._findings == []
+        assert app.tree.get_children() == ()
+        assert app.status_var.get() == i18n.tr("cleared")
+    finally:
+        app._on_close()
+
+
+def test_request_clear_without_findings_needs_no_confirmation() -> None:
+    """Nothing to lose means no dialog: the clear just runs."""
+    app, box = make_app(pytest.MonkeyPatch(), answer=False)
+    try:
+        app._request_clear()
+        assert box.calls == []
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
 def test_export_csv_writes_a_spreadsheet_table(monkeypatch, tmp_path) -> None:
     """Export CSV round-trips through the stdlib csv reader."""
     import csv
@@ -1421,6 +1459,22 @@ def test_import_json_cancelled_dialog_changes_nothing(monkeypatch) -> None:
         app._on_close()
 
 
+def test_import_json_rejects_an_oversize_file(monkeypatch, tmp_path) -> None:
+    """A file beyond MAX_USER_FILE_BYTES is rejected before parsing."""
+    monkeypatch.setattr(gui, "MAX_USER_FILE_BYTES", 32)
+    big = tmp_path / "huge.json"
+    big.write_bytes(b"[" * 64)
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(big))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_json()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert "exceeds" in box.calls[-1][2]
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
 def test_import_pcap_appends_conversations(monkeypatch, tmp_path) -> None:
     """The Import PCAP button turns capture conversations into findings."""
     src = tmp_path / "capture.pcap"
@@ -1457,6 +1511,22 @@ def test_import_pcap_reports_a_malformed_file(monkeypatch, tmp_path) -> None:
         app._import_pcap()
         assert box.calls and box.calls[-1][0] == "error"
         assert str(bad) in box.calls[-1][2]
+        assert app._findings == []
+    finally:
+        app._on_close()
+
+
+def test_import_pcap_rejects_an_oversize_file(monkeypatch, tmp_path) -> None:
+    """A capture beyond MAX_USER_FILE_BYTES is rejected before parsing."""
+    monkeypatch.setattr(gui, "MAX_USER_FILE_BYTES", 32)
+    big = tmp_path / "huge.pcap"
+    big.write_bytes(b"\xd4\xc3\xb2\xa1" + b"x" * 64)
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **_kwargs: str(big))
+    app, box = make_app(monkeypatch)
+    try:
+        app._import_pcap()
+        assert box.calls and box.calls[-1][0] == "error"
+        assert "exceeds" in box.calls[-1][2]
         assert app._findings == []
     finally:
         app._on_close()
@@ -1571,7 +1641,16 @@ def test_cve_row_click_with_stale_main_selection_still_opens_window() -> None:
         # re-render happens between two user clicks in the real GUI.
         assert app.tree.selection() == ("_finding:0",)
         app.cve_tree.selection_set(app.cve_tree.get_children()[0])
-        app.update()  # delivers the queued <<TreeviewSelect>> (widget=cve_tree)
+        # Pump until the click's <<TreeviewSelect>> has actually been
+        # delivered: on macOS a single update() can leave the queued
+        # virtual event undelivered, making this test time-dependent.
+        delivered = _wait_until(
+            app,
+            lambda: any(
+                t.title() == i18n.tr("cve.dialog.title") for t in toplevels(app)
+            ),
+        )
+        assert delivered, "the CVE-row click never opened its details window"
         tops = toplevels(app)
         assert len(tops) == 1, "a stale main-table selection must not shadow a CVE-row click"
         assert tops[0].title() == i18n.tr("cve.dialog.title")

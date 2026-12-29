@@ -1,5 +1,5 @@
 """CSV and HTML report export.
-Last updated: 2026-12-25 23:55
+Last updated: 2026-12-29 16:52
 
 What it is for:
     Renders a ScanReport for spreadsheets (CSV) and web browsers (HTML),
@@ -10,8 +10,11 @@ What it is for:
 Flow:
     findings_to_csv(findings) -> RFC-4180 CSV text (Excel/spreadsheet).
     findings_to_html(findings, title=...) -> self-contained HTML document.
-    Cell values are passed through csv/html escaping; severity is rendered
-    untranslated (raw key) so downstream tooling can group on it.
+    Cell values are passed through csv/html escaping; CSV cells whose first
+    character is a formula trigger (=, +, -, @, tab, CR) are apostrophe-
+    prefixed so a spreadsheet cannot execute server-supplied text (OWASP
+    CSV injection guidance). Severity is rendered untranslated (raw key)
+    so downstream tooling can group on it.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -36,7 +39,9 @@ def findings_to_csv(report: ScanReport) -> str:
 
     Returns:
         CSV with header row and one row per finding, in the order the
-        findings appear on the report.
+        findings appear on the report. Cells starting with a formula
+        trigger carry an apostrophe prefix so spreadsheets read them as
+        plain text.
 
     Raises:
         ValueError: if the report's severity is not a known level.
@@ -46,7 +51,7 @@ def findings_to_csv(report: ScanReport) -> str:
     writer.writerow(_CSV_HEADER)
     for finding in report.findings:
         _check_severity(finding)
-        writer.writerow(_csv_row(finding))
+        writer.writerow([_neutralize(cell) for cell in _csv_row(finding)])
     return buf.getvalue()
 
 
@@ -117,6 +122,20 @@ def _csv_row(finding: Finding) -> tuple[str, str, str, str, str]:
         "" if target.port is None else str(target.port),
         finding.summary,
     )
+
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _neutralize(value: str) -> str:
+    """Apostrophe-prefix a cell so spreadsheets read it as plain text.
+
+    Excel and LibreOffice execute cells whose first character is =, +, -,
+    @, tab or CR; server-supplied text must never become a formula.
+    """
+    if value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
 
 
 def _severity_summary(counts: dict[str, int]) -> str:

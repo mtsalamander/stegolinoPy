@@ -1,14 +1,20 @@
 """Built-in scan modules and the default registry.
-Last updated: 2026-12-27 23:26
+Last updated: 2026-12-29 17:23
 
 What it is for:
     The module home: one file per scan type (portscan, banner, httpprobe,
     tlsprobe, icmp, snmp, arpscan, cve, rdns, osfingerprint, discovery,
     sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe, ftpprobe,
-    redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe, wol), all sharing
+    redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe), all sharing
     the ScanModule contract from core.module. Adding a new scan type means
     adding a file here and registering it in default_registry() — the engine
     and GUI pick it up automatically.
+
+    wol (Wake-on-LAN) is the one exception: it is a transmitter, not a probe,
+    and waking a machine has a persistent physical side effect, so it is
+    deliberately NOT registered in the default registry — a scan must never
+    fire one silently. Opt in explicitly via the CLI's --wake flag or by
+    instantiating WolModule() yourself.
 
 Flow:
     default_registry() builds a ModuleRegistry pre-loaded with all built-in
@@ -45,12 +51,15 @@ from .snmp import SnmpProbeModule
 from .sshprobe import SshProbeModule
 from .tlsprobe import TlsProbeModule
 from .vncprobe import VncProbeModule
-from .wol import WolModule
 from .wsprobe import WsProbeModule
 
 
 def default_registry() -> ModuleRegistry:
-    """Create the registry with all built-in modules."""
+    """Create the registry with all built-in modules.
+
+    wol is intentionally absent: it is opt-in (--wake / WolModule()), see the
+    module docstring.
+    """
     registry = ModuleRegistry()
     registry.register(PortScanModule())
     registry.register(BannerGrabModule())
@@ -75,5 +84,4 @@ def default_registry() -> ModuleRegistry:
     registry.register(ModbusProbeModule())
     registry.register(VncProbeModule())
     registry.register(LdapProbeModule())
-    registry.register(WolModule())
     return registry

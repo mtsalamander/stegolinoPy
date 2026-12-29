@@ -1,0 +1,20 @@
+# Local web app for stegolinopy. No authentication in Phase 1 — the published
+# port is for your own host; do not expose it to untrusted networks.
+#
+# Caveat: Docker's VM cannot reach the LAN at layer 2, so arpscan, discovery,
+# and wol do not work in-container. Run natively (or --network host on Linux)
+# for LAN discovery.
+services:
+  stegolinopy:
+    build: .
+    ports:
+      - "8765:8765"
+    volumes:
+      - stegolinopy-home:/root/.stegolinopy
+    environment:
+      # Empty values fall back to the defaults (both readers treat "" as unset).
+      STEGOLINOPYPY_LANG: ${STEGOLINOPYPY_LANG:-}
+      STEGOLINOPYPY_HISTORY_DB: ${STEGOLINOPYPY_HISTORY_DB:-}
+
+volumes:
+  stegolinopy-home:

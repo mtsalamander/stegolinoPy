@@ -1,15 +1,17 @@
 """Tests for the command-line interface (cli.py main()).
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Drives the real CLI entry point (main()) end-to-end via monkeypatched
-    sys.argv: --self-test, --osi-model, --analyze-pcap, text/JSON/CSV/HTML
-    scan output, the target restriction policy (exit code 2 on blocked
+    sys.argv: --self-test, --osi-model, --analyze-pcap, --wake, text/JSON/
+    CSV/HTML scan output, input validation and the target restriction policy
+    (exit code 2 on invalid range/port specs, oversized ranges and blocked
     public targets), the no-targets path, --lang validation, and the
     --history-list/--history-diff read-only history views (hermetic via
     STEGOLINOPYPY_HISTORY_DB). Scan tests use the real loopback servers
     from conftest.py (no mocks); the policy tests are rejected before any
-    socket is opened, so they stay hermetic.
+    socket is opened, so they stay hermetic. The --wake tests redirect the
+    magic packets at a loopback UDP listener — nothing broadcasts for real.
 
 Flow:
     Each test patches sys.argv, calls main(), and asserts on the exit code
@@ -31,7 +33,7 @@ import sys
 
 import pytest
 
-from stegolinopy import i18n
+from stegolinopy import cli, i18n
 from stegolinopy.cli import main
 from stegolinopy.core.models import Finding, ScanReport, Target
 from stegolinopy.history import HistoryStore
@@ -118,6 +120,16 @@ def test_analyze_pcap_malformed_file_exits_1(monkeypatch, capsys, tmp_path) -> N
     assert "not a classic libpcap file" in capsys.readouterr().err
 
 
+def test_analyze_pcap_oversize_file_exits_1(monkeypatch, capsys, tmp_path) -> None:
+    """A capture beyond MAX_USER_FILE_BYTES is rejected before parsing."""
+    monkeypatch.setattr(cli, "MAX_USER_FILE_BYTES", 16)
+    path = tmp_path / "huge.pcap"
+    path.write_bytes(b"\xd4\xc3\xb2\xa1" + b"x" * 64)
+    rc = _run(["--analyze-pcap", str(path)], monkeypatch)
+    assert rc == 1
+    assert "exceeds" in capsys.readouterr().err
+
+
 def test_analyze_pcap_lang_de_selects_german_summary(monkeypatch, capsys, tmp_path) -> None:
     path = tmp_path / "capture.pcap"
     path.write_bytes(findings_to_pcap(_sample_capture_findings(), base_time=0.0))
@@ -178,6 +190,34 @@ def test_missing_range_exits_1(monkeypatch, capsys) -> None:
     assert i18n.tr("enter_target") in err
 
 
+def test_invalid_range_exits_2(monkeypatch, capsys) -> None:
+    # A malformed range spec is a user input error -> exit code 2, and the
+    # rejection happens before any socket is opened.
+    rc = _run(["not-a-range"], monkeypatch)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "Error:" in err
+    assert "not-a-range" in err
+
+
+def test_oversized_range_exits_2(monkeypatch, capsys) -> None:
+    # 10.0.0.0/8 passes the private-only policy but exceeds the 65,536-address
+    # expansion cap; it must be rejected as an input error, not scanned.
+    rc = _run(["10.0.0.0/8"], monkeypatch)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "too large" in err
+
+
+def test_invalid_port_exits_2(monkeypatch, capsys) -> None:
+    # Port validation runs before any socket work; an out-of-range port is an
+    # input error -> exit code 2.
+    rc = _run(["127.0.0.1", "-p", "99999"], monkeypatch)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "invalid port: 99999" in err
+
+
 def test_lang_de_selects_german_ui(monkeypatch, capsys) -> None:
     rc = _run(["--lang", "de", "--self-test"], monkeypatch)
     out = capsys.readouterr().out
@@ -194,15 +234,73 @@ def test_unknown_lang_rejected_by_argparse(monkeypatch, capsys) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Wake-on-LAN explicit opt-in (--wake)
+# ---------------------------------------------------------------------------
+
+
+def test_wake_invalid_mac_exits_2(monkeypatch, capsys) -> None:
+    # All-or-nothing validation: one invalid MAC aborts before the first
+    # packet of any kind goes out (user input error -> exit code 2).
+    rc = _run(["--wake", "3c:22:fb:00:11:22", "not-a-mac"], monkeypatch)
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "invalid MAC address: not-a-mac" in err
+
+
+def test_wake_valid_mac_sends_to_broadcast(monkeypatch, capsys) -> None:
+    # The magic packets are redirected at a loopback listener (no broadcast
+    # on the test machine); the summary line goes to stdout, exit code 0.
+    import socket
+
+    from stegolinopy.modules import wol
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.settimeout(2.0)
+    port = listener.getsockname()[1]
+    monkeypatch.setattr(wol, "_BROADCAST_ADDR", ("127.0.0.1", port))
+    try:
+        rc = _run(["--wake", "3C:22:FB:00:11:22"], monkeypatch)
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "3c:22:fb:00:11:22" in out
+        data = listener.recvfrom(200)[0]
+        assert data == b"\xff" * 6 + bytes.fromhex("3c22fb001122") * 16
+    finally:
+        listener.close()
+
+
+def test_wake_send_failure_exits_1(monkeypatch, capsys) -> None:
+    # An unroutable broadcast (OSError) degrades to exit code 1 with the
+    # wake_send_failed message on stderr — the MAC itself was valid.
+    from stegolinopy.modules import wol
+
+    def _fail(payload: bytes, count: int = wol._PACKET_COUNT) -> None:
+        raise OSError("network is unreachable")
+
+    monkeypatch.setattr(wol, "_send_broadcast", _fail)
+    rc = _run(["--wake", "3c:22:fb:00:11:22"], monkeypatch)
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "could not be sent" in err
+
+
+# ---------------------------------------------------------------------------
 # Scan-history access (--history-list / --history-diff / --history-limit)
 # ---------------------------------------------------------------------------
 
 
 def _hist_report(*summaries: str) -> ScanReport:
-    """A minimal scan report for seeding the history database."""
+    """A minimal scan report for seeding the history database.
+
+    Each finding gets a distinct machine key (derived from its summary) so it
+    is its own diff identity — like the real modules that can emit several
+    detection kinds per target.
+    """
     target = Target(host="127.0.0.1", port=22)
     findings = [
-        Finding(module="bannerprobe", target=target, severity="info", summary=s)
+        Finding(module="bannerprobe", target=target, severity="info", summary=s,
+                key=f"fixture:{s}")
         for s in summaries
     ]
     return ScanReport(targets=[target], findings=findings)

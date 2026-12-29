@@ -1,0 +1,77 @@
+"""Pydantic request models and the shared error-envelope vocabulary.
+Last updated: 2026-12-29 20:37
+
+What it is for:
+    The web layer's shared vocabulary: the request-body models (ProfileIn
+    for timing templates; ScanRequest and PolicyIn for scans) and
+    error_detail(), the one place that builds the {"key", "params",
+    "message"} payload every HTTPException carries — so app.py's handler
+    always emits the same envelope.
+
+Flow:
+    Routes raise HTTPException(status, detail=error_detail(key, params));
+    app.py's exception handler turns that detail into the JSON error
+    envelope. message is the tr()-formatted English fallback; the SPA
+    translates from key + params. Params must be JSON-serializable.
+"""
+# ------------------------------------------------------------------------------
+# Author         : mtsalamander
+# Project        : stegolinopy
+# Repository     : https://github.com/mtsalamander/stegolinopy
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from stegolinopy.core.models import DEFAULT_CONCURRENCY
+from stegolinopy.i18n import tr
+
+
+def error_detail(key: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The HTTPException detail carrying one error's i18n coordinates."""
+    resolved: dict[str, Any] = params or {}
+    return {"key": key, "params": resolved, "message": tr(key, **resolved)}
+
+
+class ProfileIn(BaseModel):
+    """POST /api/profiles body: one timing template to save.
+
+    Value bounds are deliberately not pydantic constraints — the route
+    checks them and raises keyed 400s the SPA can translate; pydantic only
+    guards the JSON shapes (types).
+    """
+
+    name: str
+    timeout: float
+    concurrency: int
+
+
+class PolicyIn(BaseModel):
+    """The scan-restriction part of a ScanRequest: mode + CIDR lists."""
+
+    mode: str = "private"
+    allow: list[str] = Field(default_factory=list)
+    deny: list[str] = Field(default_factory=list)
+
+
+class ScanRequest(BaseModel):
+    """POST /api/scans and POST /api/scans/validate body.
+
+    Only JSON shapes are guarded here. Every semantic bound (timeout,
+    concurrency, policy lists, module names) is checked by the route, which
+    raises the keyed 400s the SPA translates — the same division of labour
+    as ProfileIn. `spec` is the one required field (a missing key leaves as
+    a 422 invalid_request with field "spec"); an empty `modules` stays
+    empty so the route's select_module error — the GUI's — is what a
+    module-less body hits.
+    """
+
+    spec: str
+    ports: list[str] | None = None
+    timeout: float = 2.0
+    concurrency: int = DEFAULT_CONCURRENCY
+    modules: list[str] = Field(default_factory=list)
+    policy: PolicyIn = Field(default_factory=PolicyIn)

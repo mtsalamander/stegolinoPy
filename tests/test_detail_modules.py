@@ -1,7 +1,7 @@
 """Tests for the detail modules: rdns, osfingerprint, discovery and the
 protocol probes (sshprobe, ntpprobe, quicprobe, wsprobe, dnsprobe, smtpprobe,
 ftpprobe, redisprobe, mqttprobe, modbusprobe, vncprobe, ldapprobe).
-Last updated: 2026-12-27 20:32
+Last updated: 2026-12-29 17:41
 
 What it is for:
     Unit-tests the pure protocol builders/parsers (NBNS query/response,
@@ -532,21 +532,16 @@ def test_discovery_module_skips_port_targets() -> None:
 
 def test_discovery_module_silence_is_not_an_error() -> None:
     """Probing a dead port yields no findings and never raises."""
-    stop = threading.Event()
-    try:
-        # Bind a UDP socket, read its port, then close it: the port is dead.
-        dead = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # A bound-but-never-read UDP socket keeps the port alive but silent for
+    # the whole test; releasing it would let another process claim the port.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dead:
         dead.bind((LOOPBACK, 0))
         dead_port = dead.getsockname()[1]
-        dead.close()
-
         module = DiscoveryModule()
         module.ssdp_port = dead_port
         module.mdns_port = dead_port
         module.nbns_port = dead_port
         assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
-    finally:
-        stop.set()
 
 
 def test_discovery_module_hostname_target_skips_mdns() -> None:
@@ -574,9 +569,9 @@ def test_discovery_registered_in_default_registry() -> None:
         "rdns", "osfingerprint", "discovery",
         "sshprobe", "ntpprobe", "quicprobe", "wsprobe", "dnsprobe",
         "smtpprobe", "ftpprobe", "redisprobe", "mqttprobe",
-        "modbusprobe", "vncprobe", "ldapprobe", "wol",
+        "modbusprobe", "vncprobe", "ldapprobe",
     } <= set(names)
-    assert len(names) == 24
+    assert len(names) == 23
 
 
 # ---------------------------------------------------------------------------
@@ -752,11 +747,8 @@ def test_sshprobe_module_skips_portless_target() -> None:
     assert _run_module(SshProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_sshprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(SshProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_sshprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(SshProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -794,18 +786,14 @@ def test_ntpprobe_module_skips_port_targets() -> None:
 
 
 def test_ntpprobe_module_silence_is_not_an_error() -> None:
-    stop = threading.Event()
-    try:
-        dead = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # A bound-but-never-read UDP socket keeps the port alive but silent for
+    # the whole test; releasing it would let another process claim the port.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dead:
         dead.bind((LOOPBACK, 0))
         dead_port = dead.getsockname()[1]
-        dead.close()
-
         module = NtpProbeModule()
         module.port = dead_port
         assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
-    finally:
-        stop.set()
 
 
 # ---------------------------------------------------------------------------
@@ -938,11 +926,8 @@ def test_wsprobe_module_skips_portless_target() -> None:
     assert _run_module(WsProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_wsprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(WsProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_wsprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(WsProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1004,18 +989,14 @@ def test_dnsprobe_module_skips_port_targets() -> None:
 
 
 def test_dnsprobe_module_silence_is_not_an_error() -> None:
-    stop = threading.Event()
-    try:
-        dead = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # A bound-but-never-read UDP socket keeps the port alive but silent for
+    # the whole test; releasing it would let another process claim the port.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dead:
         dead.bind((LOOPBACK, 0))
         dead_port = dead.getsockname()[1]
-        dead.close()
-
         module = DnsProbeModule()
         module.port = dead_port
         assert _run_module(module, Target(LOOPBACK), timeout=0.3) == []
-    finally:
-        stop.set()
 
 
 # ---------------------------------------------------------------------------
@@ -1085,11 +1066,8 @@ def test_smtpprobe_module_skips_portless_target() -> None:
     assert _run_module(SmtpProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_smtpprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(SmtpProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_smtpprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(SmtpProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1153,11 +1131,8 @@ def test_ftpprobe_module_skips_portless_target() -> None:
     assert _run_module(FtpProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_ftpprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(FtpProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_ftpprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(FtpProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1239,11 +1214,8 @@ def test_redisprobe_module_skips_portless_target() -> None:
     assert _run_module(RedisProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_redisprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(RedisProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_redisprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(RedisProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1325,11 +1297,8 @@ def test_mqttprobe_module_skips_portless_target() -> None:
     assert _run_module(MqttProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_mqttprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(MqttProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_mqttprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(MqttProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1414,11 +1383,8 @@ def test_modbusprobe_module_skips_portless_target() -> None:
     assert _run_module(ModbusProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_modbusprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(ModbusProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_modbusprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(ModbusProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1478,11 +1444,8 @@ def test_vncprobe_module_skips_portless_target() -> None:
     assert _run_module(VncProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_vncprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(VncProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_vncprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(VncProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1575,8 +1538,5 @@ def test_ldapprobe_module_skips_portless_target() -> None:
     assert _run_module(LdapProbeModule(), Target(LOOPBACK)) == []
 
 
-def test_ldapprobe_module_silent_on_closed_port() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        port = s.getsockname()[1]
-    assert _run_module(LdapProbeModule(), Target(LOOPBACK, port), timeout=0.3) == []
+def test_ldapprobe_module_silent_on_closed_port(closed_port: int) -> None:
+    assert _run_module(LdapProbeModule(), Target(LOOPBACK, closed_port), timeout=0.3) == []

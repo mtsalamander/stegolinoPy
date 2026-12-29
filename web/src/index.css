@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/*
+ * The web palette mirrors gui_theme._DARK_PALETTE so both front ends read
+ * as one product. Every token below becomes a Tailwind utility (bg-canvas,
+ * border-edge, text-sev-high, ...) via the v4 @theme mechanism.
+ */
+@theme {
+  --color-canvas: #0f172a;
+  --color-card: #1e293b;
+  --color-edge: #334155;
+  --color-ink: #e2e8f0;
+  --color-muted: #94a3b8;
+  --color-accent: #6366f1;
+  --color-accent-bright: #818cf8;
+  --color-accent-soft: #312e81;
+  --color-beam: #22d3ee;
+  --color-danger: #f43f5e;
+  --color-sev-info: #4ade80;
+  --color-sev-low: #fbbf24;
+  --color-sev-medium: #fb923c;
+  --color-sev-high: #f87171;
+  --color-sev-info-tint: #052e16;
+  --color-sev-low-tint: #451a03;
+  --color-sev-medium-tint: #431407;
+  --color-sev-high-tint: #450a0a;
+}
+
+html {
+  background-color: var(--color-canvas);
+  color-scheme: dark;
+}

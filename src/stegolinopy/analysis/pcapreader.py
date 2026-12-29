@@ -1,5 +1,5 @@
 """PCAP (libpcap) reader: turns captured files into typed records.
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-29 19:26
 
 What it is for:
     The reading twin of output/pcap.py: parses classic libpcap files (magic
@@ -22,9 +22,12 @@ Flow:
 Scope:
     Classic libpcap only: nanosecond timestamps (magic 0xa1b23c4d), pcap-ng
     (0x0a0d0d0a) and non-Ethernet linktypes are rejected with ValueError.
-    TCP reassembly is best effort: segments are placed at their wire sequence
-    numbers, so gaps become zero-filled holes and the stream starts at the
-    first observed sequence number (0 for files written by output/pcap.py).
+    TCP reassembly is best effort and memory-bounded: every stream is
+    anchored at its first observed sequence number (0 for files written by
+    output/pcap.py), gaps become zero-filled holes only while the shared
+    _MAX_ZERO_FILL budget lasts, and segments below the anchor or beyond the
+    budget are dropped — a crafted file cannot inflate memory through huge
+    sequence numbers.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -71,6 +74,11 @@ ConversationKey: TypeAlias = tuple[int, tuple[str, int], tuple[str, int]]
 #: TCP stream key: one entry per wire direction (src_ip, dst_ip, src, dst port).
 StreamKey: TypeAlias = tuple[str, str, int, int]
 
+#: Zero-fill budget shared by all streams of one read_pcap() call. Reassembled
+#: bytes feed display-only captures, so a segment whose hole exceeds the budget
+#: is dropped rather than materialising gigabytes of zeros from a crafted seq.
+_MAX_ZERO_FILL = 32 * 1024 * 1024
+
 
 @dataclass(slots=True)
 class PcapPacket:
@@ -95,7 +103,6 @@ class PcapPacket:
     src_port: int | None = None
     dst_port: int | None = None
     tcp_seq: int | None = None
-    tcp_flags: int | None = None
     icmp_type: int | None = None
     icmp_code: int | None = None
     ip_checksum_ok: bool | None = None
@@ -217,7 +224,7 @@ def read_pcap(data: bytes) -> PcapFile:
     if linktype != _DLT_EN10MB:
         raise ValueError(f"unsupported linktype {linktype} (only DLT_EN10MB=1 Ethernet is supported)")
     result = PcapFile(version=(vmaj, vmin), snaplen=snaplen, linktype=linktype)
-    streams: dict[StreamKey, bytearray] = {}
+    streams: dict[StreamKey, _TcpStream] = {}
     pos = _GLOBAL_HEADER_LEN
     index = 0
     while pos < len(data):
@@ -234,7 +241,7 @@ def read_pcap(data: bytes) -> PcapFile:
         result.packets.append(_dissect_frame(frame, index, ts_sec, ts_usec, incl_len, orig_len))
         index += 1
     _index_conversations(result, streams)
-    result.tcp_streams = {key: bytes(buf) for key, buf in streams.items()}
+    result.tcp_streams = {key: bytes(stream.buf) for key, stream in streams.items()}
     return result
 
 
@@ -284,7 +291,6 @@ def _dissect_ipv4(pkt: PcapPacket, frame: bytes) -> None:
         pkt.src_port, pkt.dst_port = struct.unpack("!HH", frame[tstart : tstart + 4])
         data_offset = max((frame[tstart + 12] >> 4) * 4, 20)
         pkt.tcp_seq = struct.unpack("!I", frame[tstart + 4 : tstart + 8])[0]
-        pkt.tcp_flags = frame[tstart + 13]
         pkt.payload = frame[min(tstart + data_offset, datagram_end) : datagram_end]
     elif proto == _UDP_PROTO and datagram_end - tstart >= 8:
         pkt.src_port, pkt.dst_port = struct.unpack("!HH", frame[tstart : tstart + 4])
@@ -324,8 +330,9 @@ def _conversation_key(src_ip: str, dst_ip: str, proto: int, src_port: int, dst_p
     return (proto, a, b)
 
 
-def _index_conversations(result: PcapFile, streams: dict[StreamKey, bytearray]) -> None:
+def _index_conversations(result: PcapFile, streams: dict[StreamKey, _TcpStream]) -> None:
     """Group packets into conversations and reassemble TCP streams."""
+    budget = _MAX_ZERO_FILL
     for pkt in result.packets:
         key = _packet_key(pkt)
         if key is None:
@@ -342,21 +349,43 @@ def _index_conversations(result: PcapFile, streams: dict[StreamKey, bytearray]) 
         conv.first_ts = ts if conv.first_ts is None else min(conv.first_ts, ts)
         conv.last_ts = ts if conv.last_ts is None else max(conv.last_ts, ts)
         if pkt.proto == _TCP_PROTO:
-            _record_segment(streams, pkt)
+            budget = _record_segment(streams, budget, pkt)
 
 
-def _record_segment(streams: dict[StreamKey, bytearray], pkt: PcapPacket) -> None:
-    """Place one TCP segment at its wire sequence number (best effort)."""
+@dataclass(slots=True)
+class _TcpStream:
+    """Reassembly state of one wire direction: anchor plus placed buffer."""
+
+    base: int | None = None
+    buf: bytearray = field(default_factory=bytearray)
+
+
+def _record_segment(streams: dict[StreamKey, _TcpStream], budget: int, pkt: PcapPacket) -> int:
+    """Place one TCP segment relative to its stream's anchor (best effort).
+
+    The first segment anchors the stream at offset 0; a later segment may
+    open a zero-filled hole only while the shared budget lasts. Segments
+    below the anchor are dropped. Returns the remaining budget.
+    """
     if pkt.src_ip is None or pkt.dst_ip is None or pkt.src_port is None or pkt.dst_port is None:
-        return
+        return budget
     if pkt.tcp_seq is None:
-        return
+        return budget
     key = (pkt.src_ip, pkt.dst_ip, pkt.src_port, pkt.dst_port)
-    buf = streams.get(key)
-    if buf is None:
-        buf = bytearray()
-        streams[key] = buf
-    end = pkt.tcp_seq + len(pkt.payload)
-    if end > len(buf):
-        buf.extend(b"\x00" * (end - len(buf)))  # gap: zero-filled hole
-    buf[pkt.tcp_seq : end] = pkt.payload
+    stream = streams.get(key)
+    if stream is None:
+        stream = _TcpStream()
+        streams[key] = stream
+    base = pkt.tcp_seq if stream.base is None else stream.base
+    stream.base = base
+    offset = pkt.tcp_seq - base
+    if offset < 0:
+        return budget  # reordering below the anchor: dropped
+    if offset > len(stream.buf):
+        hole = offset - len(stream.buf)
+        if hole > budget:
+            return budget  # hole beyond the shared budget: segment dropped
+        stream.buf.extend(b"\x00" * hole)
+        budget -= hole
+    stream.buf[offset : offset + len(pkt.payload)] = pkt.payload
+    return budget

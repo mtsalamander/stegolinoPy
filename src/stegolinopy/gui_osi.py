@@ -1,5 +1,5 @@
 """OSI model window: interactive 7-layer view of stegolinopy's protocols.
-Last updated: 2026-12-20 18:05
+Last updated: 2026-12-29 18:55
 
 What it is for:
     A standalone teaching window: the ISO/OSI model rendered as seven
@@ -28,23 +28,19 @@ from tkinter import ttk
 from typing import Any
 
 from stegolinopy import gui_theme
-from stegolinopy.analysis.osi_model import LAYER_MAP, OSI_LAYERS, OsiLayer
-from stegolinopy.core.models import Finding
+from stegolinopy.analysis.osi_model import (
+    LAYER_MAP,
+    entry_name,
+    entry_note,
+    layer_name,
+    layer_role,
+)
+from stegolinopy.core.models import OSI_LAYERS, Finding, OsiLayer
 from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme
 from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
 ctk = gui_theme.ctk
-
-
-def _layer_name(number: int) -> str:
-    key = f"osi.layer.{number}.name"
-    return tr(key)
-
-
-def _layer_role(number: int) -> str:
-    key = f"osi.layer.{number}.role"
-    return tr(key)
 
 
 #: Emoji glyph per OSI layer number (7 -> 1, top-down).
@@ -61,9 +57,10 @@ _LAYER_ICON = {
 #: Fill colors for the layer buttons: "idle" (no findings at this layer),
 #: "has findings", "selected". Selected wins over findings; findings win
 #: over idle. Idle uses the palette ROW_HOVER tint so it flips with the
-#: theme; findings/selected use fixed amber/accent so they stay readable
-#: in both palettes.
+#: theme; the findings fill is a fixed amber whose text color is picked
+#: per theme so it stays AA-readable in both palettes.
 _BUTTON_FILL_FINDINGS = "#fde68a"  # amber-200: something was found here
+_BUTTON_TEXT_FINDINGS_DARK = "#422006"  # amber-950: AA-readable text on the fill
 
 
 class OsIModelWindow(tk.Toplevel):
@@ -131,7 +128,7 @@ class OsIModelWindow(tk.Toplevel):
         self._tip_label.configure(text=tr("osi_tip"))
         for number, btn in self._layer_buttons.items():
             btn.configure(text=tr("osi_layer_line", number=number,
-                                    name=f"{_LAYER_ICON.get(number, '')} {_layer_name(number)}".strip()))
+                                    name=f"{_LAYER_ICON.get(number, '')} {layer_name(number)}".strip()))
         self._render_detail(self._selected)
 
     def _on_theme_changed(self) -> None:
@@ -170,7 +167,7 @@ class OsIModelWindow(tk.Toplevel):
         self._layer_buttons: dict[int, Any] = {}
         for layer in OSI_LAYERS:
             text = tr("osi_layer_line", number=layer.number,
-                      name=f"{_LAYER_ICON.get(layer.number, '')} {_layer_name(layer.number)}".strip())
+                      name=f"{_LAYER_ICON.get(layer.number, '')} {layer_name(layer.number)}".strip())
             if ctk is not None:
                 btn: Any = ctk.CTkButton(
                     layer_frame,
@@ -233,7 +230,8 @@ class OsIModelWindow(tk.Toplevel):
             if number == selected_number:
                 fill, fg = gui_theme.ACCENT, gui_theme.ACCENT_TEXT
             elif has_findings:
-                fill, fg = _BUTTON_FILL_FINDINGS, gui_theme.TEXT
+                fill = _BUTTON_FILL_FINDINGS
+                fg = _BUTTON_TEXT_FINDINGS_DARK if gui_theme.is_dark() else gui_theme.TEXT
             else:
                 fill, fg = gui_theme.ROW_HOVER, gui_theme.TEXT
             btn.configure(fg_color=fill, text_color=fg)
@@ -253,12 +251,12 @@ class OsIModelWindow(tk.Toplevel):
         self._detail.delete("1.0", "end")
         self._detail.insert(
             "1.0",
-            tr("osi_help_layer", number=layer.number, name=_layer_name(layer.number),
-              role=_layer_role(layer.number)) + "\n\n",
+            tr("osi_help_layer", number=layer.number, name=layer_name(layer.number),
+              role=layer_role(layer.number)) + "\n\n",
         )
         if entries:
             for entry in entries:
-                self._detail.insert("end", f"  • {entry.name}\n      {entry.note}\n")
+                self._detail.insert("end", f"  • {entry_name(entry)}\n      {entry_note(entry)}\n")
         else:
             self._detail.insert("end", tr("osi_no_components"))
         self._insert_findings(layer.number)

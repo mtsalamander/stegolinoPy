@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "Comma-separated hosts/CIDRs to scan"
+        description: "Single target: host, CIDR or range spec (e.g. 127.0.0.1 or 10.0.0.0/24)"
         required: false
         default: "127.0.0.1"
       ports:
@@ -42,10 +42,9 @@ jobs:
           NP_TARGETS: ${{ github.event.inputs.targets || '127.0.0.1' }}
           NP_PORTS: ${{ github.event.inputs.ports || '22,80,443' }}
         run: |
-          # The input is documented as comma-separated; the CLI takes hosts as
-          # separate positional arguments, so normalize commas to spaces first.
-          NP_TARGETS="${NP_TARGETS//,/ }"
-          python -m stegolinopy.cli $NP_TARGETS -p $NP_PORTS \
+          # The CLI takes exactly one range spec (host, CIDR or a-b range);
+          # ports keep the comma-separated list syntax of -p.
+          python -m stegolinopy.cli "$NP_TARGETS" -p "$NP_PORTS" \
             --format json --timeout 3 --concurrency 16 \
             > scan-results.json
 

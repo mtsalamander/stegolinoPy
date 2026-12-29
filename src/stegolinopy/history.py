@@ -1,5 +1,5 @@
 """Scan history persistence (sqlite3) and scan-to-scan diff.
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-29 18:18
 
 What it is for:
     Every completed scan is recorded in a small sqlite3 database so the GUI
@@ -13,7 +13,7 @@ Flow:
     list_scans() returns the newest runs; load_findings() reconstructs the
     Finding objects; delete_scan() removes a run; scan_exists() checks
     whether an id is recorded; diff() compares two runs by finding identity
-    (module, host, port, severity, summary).
+    (module, host, port, severity, key).
 
 Threading:
     One connection (check_same_thread=False) guarded by a threading.Lock —
@@ -23,8 +23,11 @@ Threading:
 Scope:
     Finding data is stored as JSON; capture bytes and frames are NOT
     persisted (history is for comparison, not for re-analysis). The diff
-    identity uses the summary string, which is translated at scan time —
-    diffing scans taken in different languages reports spurious changes.
+    identity is language- and run-variance-neutral: it uses the
+    machine-readable Finding.key, never the translated summary. Databases
+    from before the key column existed are migrated on open. The database
+    file is tightened to 0600 on every open, and the app's own directory to
+    0700 — recorded scans are recon data.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -35,6 +38,7 @@ Scope:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -45,6 +49,8 @@ from pathlib import Path
 from typing import cast
 
 from stegolinopy.core.models import Finding, ScanReport, Severity, Target
+
+logger = logging.getLogger(__name__)
 
 #: Environment variable that redirects the history database (tests, portables).
 ENV_DB = "STEGOLINOPYPY_HISTORY_DB"
@@ -68,6 +74,7 @@ CREATE TABLE IF NOT EXISTS findings (
     host TEXT NOT NULL,
     port INTEGER,
     summary TEXT NOT NULL,
+    key TEXT NOT NULL DEFAULT '',
     data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS findings_scan_id ON findings(scan_id);
@@ -102,13 +109,20 @@ class ScanDiff:
 
 
 def _identity(finding: Finding) -> tuple[str, str, int | None, str, str]:
-    """The diff identity of a finding: everything stable enough to compare."""
+    """The diff identity of a finding: language- and run-variance-neutral.
+
+    The translated summary is deliberately NOT part of it — it varies with
+    UI language and with run-specific values (latency, counts), so comparing
+    it would report spurious changes on every re-scan. The machine-readable
+    key tells apart detections that share module/host/port/severity (e.g.
+    two CVEs); modules without one emit at most one kind per target.
+    """
     return (
         finding.module,
         finding.target.host,
         finding.target.port,
         finding.severity,
-        finding.summary,
+        finding.key,
     )
 
 
@@ -138,12 +152,36 @@ class HistoryStore:
         return self._path
 
     def _connect(self) -> sqlite3.Connection:
-        if str(self._path) != ":memory:":
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+        persistent = str(self._path) != ":memory:"
+        if persistent:
+            parent = self._path.parent
+            created = not parent.is_dir()
+            parent.mkdir(parents=True, exist_ok=True)
+            # The app's own directory — and any directory we create for it —
+            # is owner-only from birth; a pre-existing user-chosen directory
+            # is left alone so we never lock out someone else's layout.
+            if created or parent == Path.home() / ".stegolinopy":
+                try:
+                    os.chmod(parent, 0o700)
+                except OSError as exc:
+                    logger.warning("history: could not tighten directory permissions: %s", exc)
         conn = sqlite3.connect(str(self._path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.executescript(_SCHEMA)
+        # Databases created before the key column existed get it added; their
+        # rows then diff on key='' exactly like unkeyed modules.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(findings)")}
+        if "key" not in columns:
+            conn.execute("ALTER TABLE findings ADD COLUMN key TEXT NOT NULL DEFAULT ''")
         conn.commit()
+        if persistent:
+            # Recorded scans are recon data (hosts, ports, banners): tighten
+            # the file on every open, so databases left loose by an earlier
+            # version get fixed too.
+            try:
+                os.chmod(self._path, 0o600)
+            except OSError as exc:
+                logger.warning("history: could not tighten database permissions: %s", exc)
         return conn
 
     def record(self, report: ScanReport, started_at: float | None = None) -> int:
@@ -158,8 +196,8 @@ class HistoryStore:
             )
             scan_id = int(cur.lastrowid or 0)
             self._conn.executemany(
-                "INSERT INTO findings (scan_id, module, severity, host, port, summary, data_json)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO findings (scan_id, module, severity, host, port, summary, key, data_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         scan_id,
@@ -168,6 +206,7 @@ class HistoryStore:
                         finding.target.host,
                         finding.target.port,
                         finding.summary,
+                        finding.key,
                         json.dumps(finding.data, sort_keys=True),
                     )
                     for finding in report.findings
@@ -199,7 +238,7 @@ class HistoryStore:
         """Reconstruct the findings of one scan (capture/frames are not stored)."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT module, severity, host, port, summary, data_json"
+                "SELECT module, severity, host, port, summary, key, data_json"
                 " FROM findings WHERE scan_id = ? ORDER BY id",
                 (scan_id,),
             ).fetchall()
@@ -209,6 +248,7 @@ class HistoryStore:
                 target=Target(host=row["host"], port=row["port"]),
                 severity=cast(Severity, row["severity"]),
                 summary=row["summary"],
+                key=row["key"],
                 data=json.loads(row["data_json"]),
             )
             for row in rows
@@ -232,7 +272,7 @@ class HistoryStore:
     def diff(self, old_scan_id: int, new_scan_id: int) -> ScanDiff:
         """Compare two runs: what appeared in the new one, what vanished.
 
-        Identity is (module, host, port, severity, summary) with multiplicity:
+        Identity is (module, host, port, severity, key) with multiplicity:
         a finding that occurs three times in the new run but once in the old
         one counts as two "new" findings.
         """

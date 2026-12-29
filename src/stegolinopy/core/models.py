@@ -1,5 +1,5 @@
-"""Typed scan result objects: Target, Finding, ScanReport, ScanContext.
-Last updated: 2026-12-28 22:10
+"""Typed scan result objects: Target, Finding, ScanReport, ScanContext, OsiLayer.
+Last updated: 2026-12-29 18:55
 
 What it is for:
     The data model of the whole system, defined once and shared by every
@@ -12,6 +12,8 @@ Flow:
     ScanReport: aggregates targets + findings for a run; to_json() for export.
     ScanContext: per-run shared state (timeout, SSL context, cooperative
         cancellation) passed to every module's run().
+    OsiLayer / OSI_LAYERS / osi_layer_for(): the canonical 7-layer registry
+        and the module -> layer mapping that tags each Finding.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -25,10 +27,7 @@ import asyncio
 import json
 import ssl
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
-
-if TYPE_CHECKING:
-    from stegolinopy.analysis.osi_model import OsiLayer
+from typing import Any, Literal
 
 Severity = Literal["info", "low", "medium", "high"]
 
@@ -61,6 +60,11 @@ class Finding:
     """A single observation produced by a module for a target.
 
     severity: one of the Severity literal values ("info"|"low"|"medium"|"high")
+    key: stable machine-readable code naming the detection kind (e.g. the CVE
+        id); modules that can report several distinct kinds on the same
+        (module, target, severity) tuple set one. The history diff compares
+        findings on it — never on the translated, run-variable summary.
+        Empty for modules that emit at most one kind per target.
     data must be JSON-serializable.
     capture: raw bytes transferred (optional), analyzed by the GUI.
     frames: per-direction segment records (direction, size), optional.
@@ -70,6 +74,7 @@ class Finding:
     target: Target
     severity: Severity
     summary: str
+    key: str = ""
     data: dict[str, Any] = field(default_factory=dict)
     capture: bytes | None = None
     frames: list[tuple[str, int]] = field(default_factory=list)
@@ -88,8 +93,6 @@ class Finding:
 
     def osi_layer(self) -> OsiLayer | None:
         """The OSI layer this finding was observed at (None for custom modules)."""
-        from stegolinopy.analysis.osi_model import osi_layer_for
-
         return osi_layer_for(self.module)
 
 
@@ -141,3 +144,72 @@ class ScanContext:
         """Raise CancelledError if the scan was cancelled. Modules call this in loops."""
         if self._cancelled:
             raise asyncio.CancelledError()
+
+
+@dataclass(frozen=True, slots=True)
+class OsiLayer:
+    """One ISO/OSI layer with its number, name, and plain-language role."""
+
+    number: int  # 7 (application) down to 1 (physical)
+    name: str
+    role: str
+
+
+# Layers ordered top-down (7 -> 1), the way people usually draw them.
+# analysis/osi_model.py builds its teaching table on these numbers.
+OSI_LAYERS: list[OsiLayer] = [
+    OsiLayer(7, "Application", "Network applications and protocols (HTTP, DNS, SSH, SNMP, TLS handshake content)"),
+    OsiLayer(6, "Presentation", "Data representation: encryption, compression, syntax (TLS records, ASN.1/BER)"),
+    OsiLayer(5, "Session", "Session control between applications (TLS session resumption, NetBIOS session service)"),
+    OsiLayer(4, "Transport", "End-to-end delivery: TCP (reliable, ordered) and UDP (best-effort)"),
+    OsiLayer(3, "Network", "Addressing and routing: IP, ICMP, CIDR subnets, NAT"),
+    OsiLayer(2, "Data Link", "Frame delivery on one link: Ethernet, MAC addresses, ARP, VLAN"),
+    OsiLayer(1, "Physical", "Bits on the wire: cables, radio, hubs, signal levels"),
+]
+
+
+# Module name -> OSI layer number. Explicit table: fuzzy substring matching
+# over the analysis table is ambiguous (e.g. "snmp" also appears in an L6
+# note). Each module probes exactly one protocol, so one layer is the right
+# answer.
+_MODULE_LAYER: dict[str, int] = {
+    "portscan": 4,    # TCP connection attempts -> Transport
+    "banner": 7,       # application banner strings -> Application
+    "httpprobe": 7,    # HTTP -> Application
+    "tlsprobe": 7,     # TLS handshake content -> Application (records span L6/L4)
+    "icmp": 3,         # IP diagnostics -> Network
+    "snmp": 7,         # SNMP application protocol -> Application
+    "arpscan": 2,      # ARP/MAC -> Data Link
+    "cve": 7,           # CVE lookup over banners/HTTP -> Application
+    "rdns": 7,          # DNS name resolution (PTR/A) -> Application
+    "osfingerprint": 3, # OS guess from TTL/banner -> Network heuristics
+    "discovery": 7,     # SSDP/mDNS/NetBIOS probes -> Application
+    "sshprobe": 7,      # SSH banner + KEXINIT -> Application
+    "ntpprobe": 7,      # NTP mode/stratum analysis -> Application
+    "quicprobe": 7,     # QUIC long-header fields -> Application
+    "wsprobe": 7,       # WebSocket upgrade handshake -> Application
+    "dnsprobe": 7,      # DNS query/response analysis -> Application
+    "smtpprobe": 7,     # SMTP greeting + EHLO -> Application
+    "ftpprobe": 7,      # FTP greeting + SYST -> Application
+    "redisprobe": 7,     # Redis PING + INFO -> Application
+    "mqttprobe": 7,      # MQTT CONNECT + CONNACK -> Application
+    "modbusprobe": 7,   # Modbus TCP MBAP/PDU -> Application
+    "vncprobe": 7,       # VNC RFB greeting + security types -> Application
+    "ldapprobe": 7,      # LDAP BindRequest/Response -> Application
+    "wol": 2,         # WoL magic packet broadcast -> Data Link
+}
+
+
+def osi_layer_for(module: str) -> OsiLayer | None:
+    """The OSI layer a scan module's findings live at (None when unmapped).
+
+    Used to tag every Finding with its layer number/name, so results can
+    be grouped/filtered by where in the protocol stack they were observed.
+    """
+    if module not in _MODULE_LAYER:
+        return None
+    number = _MODULE_LAYER[module]
+    for layer in OSI_LAYERS:
+        if layer.number == number:
+            return layer
+    return None

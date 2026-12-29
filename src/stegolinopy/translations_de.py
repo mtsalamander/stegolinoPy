@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 20:37
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -85,6 +85,7 @@ TABLE: dict[str, str] = {
         "oder unerwünscht sein. Fahre nur fort, wenn du eine ausdrückliche Erlaubnis hast.\n\n"
         "Fortfahren?"
     ),
+    "clear_confirm": "Alle {n} Befunde aus der Ansicht löschen? Der Scanverlauf bleibt erhalten.",
     "blocked_by_policy": "Durch Scan-Einschränkungspolicy blockiert ({policy}):\n{reason}",
     "blocked_hint": (
         "Wechsle denrestrict-Modus (Nur privat / Nur öffentlich / Beliebig) "
@@ -214,6 +215,9 @@ TABLE: dict[str, str] = {
         "Ungültiger Bereich {spec!r}: bitte einen Von-Bis-Bereich (10.0.0.1-10.0.0.50), "
         "ein CIDR (10.0.0.0/24) oder eine einzelne IP eingeben."
     ),
+    "range_too_large": (
+        "Bereich {spec!r} ist zu groß: Ein Bereich darf höchstens {cap} Adressen abdecken."
+    ),
     "pytest_not_found": "pytest ist nicht installiert oder nicht im PATH",
     "json": "JSON",
     "all_files": "Alle Dateien",
@@ -231,7 +235,10 @@ TABLE: dict[str, str] = {
     "summary": "Zusammenfassung",
     # --- CLI ---
     "cli_description": "Netzwerk-Scanner mit modularer Architektur",
-    "cli_range_help": "Zu scannder Bereich: Von-Bis (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) oder einzelne IP",
+    "cli_range_help": (
+        "Zu scannder Bereich: Von-Bis (10.0.0.1-10.0.0.50), CIDR (10.0.0.0/24) "
+        "oder einzelne IP (max. 65.536 Adressen)"
+    ),
     "cli_ports_help": "zu scannende Ports (z. B. 80 443 1-1024)",
     "cli_timeout_help": "Timeout in Sekunden",
     "cli_concurrency_help": "Max gleichzeitige Verbindungen",
@@ -239,6 +246,10 @@ TABLE: dict[str, str] = {
     "cli_self_test_help": "Einen lokalen Loopback-Server scannen",
     "cli_osi_model_help": "Die ISO/OSI-7-Schichten-Zuordnung von stegolinopy ausgeben und beenden",
     "cli_analyze_pcap_help": "Eine klassische libpcap-Mitschnittdatei analysieren anstelle eines Scans",
+    "cli_wake_help": (
+        "Wake-on-LAN-Magic-Pakete an diese MAC-Adressen senden und beenden — das "
+        "explizite Opt-in zum Wecken; nur MAC-Literale (3c:22:fb:00:11:22), kein Scan"
+    ),
     "cli_verbose_help": "Ausführliche Logging-Ausgabe",
     "cli_scan_range_help": (
         "Welche IP-Bereiche gescannt werden dürfen: private (Standard, nur RFC 1918 + "
@@ -257,6 +268,11 @@ TABLE: dict[str, str] = {
     "no_targets_parsed_err": "Keine Ziele geparst",
     "invalid_port_range": "ungültiger Portbereich: {spec!r}",
     "invalid_port": "ungültiger Port: {port}",
+    "invalid_mac": "ungültige MAC-Adresse: {mac}",
+    "wake_send_failed": (
+        "Wake-on-LAN-Paket für {mac} konnte nicht gesendet werden — "
+        "Details im Log"
+    ),
     "unknown_restriction_mode": "unbekannter Restrict-Modus: {mode!r}",
     "denied_by_deny_list": "durch explizite Deny-Liste blockiert ({net})",
     "not_private_range": "kein privater/reservierter Bereich (Modus 'private')",
@@ -488,8 +504,9 @@ TABLE: dict[str, str] = {
     "help.wol": (
         "Kann dieser Host aus dem Ruhezustand geweckt werden? Sendet das "
         "Wake-on-LAN-Magic-Packet (6×0xFF + MAC×16, dreimal) an die Broadcast-Adresse. "
-        "Ziel: eine MAC-Adresse (3c:22:fb:00:11:22) oder eine IP aus dem OS-ARP-Cache. "
-        "Fire-and-Forget — keine Antwort erwartet."
+        "Ziel: eine MAC-Adresse (3c:22:fb:00:11:22) — alles andere wird übersprungen. "
+        "Das Wecken ist ein explizites Opt-in (CLI: --wake), nie Teil eines normalen "
+        "Scans. Fire-and-Forget — keine Antwort erwartet."
     ),
     "help.custom": "eigenes Modul (keine integrierte Erklärung)",
     # --- control tooltips ---
@@ -836,7 +853,8 @@ TABLE: dict[str, str] = {
     # --- input-field help tooltips (hover over the entry widgets) ---
     "help.range_input": (
         "Zielbereich: eine einzelne IP (10.0.0.1), ein Von-Bis-Bereich (10.0.0.1-10.0.0.50) "
-        "oder ein CIDR-Netzwerk (10.0.0.0/24). IPv4 und IPv6; Hostnamen werden nicht akzeptiert."
+        "oder ein CIDR-Netzwerk (10.0.0.0/24). IPv4 und IPv6; Hostnamen werden nicht "
+        "akzeptiert; ein Bereich deckt höchstens 65.536 Adressen ab."
     ),
     "help.ports_input": (
         "Zu scannde Ports: einzelne Ports und Bereiche, kommagetrennt "
@@ -938,6 +956,21 @@ TABLE: dict[str, str] = {
     "osi_layer_line": "L{number} {name}",
     "preset_help_line": "{name}: {text}",
     "more_targets": "... ({count} gesamt)",
+    # --- web app ---
+    "invalid_request": "Ungültige Anfrage — {field}: {reason}",
+    "not_found": "Nicht gefunden",
+    "web_static_missing": (
+        "Die gebaute Web-Oberfläche fehlt (gesucht in {static_dir}). "
+        "Erstellen mit: cd web && npm install && npm run build"
+    ),
+    "web_too_many_scans": "Es laufen bereits zu viele Scans gleichzeitig (maximal {max}).",
+    "web_unknown_module": "Unbekanntes Modul: {name}.",
+    "web_ws_reconnecting": "Verbindung verloren — Neuverbindung…",
+    "web_scan_cancelled": "Scan abgebrochen",
+    "web_proceed": "Fortfahren",
+    "web_cancel": "Abbrechen",
+    "web_hexdump": "Hexdump",
+    "web_close": "Schließen",
 }
 
 register_language("de", TABLE)

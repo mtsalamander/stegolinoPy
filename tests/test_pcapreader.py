@@ -1,12 +1,12 @@
 """Tests for the classic-libpcap reader (analysis/pcapreader.py).
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-29 16:58
 
 What it is for:
     Round-trips the writer's output (output/pcap.py) through read_pcap(),
-    pins the conversation/reassembly semantics (canonical keys, zero-filled
-    gaps, wire-sequence placement), and proves the documented ValueError
-    contract on malformed input (bad magic, nanosecond/pcap-ng signatures,
-    truncated records, unsupported version/linktype).
+    pins the conversation/reassembly semantics (canonical keys, anchored
+    placement, budget-bounded zero-filled gaps), and proves the documented
+    ValueError contract on malformed input (bad magic, nanosecond/pcap-ng
+    signatures, truncated records, unsupported version/linktype).
 
 Flow:
     Synthetic findings are serialised with findings_to_pcap() and read back;
@@ -30,7 +30,7 @@ import zlib
 
 import pytest
 
-from stegolinopy.analysis.pcapreader import PcapFile, read_pcap
+from stegolinopy.analysis.pcapreader import _MAX_ZERO_FILL, PcapFile, read_pcap
 from stegolinopy.core.models import Finding, Target
 from stegolinopy.output.pcap import findings_to_pcap
 
@@ -362,6 +362,40 @@ def test_tcp_syn_only_conversation_has_no_capture() -> None:
     findings = parsed.to_findings()
     assert len(findings) == 1
     assert findings[0].capture is None  # empty stream collapses to None
+
+
+def test_tcp_stream_anchors_at_the_first_observed_sequence() -> None:
+    """A mid-stream capture starts at its first seq — no leading zero-fill."""
+    frame = _eth(_ipv4(6, "10.0.0.1", "10.0.0.2", _tcp(1111, 2222, 0xFFF00000, b"hi")))
+    parsed = read_pcap(_pcap_file([frame]))
+    stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]
+    assert stream == b"hi"
+
+
+def test_tcp_hole_beyond_the_budget_drops_the_segment() -> None:
+    """A crafted sequence jump past the zero-fill budget is dropped."""
+
+    def seg(seq: int, payload: bytes) -> bytes:
+        return _eth(_ipv4(6, "10.0.0.1", "10.0.0.2", _tcp(1111, 2222, seq, payload)))
+
+    frames = [seg(0, b"A"), seg(_MAX_ZERO_FILL + 64, b"B")]
+    parsed = read_pcap(_pcap_file(frames))
+    stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]
+    assert stream == b"A"
+    conv = next(iter(parsed.conversations.values()))
+    assert conv.packets == 2  # the dropped segment still counts as observed
+
+
+def test_tcp_segment_below_the_anchor_is_dropped() -> None:
+    """Reordering below the first sequence number cannot be placed."""
+
+    def seg(seq: int, payload: bytes) -> bytes:
+        return _eth(_ipv4(6, "10.0.0.1", "10.0.0.2", _tcp(1111, 2222, seq, payload)))
+
+    frames = [seg(100, b"B"), seg(0, b"A")]
+    parsed = read_pcap(_pcap_file(frames))
+    stream = parsed.tcp_streams[("10.0.0.1", "10.0.0.2", 1111, 2222)]
+    assert stream == b"B"
 
 
 def test_unknown_ip_protocol_payload_is_the_datagram_body() -> None:

@@ -1,5 +1,5 @@
 """Operating-system fingerprinting: IP TTL heuristic + banner patterns.
-Last updated: 2026-12-25 00:53
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Guesses the OS family running on a target host from two independent
@@ -40,17 +40,11 @@ import time
 
 from stegolinopy.core.models import Finding, ScanContext, Target
 from stegolinopy.core.module import ScanModule
+from stegolinopy.core.netio import PROBE_TIMEOUT_FACTOR
 from stegolinopy.i18n import tr
 from stegolinopy.modules.icmp import build_echo_request
 
 logger = logging.getLogger(__name__)
-
-#: Fraction of the scan timeout the probes may spend waiting for replies.
-#: The module must finish strictly BEFORE the runner's budget (ctx.timeout),
-#: otherwise the runner cancels it and the finding is lost; a silent TTL or
-#: banner probe must not veto the other signals. 20% headroom absorbs the
-#: scheduling overhead.
-_PROBE_TIMEOUT_FACTOR = 0.8
 
 #: Well-known ports whose banners reveal OS details (see the module help text).
 _DEFAULT_BANNER_PORTS: tuple[int, ...] = (21, 22, 23, 25, 80, 110, 143)
@@ -208,8 +202,8 @@ class OsFingerprintModule(ScanModule):
         if target.port is not None:
             return []  # OS belongs to hosts, not ports
 
-        # Probe waits stay inside the runner's budget (see _PROBE_TIMEOUT_FACTOR).
-        timeout = max(ctx.timeout * _PROBE_TIMEOUT_FACTOR, 0.05)
+        # Probe waits stay inside the runner's budget (see PROBE_TIMEOUT_FACTOR).
+        timeout = max(ctx.timeout * PROBE_TIMEOUT_FACTOR, 0.05)
         ident = os.getpid() & 0xFFFF
 
         # TTL probe only when the platform can actually deliver echo replies.

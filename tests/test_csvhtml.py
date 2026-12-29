@@ -1,10 +1,11 @@
 """Tests for the CSV/HTML report export (output/csvhtml.py).
-Last updated: 2026-12-25 23:55
+Last updated: 2026-12-29 16:52
 
 What it is for:
     Regression coverage for the two portable export shapes: CSV parses back
     with the stdlib csv reader (round trip against the finding model),
-    HTML parses back with html.parser, both escape hostile content, and an
+    HTML parses back with html.parser, both escape hostile content, formula-
+    leading CSV cells are apostrophe-prefixed (HTML cells are not), and an
     unknown severity raises ValueError instead of being silently rendered.
 
 Flow:
@@ -62,6 +63,19 @@ def test_csv_escapes_commas_quotes_and_newlines() -> None:
     finding = _finding(summary='weird, "quoted"\nvalue')
     rows = list(csv.reader(io.StringIO(findings_to_csv(_report(finding)))))
     assert rows[1][4] == 'weird, "quoted"\nvalue'
+
+
+def test_csv_neutralizes_formula_leading_cells() -> None:
+    """A server-supplied summary must not become a spreadsheet formula."""
+    hostile = _finding(module="httpprobe", summary="=cmd|'/C calc'!A0")
+    rows = list(csv.reader(io.StringIO(findings_to_csv(_report(hostile)))))
+    assert rows[1][4] == "'=cmd|'/C calc'!A0"
+    mention = _finding(summary="score @SUM(A1:A9) stays plain")
+    rows = list(csv.reader(io.StringIO(findings_to_csv(_report(mention)))))
+    assert rows[1][4] == "score @SUM(A1:A9) stays plain"  # only a leading trigger counts
+    dash = _finding(summary="-5 dBm margin")
+    rows = list(csv.reader(io.StringIO(findings_to_csv(_report(dash)))))
+    assert rows[1][4] == "'-5 dBm margin"
 
 
 def test_csv_rejects_unknown_severity() -> None:
@@ -124,6 +138,12 @@ def test_html_escapes_hostile_content() -> None:
     assert "<script>" not in doc
     assert "&lt;script&gt;" in doc
     assert "a &amp; b &lt;c&gt;" in doc
+
+
+def test_html_keeps_formula_cells_as_escaped_text() -> None:
+    """HTML escaping already neutralizes formulas; the display stays faithful."""
+    doc = findings_to_html(_report(_finding(module="httpprobe", summary="=1+1")))
+    assert "<td>=1+1</td>" in doc
 
 
 def test_html_rejects_unknown_severity() -> None:

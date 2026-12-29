@@ -1,5 +1,5 @@
-"""Tests for the ISO/OSI model mapping (analysis/osi_model.py) and Finding.osi_layer().
-Last updated: 2026-12-27 23:26
+"""Tests for the OSI registry (core/models.py), the mapping table (analysis/osi_model.py) and Finding.osi_layer().
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Verifies the OSI model data (OSI_LAYERS, LAYER_MAP, layer_of,
@@ -19,8 +19,8 @@ Flow:
 
 import json
 
-from stegolinopy.analysis.osi_model import LAYER_MAP, OSI_LAYERS, layer_of, osi_layer_for
-from stegolinopy.core.models import Finding, Target
+from stegolinopy.analysis.osi_model import LAYER_MAP, layer_of
+from stegolinopy.core.models import OSI_LAYERS, Finding, Target, osi_layer_for
 from stegolinopy.modules import default_registry
 
 # Every built-in module and the OSI layer its findings should live at.

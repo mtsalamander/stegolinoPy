@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -35,7 +35,7 @@ from tkinter import ttk
 from typing import Any, NamedTuple
 
 from stegolinopy import gui_theme
-from stegolinopy.analysis.osi_model import OSI_LAYERS
+from stegolinopy.core.models import OSI_LAYERS
 from stegolinopy.gui_common import TransportControls, append_log
 from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme

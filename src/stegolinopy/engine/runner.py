@@ -1,5 +1,5 @@
 """Runs modules over targets with bounded concurrency and error isolation.
-Last updated: 2026-12-20 12:06
+Last updated: 2026-12-29 19:26
 
 What it is for:
     Executes every (module, target) pair concurrently while guaranteeing that
@@ -160,7 +160,7 @@ class ScanRunner:
         if not final:
             self._completed += 1
         now = time.monotonic()
-        if not force and now - getattr(self, "_last_progress", 0.0) < 0.25:
+        if not force and now - self._last_progress < 0.25:
             return
         self._last_progress = now
         self._on_progress(self._completed, self._total_pairs, now - self._start)

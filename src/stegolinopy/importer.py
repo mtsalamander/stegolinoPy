@@ -1,5 +1,5 @@
 """Import findings from the JSON report format stegolinopy exports.
-Last updated: 2026-12-25 23:10
+Last updated: 2026-12-29 18:55
 
 What it is for:
     The GUI's Export JSON writes ScanReport.to_json(); this module reads
@@ -8,10 +8,11 @@ What it is for:
 
 Flow:
     findings_from_json(text) parses the payload and rebuilds each finding:
-    capture hex -> bytes, frames objects -> (direction, size) tuples,
-    target object -> Target. Unknown extra keys are ignored (forward
-    compatibility); malformed input raises ValueError with a message that
-    names the offending finding index.
+    capture hex -> bytes (size-capped), frames objects -> (direction, size) tuples,
+    target object -> Target, optional machine-readable key -> str.
+    Unknown extra keys are ignored (forward compatibility); malformed
+    input raises ValueError with a message that names the offending
+    finding index.
 
 Scope:
     Pure function, no I/O — the caller opens the file. The report's
@@ -30,9 +31,16 @@ import json
 from typing import Any
 
 from stegolinopy.core.models import Finding, Severity, Target
+from stegolinopy.core.netio import MAX_USER_FILE_BYTES
 
 #: The severity levels Finding accepts (the Severity literal's values).
 _SEVERITIES: tuple[Severity, ...] = ("info", "low", "medium", "high")
+
+#: Upper bound for the hex-encoded capture of one finding. File-based
+#: imports are already capped at MAX_USER_FILE_BYTES; this second bound
+#: keeps findings_from_json() itself safe for programmatic callers that
+#: pass an arbitrarily long string.
+_MAX_CAPTURE_HEX = 2 * MAX_USER_FILE_BYTES
 
 
 def findings_from_json(text: str) -> list[Finding]:
@@ -64,12 +72,14 @@ def _finding_from_json(item: Any, index: int) -> Finding:
     if severity not in _SEVERITIES:
         raise ValueError(f"findings[{index}]: severity must be one of {_SEVERITIES}")
     summary = item.get("summary")
+    key = item.get("key")
     data = item.get("data")
     return Finding(
         module=module,
         target=_target_from_json(item.get("target"), index),
         severity=severity,
         summary=summary if isinstance(summary, str) else "",
+        key=key if isinstance(key, str) else "",
         data=data if isinstance(data, dict) else {},
         capture=_capture_from_json(item.get("capture"), index),
         frames=_frames_from_json(item.get("frames"), index),
@@ -93,6 +103,9 @@ def _capture_from_json(raw: Any, index: int) -> bytes | None:
         return None
     if not isinstance(raw, str):
         raise ValueError(f"findings[{index}]: 'capture' must be a hex string or null")
+    if len(raw) > _MAX_CAPTURE_HEX:
+        limit_mib = _MAX_CAPTURE_HEX // (1024 * 1024)
+        raise ValueError(f"findings[{index}]: 'capture' hex exceeds the {limit_mib} MiB limit")
     try:
         return bytes.fromhex(raw)
     except ValueError as exc:

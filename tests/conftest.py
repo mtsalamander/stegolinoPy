@@ -1,5 +1,5 @@
 """Shared pytest fixtures: real local servers (no mocks).
-Last updated: 2026-12-26 19:09
+Last updated: 2026-12-29 17:41
 
 What it is for:
     Test infrastructure that spins up real loopback servers so tests
@@ -8,7 +8,8 @@ What it is for:
 Flow:
     banner_server: TCP server sending a banner on connect.
     http_server: HTTP/1.1 server answering HEAD requests.
-    closed_port: a port that is definitely closed (bind, read, release).
+    closed_port: a definitely-closed port (bound, never listening, held
+    open until the test ends so nothing can claim it in between).
     tls_cert / tls_server: self-signed cert via system openssl; real TLS
     server. All fixtures yield the port and clean up afterwards.
     _history_db (autouse): points STEGOLINOPYPY_HISTORY_DB at a per-test
@@ -102,12 +103,20 @@ async def http_server():
 
 @pytest.fixture
 def closed_port():
-    """A real port that is definitely closed: bind, read the port, release it."""
+    """A real port that is definitely closed, held open for the test's duration.
+
+    The socket is bound but never listens, and it stays open until the test
+    ends: releasing it before the test runs would reopen a window in which
+    another process could claim the same port number and answer connections.
+    A bound, non-listening TCP socket answers every SYN with an RST -- the
+    exact behaviour of a closed port -- so probe modules see the connection
+    refused and stay silent.
+    """
     import socket
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind((LOOPBACK, 0))
-        return s.getsockname()[1]
+        yield s.getsockname()[1]
 
 
 @pytest.fixture

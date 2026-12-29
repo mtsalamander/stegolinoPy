@@ -1,5 +1,5 @@
 """Target parsing: one range spec + port lists -> Targets.
-Last updated: 2026-12-28 21:40
+Last updated: 2026-12-29 19:42
 
 What it is for:
     Converts a single user range spec — a start-end range ("10.0.0.1-10.0.0.50"),
@@ -17,8 +17,11 @@ Flow:
        self-corrects; mixed families are rejected).
     3. Every block's network address is checked against the policy
        (RestrictionPolicy.check); blocked blocks raise ScanPolicyError.
-    4. Each block expands to its full address space (x ports);
-       (host, port) pairs are deduplicated preserving order.
+    4. Each block expands to its full address space (x ports); (host, port)
+       pairs are deduplicated preserving order. The address space of one
+       spec is capped at 65,536 in total — an oversized spec raises a
+       translated ScanInputError (a ValueError carrying i18n key/params)
+       instead of allocating millions of Targets.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -29,11 +32,33 @@ Flow:
 from __future__ import annotations
 
 import ipaddress
+import logging
 from collections.abc import Iterable
 
 from stegolinopy.core.models import Target
 from stegolinopy.engine.restriction import RestrictionPolicy, default_policy
 from stegolinopy.i18n import tr
+
+logger = logging.getLogger(__name__)
+
+#: Hard cap on the addresses one range spec may expand to: a /8 or an IPv6
+#: /32 would otherwise materialise millions of Target objects from a single
+#: input line. 65,536 covers a full /16 sweep with port lists.
+_MAX_RANGE_ADDRESSES = 65536
+
+
+class ScanInputError(ValueError):
+    """A user-input failure that carries its i18n key for client-side translation.
+
+    str() stays the tr()-formatted message, so CLI/GUI behaviour is unchanged;
+    the web layer uses key/params to translate the error in the browser's
+    language. params values must be JSON-serializable.
+    """
+
+    def __init__(self, key: str, params: dict[str, object] | None = None) -> None:
+        self.key = key
+        self.params: dict[str, object] = params or {}
+        super().__init__(tr(key, **self.params))
 
 
 def _parse_port_spec(spec: str) -> list[int]:
@@ -47,12 +72,12 @@ def _parse_port_spec(spec: str) -> list[int]:
             lo_s, hi_s = part.split("-", 1)
             lo, hi = int(lo_s), int(hi_s)
             if not 0 <= lo <= hi <= 65535:
-                raise ValueError(tr("invalid_port_range", spec=part))
+                raise ScanInputError("invalid_port_range", {"spec": part})
             ports.extend(range(lo, hi + 1))
         else:
             port = int(part)
             if not 0 <= port <= 65535:
-                raise ValueError(tr("invalid_port", port=port))
+                raise ScanInputError("invalid_port", {"port": port})
             ports.append(port)
     return ports
 
@@ -113,7 +138,7 @@ def parse_range_spec(spec: str) -> list[str]:
         addr_cls = ipaddress.IPv4Address if addr.version == 4 else ipaddress.IPv6Address
         return [f"{addr_cls(int(addr))}/{prefix}"]
     except ValueError as exc:
-        raise ValueError(tr("invalid_range_spec", spec=spec)) from exc
+        raise ScanInputError("invalid_range_spec", {"spec": spec}) from exc
 
 
 def parse_targets(
@@ -128,12 +153,9 @@ def parse_targets(
     literal (single host). Hostnames are not accepted.
     ports may contain port numbers and ranges; if None, port is left unset.
     policy restricts which IP ranges may be scanned (default: private only);
-    blocked targets raise ScanPolicyError.
+    blocked targets raise ScanPolicyError. One spec may cover at most 65,536
+    addresses in total; an oversized spec raises ValueError.
     """
-    import logging
-
-    logger = logging.getLogger(__name__)
-
     if policy is None:
         policy = default_policy()
 
@@ -153,9 +175,15 @@ def parse_targets(
             logger.debug("target: %s", Target(host=host, port=port))
 
     logger.debug("parse_targets: range spec %r (policy: %s)", spec, policy.describe())
+    expanded = 0
     for net_str in parse_range_spec(spec):
         network = ipaddress.ip_network(net_str, strict=False)
         policy.check(str(network.network_address))
+        expanded += network.num_addresses
+        if expanded > _MAX_RANGE_ADDRESSES:
+            raise ScanInputError(
+                "range_too_large", {"spec": spec, "cap": _MAX_RANGE_ADDRESSES}
+            )
         # Expand each block to its FULL address space: a start-end range must
         # yield exactly the addresses the user typed (hosts() would drop the
         # network/broadcast of every /30-ish cover block), and a CIDR means

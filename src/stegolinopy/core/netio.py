@@ -1,5 +1,5 @@
-"""Shared network-IO hardening helpers.
-Last updated: 2026-12-25 18:47
+"""Shared I/O hardening helpers.
+Last updated: 2026-12-29 18:55
 
 What it is for:
     Cross-module primitives for talking to untrusted peers safely:
@@ -9,7 +9,10 @@ What it is for:
     that read several lines from one connection,
     sanitize_header_value() keeps user-controlled strings from injecting
     CR/LF into the HTTP requests we send, and udp_exchange() performs the
-    one-shot UDP probe that the host-probe modules share.
+    one-shot UDP probe that the host-probe modules share. MAX_USER_FILE_BYTES
+    extends the same hardening to whole-file reads of user-supplied files
+    (report/pcap import, CLI pcap analysis) so a giant file cannot exhaust
+    memory before any parser runs.
 
 Flow:
     read_line_bounded() pulls bounded chunks from the reader and stops at
@@ -38,13 +41,19 @@ import socket
 
 #: Probe-wait scaling for single-shot UDP probes: waiting slightly less than
 #: the runner's per-pair timeout lets the module process a late reply before
-#: asyncio.wait_for cuts the task off (same convention as the discovery
-#: module's private copy; kept here so new probe modules share one value).
+#: asyncio.wait_for cuts the task off; 20% headroom absorbs the scheduling
+#: overhead. Single source for every probe module.
 PROBE_TIMEOUT_FACTOR = 0.8
 
 #: Default hard cap for a single line read from an untrusted peer. Real
 #: banners and HTTP header lines are far smaller; 64 KiB is generous.
 DEFAULT_MAX_LINE_BYTES = 64 * 1024
+
+#: Hard cap for whole-file reads of user-supplied files (JSON/pcap import,
+#: CLI pcap analysis): bounds memory for a giant accidental or hostile file
+#: before any parser runs. Generous relative to real exports -- scan reports
+#: are KB-scale and pcap-derived captures stay in the tens of MiB.
+MAX_USER_FILE_BYTES = 64 * 1024 * 1024
 
 #: Chunk size used while accumulating towards the cap.
 _CHUNK = 4096

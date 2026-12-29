@@ -3,27 +3,31 @@ repos:
     hooks:
       - id: ruff
         name: ruff
-        entry: .venv/bin/python -m ruff check
-        language: system
+        entry: ruff check
+        language: python
+        additional_dependencies: ["ruff>=0.4"]
         types: [python]
 
       - id: mypy
         name: mypy
-        entry: .venv/bin/python -m mypy
-        language: system
-        types: [python]
+        entry: mypy
+        language: python
+        additional_dependencies: ["mypy>=1.10"]
         pass_filenames: false
+        types: [python]
 
       - id: bandit
         name: bandit
-        entry: .venv/bin/python -m bandit --quiet --recursive src/
-        language: system
+        entry: bandit --quiet --recursive src/
+        language: python
+        additional_dependencies: ["bandit>=1.7"]
         pass_filenames: false
         types: [python]
 
       - id: vulture
         name: vulture
-        entry: .venv/bin/python -m vulture
-        language: system
+        entry: vulture src/stegolinopy
+        language: python
+        additional_dependencies: ["vulture>=2.10"]
         pass_filenames: false
         types: [python]

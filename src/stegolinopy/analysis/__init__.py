@@ -1,5 +1,5 @@
 """Byte-level protocol analysis: capture, parser, GUI views.
-Last updated: 2026-12-26 21:18
+Last updated: 2026-12-29 18:55
 
 What it is for:
     The analysis layer: captures genuine wire bytes from live connections
@@ -25,10 +25,7 @@ from .certs import CertFacts, cert_facts, parse_certificate_chain
 from .dns import parse_dns
 from .osi_model import (
     LAYER_MAP,
-    OSI_LAYERS,
-    OsiLayer,
     layer_of,
-    osi_layer_for,
     osi_table_text,
 )
 from .packets import (
@@ -99,11 +96,8 @@ __all__ = [
     "parse_ntp",
     "payload_entropy",
     "classify_entropy",
-    "OSI_LAYERS",
     "LAYER_MAP",
-    "OsiLayer",
     "layer_of",
-    "osi_layer_for",
     "osi_table_text",
     "Conversation",
     "PcapFile",

@@ -1,5 +1,5 @@
 """CVE lookup for services behind open ports (NVD API).
-Last updated: 2026-12-25 15:40
+Last updated: 2026-12-29 18:26
 
 What it is for:
     For every scanned (host, port), identifies the software behind the port
@@ -119,6 +119,7 @@ class CveScanModule(ScanModule):
                     target=target,
                     severity="info",
                     summary=tr("summary.cve_no_product", service=service.name),
+                    key="no-product",
                     data={"port": target.port, "service": service.name},
                 )
             )
@@ -150,6 +151,7 @@ class CveScanModule(ScanModule):
                     target=target,
                     severity="info",
                     summary=tr("summary.cve_lookup_failed", error=reason),
+                    key="lookup-failed",
                     data={
                         "port": target.port,
                         "service": service.name,
@@ -171,6 +173,7 @@ class CveScanModule(ScanModule):
                     version=version or "*",
                     count=len(hits),
                 ),
+                key="query",
                 data={
                     "port": target.port,
                     "service": service.name,
@@ -199,6 +202,7 @@ class CveScanModule(ScanModule):
                         score=_format_score(hit.base_score),
                         description=_shorten(hit.description),
                     ),
+                    key=f"cve:{hit.id}",
                     data={"cve": hit.to_dict(), "product": product_name, "version": version},
                 )
             )

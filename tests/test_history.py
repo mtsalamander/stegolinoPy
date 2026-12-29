@@ -1,13 +1,15 @@
 """Tests for the sqlite3 scan history (history.py) and its CLI wiring.
-Last updated: 2026-12-27 19:12
+Last updated: 2026-12-29 18:19
 
 What it is for:
     Regression coverage for the scan-history store: record/list/load
     round-trips, the STEGOLINOPYPY_HISTORY_DB redirect, persistence across
-    reopened connections, the new-vs-resolved diff (with multiplicity),
-    deletion, and the CLI recording hook (real scans recorded, --self-test
-    not). The conftest autouse fixture points the env var at a per-test
-    tmp database, so nothing here touches the real ~/.stegolinopy.
+    reopened connections, the new-vs-resolved diff (with multiplicity), the
+    language-neutral key identity, migration of pre-key databases, the
+    owner-only file permissions, deletion, and the CLI recording hook (real
+    scans recorded, --self-test not). The conftest autouse fixture points
+    the env var at a per-test tmp database, so nothing here touches the
+    real ~/.stegolinopy.
 
 Flow:
     Store tests use ":memory:" or tmp_path databases; the CLI tests drive
@@ -22,6 +24,7 @@ Flow:
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 
 import pytest
@@ -32,12 +35,14 @@ from stegolinopy.history import ENV_DB, HistoryStore, default_db_path
 
 
 def _finding(module: str = "bannerprobe", host: str = "127.0.0.1", port: int | None = 22,
-             severity: str = "info", summary: str = "ok", data: dict | None = None) -> Finding:
+             severity: str = "info", summary: str = "ok", key: str = "",
+             data: dict | None = None) -> Finding:
     return Finding(
         module=module,
         target=Target(host=host, port=port),
         severity=severity,  # type: ignore[arg-type]
         summary=summary,
+        key=key,
         data=data or {},
     )
 
@@ -192,6 +197,118 @@ def test_diff_of_identical_scans_is_empty(tmp_path) -> None:
         diff = store.diff(first, second)
         assert diff.new == []
         assert diff.resolved == []
+
+
+# ---------------------------------------------------------------------------
+# Language-neutral identity, schema migration, file permissions
+# ---------------------------------------------------------------------------
+
+
+def test_diff_is_neutral_to_language_and_variance(tmp_path) -> None:
+    """The same detection in another language — or with different run-variable
+    detail like a latency figure — diffs clean: identity never uses summary."""
+    with HistoryStore(tmp_path / "history.db") as store:
+        old = store.record(_report([
+            _finding(module="icmp", summary="Host is alive (rtt 1.2 ms)", data={"rtt_ms": 1.2}),
+            _finding(module="cve", summary="CVE-2024-1234: buffer overflow (CVSS 7.8)",
+                     key="cve:CVE-2024-1234"),
+        ]))
+        new = store.record(_report([
+            _finding(module="icmp", summary="Rechner ist online (rtt 3.4 ms)", data={"rtt_ms": 3.4}),
+            _finding(module="cve", summary="CVE-2024-1234: Pufferüberlauf (CVSS 7.8)",
+                     key="cve:CVE-2024-1234"),
+        ]))
+        diff = store.diff(old, new)
+        assert diff.new == []
+        assert diff.resolved == []
+
+
+def test_diff_distinguishes_same_tuple_findings_by_key(tmp_path) -> None:
+    """Two CVE detections on one host:port with equal severity: swapping one
+    for another is exactly one new + one resolved, not a silent no-op."""
+    with HistoryStore(tmp_path / "history.db") as store:
+        old = store.record(_report([
+            _finding(module="cve", severity="high", summary="CVE-2020-1: ...", key="cve:CVE-2020-1"),
+            _finding(module="cve", severity="high", summary="CVE-2020-2: ...", key="cve:CVE-2020-2"),
+        ]))
+        new = store.record(_report([
+            _finding(module="cve", severity="high", summary="CVE-2020-2: ...", key="cve:CVE-2020-2"),
+            _finding(module="cve", severity="high", summary="CVE-2024-9: ...", key="cve:CVE-2024-9"),
+        ]))
+        diff = store.diff(old, new)
+        assert [f.key for f in diff.new] == ["cve:CVE-2024-9"]
+        assert [f.key for f in diff.resolved] == ["cve:CVE-2020-1"]
+
+
+#: The findings-table schema as shipped before the key column existed.
+_PRE_KEY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at REAL NOT NULL,
+    finished_at REAL NOT NULL,
+    n_targets INTEGER NOT NULL,
+    n_findings INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    module TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER,
+    summary TEXT NOT NULL,
+    data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS findings_scan_id ON findings(scan_id);
+"""
+
+
+def test_pre_key_database_is_migrated(tmp_path) -> None:
+    """A database written by an earlier version still opens, records, loads
+    and diffs: the key column is added, legacy rows keep key ''."""
+    db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(_PRE_KEY_SCHEMA)
+    conn.execute(
+        "INSERT INTO scans (started_at, finished_at, n_targets, n_findings)"
+        " VALUES (?, ?, ?, ?)",
+        (1000.0, 1001.0, 1, 1),
+    )
+    conn.execute(
+        "INSERT INTO findings (scan_id, module, severity, host, port, summary, data_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (1, "bannerprobe", "info", "127.0.0.1", 22, "old run", "{}"),
+    )
+    conn.commit()
+    conn.close()
+
+    with HistoryStore(db) as store:
+        assert [s.id for s in store.list_scans()] == [1]
+        (legacy,) = store.load_findings(1)
+        assert legacy.key == ""
+        assert legacy.summary == "old run"
+        new_id = store.record(_report([_finding(summary="old run", key="bannerprobe:ok")]))
+        diff = store.diff(1, new_id)
+        # The legacy row (key '') and the new keyed finding are different
+        # identities, so this one upgrade diff honestly reports both as
+        # changed — everything after it diffs on key as usual.
+        assert [f.key for f in diff.new] == ["bannerprobe:ok"]
+        assert [f.key for f in diff.resolved] == [""]
+
+
+def test_database_file_is_owner_only(tmp_path) -> None:
+    """Recorded scans are recon data: the file is 0600 and a directory we
+    create for it is 0700 — on every open, so loose legacy files get fixed."""
+    db = tmp_path / "sec" / "history.db"
+    with HistoryStore(db) as store:
+        store.record(_report([]))
+    assert db.stat().st_mode & 0o777 == 0o600
+    assert db.parent.stat().st_mode & 0o777 == 0o700
+    # Re-opening tightens a file an earlier version left loose.
+    db.chmod(0o644)
+    with HistoryStore(db):
+        pass
+    assert db.stat().st_mode & 0o777 == 0o600
 
 
 # ---------------------------------------------------------------------------
