@@ -80,3 +80,19 @@ stdlib-only; anything new goes behind an extra (`gui`, `web`, `dev`).
   (`feat:`, `fix:`, `docs:`).
 - Run the full check suite (pytest + ruff + mypy + bandit + vulture) before
   declaring anything complete.
+
+## Persona skills
+
+User-level persona skills (`~/.qwen/skills/`, routed via `~/.qwen/AGENTS.md`)
+apply here as well. Project-specific emphasis:
+
+- `/security-review` — the scan engine, web backend (FastAPI/WebSocket), and
+  restriction/policy logic are security-critical; review them before commits
+  that touch input parsing, job lifecycle, or network handling.
+- `/gui-ux-expert` — both UIs: the tkinter GUI and the `web/` React SPA.
+- `/documentation-expert` — README, docs/tutorial.md, docs/web.md must stay
+  in sync with the code (key/feature counts included).
+- `/software-tester` — the pytest suite; new engine or web behavior ships
+  with tests.
+- `/software-developer` and `/software-architect` — default personas for
+  implementation and engine-structure work (the Tk-free shared engine path).
