@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-29 18:55
+Last updated: 2026-12-30 13:02
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -1641,9 +1641,11 @@ def test_cve_row_click_with_stale_main_selection_still_opens_window() -> None:
         # re-render happens between two user clicks in the real GUI.
         assert app.tree.selection() == ("_finding:0",)
         app.cve_tree.selection_set(app.cve_tree.get_children()[0])
-        # Pump until the click's <<TreeviewSelect>> has actually been
-        # delivered: on macOS a single update() can leave the queued
-        # virtual event undelivered, making this test time-dependent.
+        # Tk's selection-change -> <<TreeviewSelect>> trace is unreliable on
+        # some platform builds (python.org CPython 3.13 on macOS/Aqua never
+        # delivered it), so generate the event a real click would produce --
+        # same queue, same bindtag dispatch, deterministic everywhere.
+        app.cve_tree.event_generate("<<TreeviewSelect>>")
         delivered = _wait_until(
             app,
             lambda: any(
