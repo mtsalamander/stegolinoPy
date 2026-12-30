@@ -1,5 +1,5 @@
 """Operating-system fingerprinting: IP TTL heuristic + banner patterns.
-Last updated: 2026-12-29 18:55
+Last updated: 2026-12-30 11:50
 
 What it is for:
     Guesses the OS family running on a target host from two independent
@@ -14,7 +14,9 @@ Flow:
     2. TTL probe: raw ICMP socket (needs privileges) or DGRAM ping socket;
        observes the reply TTL and infers the initial TTL / OS family.
        Degrades gracefully: the socket capability is checked once per
-       process, so platforms without unprivileged ICMP pay nothing per host.
+       process, so platforms where the TTL can never be observed (no
+       unprivileged ICMP, or replies without a visible TTL) pay nothing
+       per host.
     3. Banner probe: passive read of the well-known ports (plus a minimal
        HEAD request on port 80, which only speaks after a request).
     4. Signals are combined into one OS-family guess with a confidence
@@ -174,18 +176,21 @@ def _ttl_from_cmsg(ancdata: list[tuple[int, int, bytes]]) -> int | None:
 
 
 def _check_icmp_echo(timeout: float) -> bool:
-    """One-shot capability check: can this process receive ICMP echo replies?
+    """One-shot capability check: will the TTL probe actually see a TTL?
 
     Probes the loopback address once; the result is cached process-wide so
-    platforms without unprivileged ICMP (e.g. macOS as a normal user) skip
-    the TTL heuristic entirely instead of wasting a timeout per target.
+    platforms where the TTL heuristic can never pay off — no unprivileged
+    ICMP, or echo replies that arrive but carry no visible TTL (macOS) —
+    skip it entirely instead of wasting a probe per target.
     """
     global _ICMP_ECHO_CAPABLE
     if _ICMP_ECHO_CAPABLE is not None:
         return _ICMP_ECHO_CAPABLE
     ident = (os.getpid() & 0xFFFF) | 0x8000  # keep clear of typical pids
     ttl = _probe_ttl_once("127.0.0.1", max(timeout, 0.05), ident)
-    _ICMP_ECHO_CAPABLE = ttl is not None
+    # -1: the reply arrived but the TTL is invisible on this platform —
+    # the heuristic can never produce a signal there, so report not capable.
+    _ICMP_ECHO_CAPABLE = ttl is not None and ttl >= 0
     logger.debug("osfingerprint: ICMP echo capability check -> %s", _ICMP_ECHO_CAPABLE)
     return _ICMP_ECHO_CAPABLE
 
