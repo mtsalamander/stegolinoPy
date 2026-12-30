@@ -1,5 +1,5 @@
 """Tests for the Tk/CTk front ends: palette, tables, guards, cleanup.
-Last updated: 2026-12-30 13:02
+Last updated: 2026-12-30 16:30
 
 What it is for:
     Regression coverage for the GUI behaviour that breaks easily while
@@ -1641,18 +1641,13 @@ def test_cve_row_click_with_stale_main_selection_still_opens_window() -> None:
         # re-render happens between two user clicks in the real GUI.
         assert app.tree.selection() == ("_finding:0",)
         app.cve_tree.selection_set(app.cve_tree.get_children()[0])
-        # Tk's selection-change -> <<TreeviewSelect>> trace is unreliable on
-        # some platform builds (python.org CPython 3.13 on macOS/Aqua never
-        # delivered it), so generate the event a real click would produce --
-        # same queue, same bindtag dispatch, deterministic everywhere.
-        app.cve_tree.event_generate("<<TreeviewSelect>>")
-        delivered = _wait_until(
-            app,
-            lambda: any(
-                t.title() == i18n.tr("cve.dialog.title") for t in toplevels(app)
-            ),
-        )
-        assert delivered, "the CVE-row click never opened its details window"
+        # A click resolves through the clicked table's own selection; invoke
+        # the bound handler with that event shape. Native <<TreeviewSelect>>
+        # delivery is deliberately not relied on: python.org CPython 3.13 on
+        # macOS/Aqua queues a programmatic select event but never dispatches
+        # it to the binding (every other GUI test calls handlers directly).
+        assert app.cve_tree.bind("<<TreeviewSelect>>"), "the CVE table lost its select binding"
+        app._on_row_select(types.SimpleNamespace(widget=app.cve_tree))
         tops = toplevels(app)
         assert len(tops) == 1, "a stale main-table selection must not shadow a CVE-row click"
         assert tops[0].title() == i18n.tr("cve.dialog.title")
