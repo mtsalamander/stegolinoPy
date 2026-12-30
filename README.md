@@ -277,9 +277,10 @@ A local browser UI over the same Tk-free engine — the tkinter GUI keeps runnin
 ```bash
 pip install "stegolinopy[web]"
 stegolinopy-web                    # serves http://127.0.0.1:8765
+python -m stegolinopy.web          # same server, module form
 ```
 
-The built SPA ships inside the package, so the install needs no Node. The interface covers the core scan experience: scan inputs with the restriction-policy picker, start/stop, **live** progress and findings streaming over a WebSocket feed, a findings table with free-text filter, severity chips, and column sorting, a detail drawer (finding JSON, raw hexdump, OSI tree), scan history with diff and delete, JSON/CSV/HTML/PCAP exports, and EN/DE/FR language switching.
+The built SPA ships inside the package, so the install needs no Node — `stegolinopy-web` is a console script that `pyproject.toml` maps under `[project.scripts]` to `stegolinopy.web.server:main`. The interface covers the core scan experience: scan inputs with the restriction-policy picker, start/stop, **live** progress and findings streaming over a WebSocket feed, a findings table with free-text filter, severity chips, and column sorting, a detail drawer (finding JSON, raw hexdump, OSI tree), scan history with diff and delete, JSON/CSV/HTML/PCAP exports, and EN/DE/FR language switching.
 
 **Security:** Phase 1 ships without authentication. The server binds `127.0.0.1` by default and is meant for your own machine; `--host 0.0.0.0` (and the Docker image) exposes it to the network — only do that where you trust it. The scan-restriction policy (private ranges by default) still applies to every request.
 

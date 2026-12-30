@@ -16,13 +16,14 @@ A visual, step-by-step guide to installing, scanning, and analyzing with stegoli
 6. [The GUI tour](#6-the-gui-tour)
 7. [The protocol dataflow animation](#7-the-protocol-dataflow-animation)
 8. [The analysis pipeline animation + data explorer](#8-the-analysis-pipeline-animation--data-explorer)
-9. [Analyzing captured bytes](#9-analyzing-captured-bytes)
-10. [Scanning programmatically (Python API)](#10-scanning-programmatically-python-api)
-11. [Writing your own module](#11-writing-your-own-module)
-12. [Internationalization](#12-internationalization)
-13. [Development workflow](#13-development-workflow)
-14. [Troubleshooting](#14-troubleshooting)
-15. [Where to go next](#15-where-to-go-next)
+9. [The web app](#9-the-web-app)
+10. [Analyzing captured bytes](#10-analyzing-captured-bytes)
+11. [Scanning programmatically (Python API)](#11-scanning-programmatically-python-api)
+12. [Writing your own module](#12-writing-your-own-module)
+13. [Internationalization](#13-internationalization)
+14. [Development workflow](#14-development-workflow)
+15. [Troubleshooting](#15-troubleshooting)
+16. [Where to go next](#16-where-to-go-next)
 
 ---
 
@@ -138,7 +139,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 - `services.py` — the well-known port catalog (`SERVICE_CATALOG`: 58 entries; `TOP_PORTS`, the GUI's top-ports preset, is derived from it).
 - Top-level helpers: `history.py` (sqlite3 scan store + scan-to-scan diff), `profiles.py` (named timing templates: timeout + concurrency presets), `importer.py` (reads exported JSON reports back into `Finding`s), `logging_setup.py` (shared console logging, `STEGOLINOPYPY_LOG_LEVEL` env override).
 
-Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 11](#11-writing-your-own-module)).
+Adding a scan type never touches the core: one new file in `modules/`, one registration line (see [section 12](#12-writing-your-own-module)).
 
 ## 4. Your first scan (CLI)
 
@@ -253,7 +254,7 @@ stegolinopy 192.168.1.10 -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy 192.168.1.10    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (706 keys each; `tests/test_i18n.py` enforces parity). See [section 12](#12-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (706 keys each; `tests/test_i18n.py` enforces parity). See [section 13](#13-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -321,7 +322,7 @@ Tips:
 - The **OSI Layer** column maps every finding to where it lives in the ISO/OSI model: open TCP ports are L4 Transport, banners/HTTP/SNMP/SMTP/FTP/Redis/MQTT/Modbus/VNC/LDAP are L7 Application, ICMP is L3 Network, ARP/MAC and the WoL magic packet are L2 Data Link. The **OSI Model** button opens a window that explains each layer; its layer buttons (L1-L7) are tinted when findings were observed there, and selecting a layer lists the findings from the last run at that layer.
 - **Run Tests** opens a dedicated window that streams `pytest tests/` output live — the main window stays usable, and the test suite uses real local servers, no mocks.
 - **History** 🕘 lists every recorded scan (sqlite3 store, `STEGOLINOPYPY_HISTORY_DB` redirects it): select exactly two runs and **Compare** to see which findings are new and which got resolved since; select one and **Delete** to forget it. The CLI records real scans the same way and reads them back with `--history-list` / `--history-diff OLD NEW`. Capture bytes and frames are *not* persisted (history is for comparison, not re-analysis).
-- **Export PCAP** writes the collected wire captures as a classic libpcap file that opens in Wireshark/tcpdump — and `stegolinopy --analyze-pcap` reads it straight back (see [section 9](#9-analyzing-captured-bytes)).
+- **Export PCAP** writes the collected wire captures as a classic libpcap file that opens in Wireshark/tcpdump — and `stegolinopy --analyze-pcap` reads it straight back (see [section 10](#10-analyzing-captured-bytes)).
 
 ## 7. The protocol dataflow animation
 
@@ -346,7 +347,22 @@ Two linked views in one window:
 
 The GUI's **Pipeline** button opens it with the current scan's targets/findings; the standalone command runs it with demo data.
 
-## 9. Analyzing captured bytes
+## 9. The web app
+
+```bash
+pip install "stegolinopy[web]"     # the built SPA ships inside the package — no Node needed
+stegolinopy-web                    # serves http://127.0.0.1:8765
+```
+
+A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps running in parallel, untouched. Scans run as asyncio tasks with live progress and findings streaming over a WebSocket feed: the scan inputs with the restriction-policy picker, a findings table with severity chips and free-text filtering, a detail drawer (finding JSON, raw hexdump, OSI tree), history with diff, and JSON/CSV/HTML/PCAP exports. Translation is client-side, from the same EN/DE/FR tables the CLI uses.
+
+`stegolinopy-web` is a console script: `pyproject.toml` declares it under `[project.scripts]` (`stegolinopy-web = "stegolinopy.web.server:main"`), and pip generates the small wrapper in your virtual environment's `bin/` at install time. `python -m stegolinopy.web` starts the same server; `--host` and `--port` override the defaults (`127.0.0.1:8765`). History and language behave exactly as in the CLI — `STEGOLINOPYPY_HISTORY_DB` and `STEGOLINOPYPY_LANG` apply (see [section 5](#5-exit-codes-and-environment-variables)).
+
+**No authentication in Phase 1.** The server binds loopback by default and is meant for your own machine; `--host 0.0.0.0` exposes it to your network — only do that where you trust it. The restriction policy is enforced server-side on every request. A `Dockerfile` and `docker-compose.yml` containerize the app with a persistent history volume (`docker compose up --build -d` → http://localhost:8765); caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container.
+
+Architecture, the full REST/WebSocket reference, and the frontend contributor workflow: [web app docs](web.md).
+
+## 10. Analyzing captured bytes
 
 Every finding from `banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe` and `ldapprobe` carries the genuine bytes that flowed on the wire (where the protocol transfers them). `tlsprobe` captures them without root privileges by tunneling the connection through a local tee proxy (`WireCapture`) — it listens on loopback, forwards every byte to the real target, and records both directions.
 
@@ -413,7 +429,7 @@ ws = parse_websocket_handshake(request_bytes)     # Sec-WebSocket-Key/Accept
 print(classify_entropy(payload))                   # text / structured / compressed / encrypted
 ```
 
-## 10. Scanning programmatically (Python API)
+## 11. Scanning programmatically (Python API)
 
 The whole pipeline is importable — no CLI, no GUI. `parse_targets()` + `ScanRunner` + the registry
 are the three building blocks, and the formatters turn a `ScanReport` into any output format:
@@ -480,7 +496,7 @@ Timing templates (the GUI's **fast / balanced / patient** presets) are plain dat
 `ProfileStore().list_profiles()` merges the built-ins with your own saved templates
 (`STEGOLINOPYPY_PROFILES` redirects the JSON file).
 
-## 11. Writing your own module
+## 12. Writing your own module
 
 The extension model is deliberately tiny. Create `src/stegolinopy/modules/mymodule.py`:
 
@@ -515,7 +531,7 @@ def default_registry() -> ModuleRegistry:
 
 That's it. The GUI checkbox appears automatically, the CLI picks it up, and JSON exports include it. If your module reads response lines, route them through `core.netio`: `read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads on one connection (its leftover bytes live in your own memory, so they survive a peer that closes right after its response — the stateless helper cannot). If your module reads response bytes, route the connection through `WireCapture`, attach the captured bytes and frames (`capture.frames()`) to the finding, and the analysis pane lights up for free. Keep `data` JSON-serializable; pick a severity from the `info`/`low`/`medium`/`high` scale; and give findings a module name that matches the OSI mapping if you want the OSI Layer column populated (see `analysis/osi_model.py`).
 
-## 12. Internationalization
+## 13. Internationalization
 
 Every user-facing string goes through `stegolinopy.i18n.tr(key, **kwargs)`. Lookup order at runtime: the active language table → the English fallback → the key itself (so a missing key is visible, never a crash).
 
@@ -534,7 +550,7 @@ Adding a language:
 
 Keys are grouped by area (`cli_*`, `gui_*`, `osi_*`, `stego_*`, `module.*`, `column.*`, `preset.*`, `flow.*`, `pipeline.*`) — keep new keys in the matching group in **both** tables.
 
-## 13. Development workflow
+## 14. Development workflow
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -571,7 +587,7 @@ fail every plain local run. They also need a
 display; on headless machines they skip anyway (CI uses `xvfb-run` on
 Ubuntu to keep them).
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 - **`icmp` finds nothing / "raw socket unavailable" in debug logs** — raw ICMP sockets need privileges: on Linux run as root or grant `CAP_NET_RAW` (`sudo setcap cap_net_raw+ep $(which python3)` or use `sudo`); macOS does not allow unprivileged raw ICMP for normal users. The module degrades gracefully — it logs a debug line and continues; TCP-based modules need no privileges at all.
 - **`wol` doesn't wake a machine** — routers do not forward `255.255.255.255`, so the magic packet only reaches NICs on the local broadcast domain; the sending host must be on the same L2 segment (or use directed-broadcast/unicast tooling, out of scope). Waking is explicit opt-in (`stegolinopy --wake 3c:22:fb:00:11:22`) and accepts MAC literals only — there are no hostname or ARP-cache lookups.
@@ -582,8 +598,9 @@ Ubuntu to keep them).
 - **Public-IP scans refused (exit code 2)** — that's the default `private` restriction policy; override with `--scan-range any` (or the GUI's *Any* control + confirmation dialog).
 - **A full 1-65535 sweep is slow** — raise `--concurrency` (default 64) and lower `--timeout`; the GUI's *All ports* preset is concurrency-bounded on purpose.
 
-## 15. Where to go next
+## 16. Where to go next
 
 - [Example usage reference](example_usage.md) — every CLI flag, exit codes, environment variables, the Python API, raw capture, custom modules.
+- [Web app docs](web.md) — architecture, the REST/WebSocket reference, Docker, and the frontend contributor workflow.
 - Run the test suite: `pytest tests/` — real local TCP/TLS/HTTP fixtures, no mocks.
 - The three GitHub Actions workflows (`.github/workflows/`) show stegolinopy running as CI: scheduled scans, SAST, and package builds.
