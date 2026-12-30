@@ -93,6 +93,10 @@ Severity is a four-level scale every module uses consistently: `info` → `low` 
 
 ## 2. Installation
 
+> Absolute beginner? The standalone [Getting Started guide](getting_started.md)
+> walks you through every step (venv activation, install extras, first scan,
+> common errors) without assuming any prior knowledge.
+
 Requires Python **3.10+**:
 
 ```bash

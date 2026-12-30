@@ -70,6 +70,9 @@ Severity is a four-level scale used consistently by every module: `info` → `lo
 
 ## Installation
 
+**New to this?** Follow the [Getting Started guide](docs/getting_started.md) —
+a step-by-step walkthrough from zero to your first scan.
+
 Requires Python **3.10+**.
 
 ```bash
