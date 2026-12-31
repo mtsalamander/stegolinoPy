@@ -31,7 +31,7 @@ from stegolinopy.engine.targets import parse_targets
 from stegolinopy.modules import default_registry
 from stegolinopy.output.reporters import format_json, format_text
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __author__ = "mtsalamander"
 
 __all__ = [
