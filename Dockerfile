@@ -9,8 +9,8 @@ RUN pip install --no-cache-dir ".[web]"
 EXPOSE 8765
 
 # The library default bind is 127.0.0.1; the container must listen on 0.0.0.0
-# to be reachable from the host. Phase 1 has no authentication — publish the
-# port only where you trust the network.
+# to be reachable from the host. There is no authentication (as of Phase 2) —
+# publish the port only where you trust the network.
 #
 # LAN caveat: Docker's VM cannot reach the LAN at layer 2, so arpscan,
 # discovery, and wol do not work in-container. Run natively (or use
