@@ -30,3 +30,86 @@ html {
   background-color: var(--color-canvas);
   color-scheme: dark;
 }
+
+/*
+ * The light theme re-declares the same 18 tokens with gui_theme's light
+ * palette. This rule sits outside every @layer, so it beats the @layer theme
+ * block Tailwind emits and every bg-/text-/border- utility recolors without a
+ * single new class name.
+ */
+html[data-theme="light"] {
+  --color-canvas: #f8fafc;
+  --color-card: #ffffff;
+  --color-edge: #e2e8f0;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-accent: #4f46e5;
+  --color-accent-bright: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-beam: #06b6d4;
+  --color-danger: #e11d48;
+  --color-sev-info: #15803d;
+  --color-sev-low: #b45309;
+  --color-sev-medium: #c2410c;
+  --color-sev-high: #b91c1c;
+  --color-sev-info-tint: #f0fdf4;
+  --color-sev-low-tint: #fffbeb;
+  --color-sev-medium-tint: #fff7ed;
+  --color-sev-high-tint: #fef2f2;
+  color-scheme: light;
+}
+
+/*
+ * The mascot's two short-lived glyphs. Both are one-shot, so a forwards
+ * keyframe is the whole lifecycle — there is no state machine to unwind. Each
+ * keyframe carries its own translate because an animation transform replaces
+ * the utility's rather than adding to it.
+ */
+@keyframes mascot-note {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
+}
+
+@keyframes mascot-exclaim {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1);
+  }
+}
+
+.mascot-note {
+  animation: mascot-note 1.6s ease-out forwards;
+}
+
+.mascot-exclaim {
+  animation: mascot-exclaim 0.9s ease-out forwards;
+}
+
+/*
+ * The OS reduce-motion preference stands the two glyph animations down: a
+ * mounted note is hidden outright (the paused gallop clock never spawns one)
+ * and the exclaim rests at its centred pose — a timeout retires it.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .mascot-note {
+    animation: none;
+    opacity: 0;
+  }
+  .mascot-exclaim {
+    animation: none;
+    transform: translateX(-50%);
+  }
+}

@@ -1,12 +1,14 @@
 /**
- * The live event feed client: one WebSocket per job speaking the server's
+ * The live event feed clients: one WebSocket per job speaking the server's
  * snapshot-then-events protocol. Every event carries a monotonic seq; a gap
  * (a dropped event) or a reconnect fires onResync so REST — the
- * authoritative store — re-baselines the findings list. Reconnects use
- * exponential backoff while the job is still live; a terminal event or a
- * 4404 (unknown job) ends the feed for good.
+ * authoritative store — re-baselines the list. Reconnects use exponential
+ * backoff while the job is still live; a terminal event or a 4404 (unknown
+ * job) ends the feed for good. ScanFeed and DeviceFeed share all of that
+ * through the module-private SocketFeed and differ only in the path they
+ * dial and the events they type.
  */
-import type { FindingSummary, Job } from "./api";
+import type { DeviceInfo, DeviceJob, FindingSummary, Job } from "./api";
 
 export interface SnapshotEvent {
   type: "snapshot";
@@ -57,22 +59,66 @@ export type WsEvent =
   | DoneEvent
   | ErrorEvent;
 
+export interface DeviceSnapshotEvent {
+  type: "snapshot";
+  seq: number;
+  job: DeviceJob;
+  devices: DeviceInfo[];
+}
+
+export interface DeviceUpdateEvent {
+  type: "device";
+  seq: number;
+  device: DeviceInfo;
+}
+
+export interface DeviceDoneEvent {
+  type: "done";
+  seq: number;
+  status: string;
+  live: number;
+  blocked: number;
+  n_devices: number;
+}
+
+export interface DeviceErrorEvent {
+  type: "error";
+  seq: number;
+  message: string;
+}
+
+export type DeviceWsEvent =
+  | DeviceSnapshotEvent
+  | DeviceUpdateEvent
+  | DeviceDoneEvent
+  | DeviceErrorEvent;
+
 export type FeedStatus = "connecting" | "open" | "reconnecting" | "ended" | "closed";
 
-export interface ScanFeedOptions {
-  onEvent: (event: WsEvent) => void;
+interface FeedOptions<TEvent> {
+  onEvent: (event: TEvent) => void;
   onResync: () => void;
   onStatus: (status: FeedStatus) => void;
 }
+
+export type ScanFeedOptions = FeedOptions<WsEvent>;
+
+export type DeviceFeedOptions = FeedOptions<DeviceWsEvent>;
 
 const TERMINAL_TYPES = new Set(["done", "error"]);
 const BACKOFF_START_MS = 500;
 const BACKOFF_MAX_MS = 8000;
 const UNKNOWN_JOB_CLOSE = 4404;
 
-export class ScanFeed {
-  private readonly jobId: string;
-  private readonly opts: ScanFeedOptions;
+/**
+ * The socket mechanics both feeds share, written once: dial, exponential
+ * backoff, seq-gap detection, and terminal-event teardown. The two feeds
+ * differ only in the path they dial and the event union they cast incoming
+ * messages to, so everything below is parameterised over that union.
+ */
+class SocketFeed<TEvent extends { type: string; seq: number }> {
+  private readonly path: string;
+  private readonly opts: FeedOptions<TEvent>;
   private ws: WebSocket | null = null;
   private lastSeq = 0;
   private attempts = 0;
@@ -81,8 +127,8 @@ export class ScanFeed {
   private closedByUser = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(jobId: string, opts: ScanFeedOptions) {
-    this.jobId = jobId;
+  constructor(path: string, opts: FeedOptions<TEvent>) {
+    this.path = path;
     this.opts = opts;
   }
 
@@ -104,16 +150,14 @@ export class ScanFeed {
 
   private connect(): void {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(
-      `${scheme}://${location.host}/ws/scans/${encodeURIComponent(this.jobId)}`,
-    );
+    const ws = new WebSocket(`${scheme}://${location.host}${this.path}`);
     this.ws = ws;
     ws.onopen = () => {
       this.attempts = 0;
       this.opts.onStatus("open");
     };
     ws.onmessage = (message: MessageEvent<string>) => {
-      const event = JSON.parse(message.data) as WsEvent;
+      const event = JSON.parse(message.data) as TEvent;
       this.consume(event);
     };
     ws.onclose = (event: CloseEvent) => {
@@ -132,11 +176,12 @@ export class ScanFeed {
     };
   }
 
-  private consume(event: WsEvent): void {
+  private consume(event: TEvent): void {
     if (event.type === "snapshot") {
-      // A second snapshot means the socket reconnected: the findings list
-      // accumulated before the drop may be stale or duplicated, so REST
-      // re-baselines it. The first snapshot is the component's initial load.
+      // A second snapshot means the socket reconnected: the list the
+      // component accumulated before the drop may be stale or duplicated, so
+      // REST re-baselines it. The first snapshot is the component's initial
+      // load.
       if (this.gotSnapshot) {
         this.opts.onResync();
       }
@@ -163,5 +208,37 @@ export class ScanFeed {
       this.timer = null;
       this.connect();
     }, delay);
+  }
+}
+
+export class ScanFeed {
+  private readonly socket: SocketFeed<WsEvent>;
+
+  constructor(jobId: string, opts: ScanFeedOptions) {
+    this.socket = new SocketFeed(`/ws/scans/${encodeURIComponent(jobId)}`, opts);
+  }
+
+  start(): void {
+    this.socket.start();
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+}
+
+export class DeviceFeed {
+  private readonly socket: SocketFeed<DeviceWsEvent>;
+
+  constructor(jobId: string, opts: DeviceFeedOptions) {
+    this.socket = new SocketFeed(`/ws/devices/${encodeURIComponent(jobId)}`, opts);
+  }
+
+  start(): void {
+    this.socket.start();
+  }
+
+  close(): void {
+    this.socket.close();
   }
 }

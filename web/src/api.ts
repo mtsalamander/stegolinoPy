@@ -169,6 +169,7 @@ export interface HistoryRecord {
   finished_at: number | null;
   n_targets: number;
   n_findings: number;
+  origin: string;
 }
 
 export interface JobsResponse {
@@ -195,6 +196,159 @@ export interface HistoryScanResponse {
 export interface HistoryDiffResponse {
   new: FindingJson[];
   resolved: FindingJson[];
+}
+
+export interface DeviceInfo {
+  ip: string;
+  mac: string;
+  vendor: string;
+  ports: number[];
+  live: boolean;
+  hostname: string;
+  latency_ms: number | null;
+  interface: string;
+}
+
+export interface DeviceJob {
+  id: string;
+  status: string;
+  networks: string[];
+  timeout: number;
+  concurrency: number;
+  n_devices: number;
+  live: number;
+  blocked: number;
+  started_at: number;
+  finished_at: number | null;
+  error: string | null;
+}
+
+export interface DevicesBody {
+  networks: string[];
+  timeout: number;
+  concurrency: number;
+}
+
+export interface DevicesResponse {
+  jobs: DeviceJob[];
+}
+
+/** The POST reply: the job alone, before any device has been discovered. */
+export interface StartedDeviceJobResponse {
+  job: DeviceJob;
+}
+
+export interface DeviceJobResponse {
+  job: DeviceJob;
+  devices: DeviceInfo[];
+}
+
+export interface ImportResult {
+  history_id: number;
+  n_findings: number;
+  origin: string;
+}
+
+export interface SelfTestResult {
+  ok: boolean;
+  count: number;
+  error: string | null;
+  findings: FindingSummary[];
+}
+
+export interface MascotSize {
+  width: number;
+  height: number;
+}
+
+export interface MascotPersonality {
+  name: string;
+  tempo_ms: number;
+  notes: string[];
+  react: string;
+  intro_key: string;
+  label_key: string;
+  frames: string[][];
+  size: MascotSize;
+}
+
+export interface MascotPayload {
+  default: string;
+  personalities: MascotPersonality[];
+  palettes: Record<string, Record<string, string>>;
+}
+
+export interface CveRecord {
+  id: string;
+  severity: string;
+  base_score: number | null;
+  published: string;
+  last_modified: string;
+  status: string;
+  description: string;
+  source: string;
+}
+
+export interface CveHit {
+  scan_id: number;
+  host: string;
+  port: number | null;
+  /** Bare IANA service name; "" when the row carries no port. */
+  service: string;
+  severity: string;
+  summary: string;
+  product: string;
+  version: string;
+  /** CPE match string; "" for the per-hit rows, exactly as the GUI renders them. */
+  cpe: string;
+  cve: CveRecord;
+}
+
+export interface CveHitsResponse {
+  hits: CveHit[];
+}
+
+export interface I18nRef {
+  key: string;
+  params: Record<string, string>;
+}
+
+export interface FlowStepJson {
+  lane: string;
+  direction: string;
+  direction_key: string;
+  label: I18nRef;
+  detail: I18nRef;
+}
+
+export interface FlowStepsResponse {
+  steps: FlowStepJson[];
+}
+
+export interface FlowModulesResponse {
+  modules: string[];
+}
+
+/**
+ * A pipeline stage's token params are the server's raw values — counts, name
+ * lists — not the rendered strings, so the client joins lists exactly as
+ * pipeline.render_stage_token() does. Hence its own ref type: I18nRef.params
+ * is honest for flow steps (all strings) but not for these.
+ */
+export interface PipelineToken {
+  key: string;
+  params: Record<string, unknown>;
+}
+
+export interface PipelineStage {
+  id: string;
+  label_key: string;
+  icon: string;
+  token: PipelineToken;
+}
+
+export interface PipelineStagesResponse {
+  stages: PipelineStage[];
 }
 
 export class ApiError extends Error {
@@ -253,8 +407,21 @@ function jsonPost(body: unknown): RequestInit {
   };
 }
 
+/**
+ * The import routes read the raw request body — no content sniffing, no
+ * multipart form — so the body goes up as the file's bytes with no
+ * Content-Type header at all.
+ */
+function rawPost(body: ArrayBuffer): RequestInit {
+  return { method: "POST", body };
+}
+
 export function exportUrl(jobId: string, format: string): string {
   return `/api/scans/${encodeURIComponent(jobId)}/export?format=${encodeURIComponent(format)}`;
+}
+
+export function historyExportUrl(scanId: number, format: string): string {
+  return `/api/history/${scanId}/export?format=${encodeURIComponent(format)}`;
 }
 
 export const api = {
@@ -281,9 +448,30 @@ export const api = {
     requestEmpty(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   deleteScan: (id: string) =>
     requestEmpty(`/api/scans/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  startDevices: (body: DevicesBody) =>
+    request<StartedDeviceJobResponse>("/api/devices", jsonPost(body)),
+  listDevices: () => request<DevicesResponse>("/api/devices"),
+  getDevice: (id: string) => request<DeviceJobResponse>(`/api/devices/${encodeURIComponent(id)}`),
+  deleteDevice: (id: string) =>
+    requestEmpty(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   listHistory: () => request<HistoryResponse>("/api/history"),
   getHistoryScan: (id: number) => request<HistoryScanResponse>(`/api/history/${id}`),
   deleteHistory: (id: number) => requestEmpty(`/api/history/${id}`, { method: "DELETE" }),
   historyDiff: (old: number, next: number) =>
     request<HistoryDiffResponse>(`/api/history/diff?old=${old}&new=${next}`),
+  importJson: (bytes: ArrayBuffer) =>
+    request<ImportResult>("/api/import/json", rawPost(bytes)),
+  importPcap: (bytes: ArrayBuffer) =>
+    request<ImportResult>("/api/import/pcap", rawPost(bytes)),
+  selfTest: (modules: string[] | null) =>
+    request<SelfTestResult>("/api/selftest", jsonPost({ modules })),
+  mascot: () => request<MascotPayload>("/api/mascot"),
+  cveHits: () => request<CveHitsResponse>("/api/cve"),
+  flowModules: () => request<FlowModulesResponse>("/api/flow/modules"),
+  flowSteps: (module: string, host: string) =>
+    request<FlowStepsResponse>(
+      `/api/flow/steps?${new URLSearchParams({ module, host }).toString()}`,
+    ),
+  pipelineStages: (jobId: string) =>
+    request<PipelineStagesResponse>(`/api/pipeline/stages?job_id=${encodeURIComponent(jobId)}`),
 };

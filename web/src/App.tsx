@@ -1,13 +1,17 @@
 /**
- * The app shell: brand bar (title, tagline, live server version,
- * connection dot, language picker), Scan / Scan history tabs, and the
- * two views. The scan view composes the form, live progress, exports,
- * severity chips, findings table, and detail drawer; the history view
- * lists, compares, and deletes recorded scans.
+ * The app shell: brand bar (title, tagline, live server version, mascot,
+ * theme toggle, connection dot, language picker), Scan / Devices / CVE /
+ * Flow / Scan history tabs, and their views. The scan view composes the
+ * form, live progress, exports, severity chips, findings table, and detail
+ * drawer; devices sweeps networks, CVE merges the live findings with the
+ * recorded history, Flow animates a module's protocol steps, and the
+ * history view lists, compares, and deletes recorded scans.
  */
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, type FindingSummary } from "./api";
 import { useI18n } from "./i18n";
+import { CveView } from "./components/CveView";
+import { DevicesView } from "./components/DevicesView";
 import { ExportBar } from "./components/ExportBar";
 import { FindingDetail } from "./components/FindingDetail";
 import {
@@ -15,11 +19,14 @@ import {
   type SortKey,
   type SortState,
 } from "./components/FindingsTable";
+import { FlowView } from "./components/FlowView";
 import { HistoryView } from "./components/HistoryView";
 import { LanguageSelect } from "./components/LanguageSelect";
+import { MascotBuddy } from "./components/MascotBuddy";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ScanForm } from "./components/ScanForm";
 import { SeverityChips, type Severity } from "./components/SeverityChips";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { useScanJob } from "./state/useScanJob";
 
 type Connection =
@@ -27,7 +34,7 @@ type Connection =
   | { state: "up"; version: string }
   | { state: "down"; message: string };
 
-type View = "scan" | "history";
+type View = "scan" | "devices" | "cve" | "flow" | "history";
 
 export default function App() {
   const { t } = useI18n();
@@ -118,6 +125,9 @@ export default function App() {
 
   const tabs: Array<{ id: View; label: string }> = [
     { id: "scan", label: t("tab_scan") },
+    { id: "devices", label: t("tab_devices") },
+    { id: "cve", label: t("tab_cve") },
+    { id: "flow", label: t("flow") },
     { id: "history", label: t("history_window_title") },
   ];
 
@@ -136,6 +146,8 @@ export default function App() {
           <span className="hidden text-xs text-muted md:inline">
             {t("tagline")}
           </span>
+          <MascotBuddy highCount={severityCounts.high ?? 0} />
+          <ThemeToggle />
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotClass}`} />
           <LanguageSelect />
         </div>
@@ -162,7 +174,7 @@ export default function App() {
         ))}
       </nav>
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
-        {view === "scan" ? (
+        {view === "scan" && (
           <div className="space-y-4">
             <ScanForm
               activeJobId={activeJobId}
@@ -206,9 +218,11 @@ export default function App() {
                 />
               )}
           </div>
-        ) : (
-          <HistoryView />
         )}
+        {view === "devices" && <DevicesView />}
+        {view === "cve" && <CveView findings={findings} />}
+        {view === "flow" && <FlowView />}
+        {view === "history" && <HistoryView />}
       </main>
     </div>
   );
