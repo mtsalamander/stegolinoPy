@@ -1,5 +1,5 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-29 18:55
+Last updated: 2026-12-30 13:45
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
@@ -29,13 +29,16 @@ Look:
 
 from __future__ import annotations
 
-import ipaddress
 import tkinter as tk
 from tkinter import ttk
 from typing import Any, NamedTuple
 
 from stegolinopy import gui_theme
 from stegolinopy.core.models import OSI_LAYERS
+from stegolinopy.flow import LANE_ICON as _LANE_ICON
+from stegolinopy.flow import LANES as _LANES
+from stegolinopy.flow import build_flow_steps
+from stegolinopy.flow import direction_key as _dir_key
 from stegolinopy.gui_common import TransportControls, append_log
 from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_theme import apply_theme
@@ -43,36 +46,11 @@ from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
 ctk = gui_theme.ctk
 
-# Raw direction strings used for animation logic -> display translation key.
-_DIRECTION_KEYS = {
-    "client->server": "flow.dir.client_to_server",
-    "server->client": "flow.dir.server_to_client",
-    "client->broadcast": "flow.dir.client_to_broadcast",
-    "host->client": "flow.dir.host_to_client",
-}
-
-
-def _dir_key(direction: str) -> str:
-    return _DIRECTION_KEYS.get(direction, "")
-
 
 def _dir_label(direction: str) -> str:
     key = _dir_key(direction)
     return tr(key) if key else direction
 
-
-# Lane OSI layer number per protocol family (L7 = application, etc.).
-_LANES: dict[str, int] = {
-    # lane: OSI layer number
-    "DNS": 7,
-    "TCP": 4,
-    "TLS": 6,
-    "HTTP": 7,
-    "ICMP": 3,
-    "APP": 7,
-    "UDP": 4,
-    "ARP": 2,
-}
 
 _CANVAS_W = 940
 _CANVAS_H = 380
@@ -82,18 +60,6 @@ _LANE_X1 = 810
 _LANE_GAP = 46
 _LANE_TOP = 70
 _TRAIL_LEN = 6              # comet-trail segments per packet
-
-#: Emoji glyph per protocol lane (drawn in the lane badge).
-_LANE_ICON = {
-    "DNS": "\U0001f50e",   # 🔎
-    "TCP": "\U0001f517",   # 🔗
-    "TLS": "\U0001f512",   # 🔒
-    "HTTP": "\U0001f310",  # 🌐
-    "ICMP": "\U0001f4df",  # 📟
-    "APP": "\U0001f4e6",   # 📦
-    "UDP": "\U0001f4e1",   # 📡
-    "ARP": "\U0001f9ed",   # 🧭
-}
 
 
 class Step(NamedTuple):
@@ -105,175 +71,17 @@ class Step(NamedTuple):
     detail: str
 
 
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        return False
-
-
-def _tcp_handshake() -> list[Step]:
-    return [
-        Step("TCP", "client->server", tr("flow.label.tcp_syn"), tr("flow.tcp_syn")),
-        Step("TCP", "server->client", tr("flow.label.tcp_synack"), tr("flow.tcp_synack")),
-        Step("TCP", "client->server", tr("flow.label.tcp_ack"), tr("flow.tcp_ack")),
-    ]
-
-
 def build_steps(module_name: str, host: str, port: int | None) -> list[Step]:
     """Build the protocol steps for a module, derived from real protocol structure."""
-    if module_name == "icmp":
-        return [
-            Step("ICMP", "client->server", tr("flow.label.icmp_echo_request"), tr("flow.icmp_req")),
-            Step("ICMP", "server->client", tr("flow.label.icmp_echo_reply"), tr("flow.icmp_reply")),
-        ]
-    if module_name == "snmp":
-        return [
-            Step("UDP", "client->server", tr("flow.label.snmp_get"), tr("flow.snmp_get")),
-            Step("UDP", "server->client", tr("flow.label.snmp_getresponse"), tr("flow.snmp_resp")),
-        ]
-    if module_name == "arpscan":
-        return [
-            Step("ARP", "client->broadcast", tr("flow.label.arp_who_has", ip="<ip>"), tr("flow.arp_req")),
-            Step("ARP", "host->client", tr("flow.label.arp_is_at", mac="<mac>"), tr("flow.arp_reply")),
-        ]
-    if module_name == "wol":
-        return [
-            Step("UDP", "client->broadcast", tr("flow.label.wol_magic"), tr("flow.wol_magic")),
-        ]
-    if module_name == "rdns":
-        if _is_ip(host):
-            return [
-                Step("DNS", "client->server", tr("flow.label.dns_ptr_query"), tr("flow.dns_ptr_query", host=host)),
-                Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_ptr_answer")),
-            ]
-        return [
-            Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dns_query", host=host)),
-            Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_answer", host=host)),
-        ]
-    if module_name == "osfingerprint":
-        return [
-            Step("ICMP", "client->server", tr("flow.label.icmp_echo_request"), tr("flow.icmp_req")),
-            Step("ICMP", "server->client", tr("flow.label.icmp_echo_reply"), tr("flow.icmp_reply")),
-            Step("APP", "server->client", tr("flow.label.banner"), tr("flow.banner_read")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "discovery":
-        return [
-            Step("UDP", "client->server", tr("flow.label.ssdp_search"), tr("flow.discovery_ssdp")),
-            Step("UDP", "server->client", tr("flow.label.ssdp_response"), tr("flow.discovery_ssdp_resp")),
-            Step("UDP", "client->server", tr("flow.label.mdns_query"), tr("flow.discovery_mdns")),
-            Step("UDP", "server->client", tr("flow.label.mdns_response"), tr("flow.discovery_mdns_resp")),
-            Step("UDP", "client->server", tr("flow.label.nbns_query"), tr("flow.discovery_nbns")),
-            Step("UDP", "server->client", tr("flow.label.nbns_response"), tr("flow.discovery_nbns_resp")),
-        ]
-    if module_name == "sshprobe":
-        return [
-            Step("TCP", "client->server", tr("flow.label.ssh_identity"), tr("flow.sshprobe_identity")),
-            Step("APP", "server->client", tr("flow.label.banner"), tr("flow.sshprobe_banner")),
-            Step("APP", "server->client", tr("flow.label.ssh_kexinit"), tr("flow.sshprobe_kexinit")),
-        ]
-    if module_name == "ntpprobe":
-        return [
-            Step("UDP", "client->server", tr("flow.label.ntp_request"), tr("flow.ntp_request")),
-            Step("UDP", "server->client", tr("flow.label.ntp_response"), tr("flow.ntp_response")),
-        ]
-    if module_name == "quicprobe":
-        return [
-            Step("UDP", "client->server", tr("flow.label.quic_probe"), tr("flow.quic_probe")),
-            Step("UDP", "server->client", tr("flow.label.quic_response"), tr("flow.quic_response")),
-        ]
-    if module_name == "wsprobe":
-        return [
-            Step("HTTP", "client->server", tr("flow.label.ws_upgrade_request"), tr("flow.ws_upgrade")),
-            Step("HTTP", "server->client", tr("flow.label.ws_upgrade_response"), tr("flow.ws_response")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "dnsprobe":
-        return [
-            Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dnsprobe_query")),
-            Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dnsprobe_answer")),
-        ]
-    if module_name == "smtpprobe":
-        return [
-            Step("APP", "server->client", tr("flow.label.smtp_greeting"), tr("flow.smtpprobe_greeting")),
-            Step("APP", "client->server", tr("flow.label.ehlo_request"), tr("flow.smtpprobe_ehlo")),
-            Step("APP", "server->client", tr("flow.label.smtp_extensions"), tr("flow.smtpprobe_extensions")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "ftpprobe":
-        return [
-            Step("APP", "server->client", tr("flow.label.ftp_greeting"), tr("flow.ftpprobe_greeting")),
-            Step("APP", "client->server", tr("flow.label.ftp_syst"), tr("flow.ftpprobe_syst")),
-            Step("APP", "server->client", tr("flow.label.ftp_quit"), tr("flow.ftpprobe_quit")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "redisprobe":
-        return [
-            Step("APP", "client->server", tr("flow.label.redis_ping"), tr("flow.redisprobe_ping")),
-            Step("APP", "server->client", tr("flow.label.redis_pong"), tr("flow.redisprobe_pong")),
-            Step("APP", "client->server", tr("flow.label.redis_info"), tr("flow.redisprobe_info")),
-            Step("APP", "server->client", tr("flow.label.redis_info_response"), tr("flow.redisprobe_info_response")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "mqttprobe":
-        return [
-            Step("APP", "client->server", tr("flow.label.mqtt_connect"), tr("flow.mqttprobe_connect")),
-            Step("APP", "server->client", tr("flow.label.mqtt_connack"), tr("flow.mqttprobe_connack")),
-            Step("APP", "client->server", tr("flow.label.mqtt_disconnect"), tr("flow.mqttprobe_disconnect")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "modbusprobe":
-        return [
-            Step("APP", "client->server", tr("flow.label.modbus_request"), tr("flow.modbusprobe_request")),
-            Step("APP", "server->client", tr("flow.label.modbus_response"), tr("flow.modbusprobe_response")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "vncprobe":
-        return [
-            Step("APP", "server->client", tr("flow.label.vnc_greeting"), tr("flow.vncprobe_greeting")),
-            Step("APP", "client->server", tr("flow.label.vnc_client_version"), tr("flow.vncprobe_client_version")),
-            Step("APP", "server->client", tr("flow.label.vnc_security_types"), tr("flow.vncprobe_security_types")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-    if module_name == "ldapprobe":
-        return [
-            Step("APP", "client->server", tr("flow.label.ldap_bind_request"), tr("flow.ldapprobe_bind_request")),
-            Step("APP", "server->client", tr("flow.label.ldap_bind_response"), tr("flow.ldapprobe_bind_response")),
-            Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-        ]
-
-    steps: list[Step] = []
-    if not _is_ip(host):
-        steps.append(Step("DNS", "client->server", tr("flow.label.dns_query"), tr("flow.dns_query", host=host)))
-        steps.append(Step("DNS", "server->client", tr("flow.label.dns_answer"), tr("flow.dns_answer", host=host)))
-    steps.extend(_tcp_handshake())
-
-    if module_name == "portscan":
-        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin_rst"), tr("flow.tcp_fin")))
-    elif module_name == "banner":
-        steps.append(Step("APP", "server->client", tr("flow.label.banner"), tr("flow.banner_read")))
-        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")))
-    elif module_name == "httpprobe":
-        steps.append(Step("HTTP", "client->server", tr("flow.label.http_head"), tr("flow.http_head")))
-        steps.append(Step("HTTP", "server->client", tr("flow.label.http_200"), tr("flow.http_200")))
-        steps.append(Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")))
-    elif module_name == "tlsprobe":
-        steps.extend(
-            [
-                Step("TLS", "client->server", tr("flow.label.tls_clienthello"), tr("flow.tls_clienthello")),
-                Step("TLS", "server->client", tr("flow.label.tls_serverhello"), tr("flow.tls_serverhello")),
-                Step("TLS", "server->client", tr("flow.label.tls_certificate"), tr("flow.tls_cert")),
-                Step("TLS", "server->client", tr("flow.label.tls_serverkeyexchange"), tr("flow.tls_keyex_server")),
-                Step("TLS", "client->server", tr("flow.label.tls_clientkeyexchange"), tr("flow.tls_keyex_client")),
-                Step("TLS", "client->server", tr("flow.label.tls_finished"), tr("flow.tls_finished_client")),
-                Step("TLS", "server->client", tr("flow.label.tls_finished"), tr("flow.tls_finished_server")),
-                Step("APP", "client->server", tr("flow.label.app_data"), tr("flow.app_data")),
-                Step("TCP", "client->server", tr("flow.label.tcp_fin"), tr("flow.tcp_fin_close")),
-            ]
+    return [
+        Step(
+            s.lane,
+            s.direction,
+            tr(s.label_key, **s.label_params),
+            tr(s.detail_key, **s.detail_params),
         )
-    return steps
+        for s in build_flow_steps(module_name, host, port)
+    ]
 
 
 def _osi_badge(lane: str) -> str:

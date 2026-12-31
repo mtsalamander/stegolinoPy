@@ -1,5 +1,5 @@
 """Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-28 22:10
+Last updated: 2026-12-30 13:23
 
 What it is for:
     Two linked views in one window:
@@ -43,7 +43,7 @@ import tkinter.font
 from tkinter import ttk
 from typing import Any
 
-from stegolinopy import gui_theme
+from stegolinopy import gui_theme, pipeline
 from stegolinopy.analysis.packets import parse_packets
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
 from stegolinopy.core.models import Finding, Target
@@ -54,63 +54,15 @@ from stegolinopy.i18n import add_language_observer, remove_language_observer, tr
 
 ctk = gui_theme.ctk
 
-STAGES = [
-    ("targets", "pipeline.stage.targets"),
-    ("engine", "pipeline.stage.engine"),
-    ("modules", "pipeline.stage.modules"),
-    ("capture", "pipeline.stage.capture"),
-    ("parser", "pipeline.stage.parser"),
-    ("findings", "pipeline.stage.findings"),
-    ("gui", "pipeline.stage.gui"),
-]
-
-_STAGE_TOKEN_KEYS = {
-    "targets": "pipeline.tokens.targets",
-    "engine": "pipeline.tokens.engine",
-    "modules": "pipeline.tokens.modules",
-    "capture": "pipeline.tokens.capture",
-    "parser": "pipeline.tokens.parser",
-    "findings": "pipeline.tokens.findings",
-    "gui": "pipeline.tokens.gui",
-}
-
-# Icon glyph per stage (drawn inside the stage card). Emoji render on macOS
-# Tk; if the platform font lacks them the card label still reads fine.
-_STAGE_ICONS = {
-    "targets": "\U0001f3af",    # 🎯
-    "engine": "\u2699",         # ⚙
-    "modules": "\U0001f9e9",    # 🧩
-    "capture": "\U0001f4e1",    # 📡
-    "parser": "\U0001f9ec",     # 🧬
-    "findings": "\U0001f50d",   # 🔍
-    "gui": "\U0001f5a5",        # 🖥
-}
+# The stage tables and the token renderer live in pipeline.py so the web
+# client animates the exact same stages, glyphs and text.
+STAGES = pipeline.STAGES
+_STAGE_ICONS = pipeline.STAGE_ICONS
 
 
 def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) -> str:
     """Human-readable per-stage token description for the log."""
-    key = _STAGE_TOKEN_KEYS.get(stage)
-    if not key:
-        return ""
-    if stage == "targets":
-        hosts = ", ".join(str(t) for t in targets[:4]) or tr("none")
-        return tr(key, count=len(targets), hosts=hosts)
-    if stage == "engine":
-        return tr(key, count=len(findings))
-    if stage == "modules":
-        mods = ", ".join(sorted({f.module for f in findings})) or tr("none")
-        return tr(key, mods=mods)
-    if stage == "capture":
-        total = sum(len(f.capture or b"") for f in findings)
-        frames = sum(len(f.frames) for f in findings)
-        return tr(key, bytes=total, frames=frames)
-    if stage == "parser":
-        kinds = ", ".join(sorted({f.module for f in findings})) or tr("none")
-        return tr(key, kinds=kinds)
-    if stage == "findings":
-        sev = ", ".join(sorted({f.severity for f in findings})) or tr("none")
-        return tr(key, count=len(findings), sev=sev)
-    return tr(key)
+    return pipeline.render_stage_token(stage, findings, targets)
 
 
 class PipelineAnimator(tk.Toplevel):

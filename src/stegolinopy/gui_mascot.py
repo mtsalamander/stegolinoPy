@@ -1,19 +1,17 @@
 """Pixel-art mascot personalities: the brand faces of stegolinopy, drawn in code.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-30 13:23
 
 What it is for:
     Three retro pixel-art personalities that gallop while a scan runs (the
     scan-activity strip), front the gradient hero banners, and supply the
     window icon: the classic stegosaurus, a fast and feisty tyrannosaurus,
-    and a slow, sleepy diplodocus. Each personality is plain data (a list of
-    character-grid frames plus behavior parameters), so non-GUI tooling
-    (docs/make_images.py) can render it with Pillow too, and the renderer
-    merges horizontal pixel runs into single canvas rectangles so the gallop
-    animation stays smooth.
+    and a slow, sleepy diplodocus. The sprite data itself lives in mascot.py
+    (plain data, no Tk) so it can be rendered without a display; this module
+    re-exports it and owns the drawing plus the active-personality state.
 
 Flow:
-    PERSONALITIES[name] is one Personality: its frames are grids of rows,
-    each character mapping to a color in PALETTES ("neon" reads on the
+    _PERSONALITIES[name] is one Personality: its frames are grids of rows,
+    each character mapping to a color in _PALETTES ("neon" reads on the
     always-dark activity canvas, "silhouette" on the gradient hero banners).
     The Tools-tab mascot button cycles through them via set_personality();
     frame_count()/sprite_size()/draw()/photo_image() all follow the current
@@ -43,297 +41,24 @@ from __future__ import annotations
 
 import contextlib
 import tkinter as tk
-from dataclasses import dataclass
 
-# ---------------------------------------------------------------------------
-# Sprite data
-# ---------------------------------------------------------------------------
-# Anatomy (side view, facing left): a small low head with an eye (O) and a
-# one-pixel notch separating it from the high arched back; four back plates
-# (^) along the back; a lighter belly band (b); four legs (front pair + hind
-# pair) whose pose changes per frame; a tapering tail on the right ending in
-# the thagomizer spikes (T), wagging between frames.
+from stegolinopy import mascot
+from stegolinopy.mascot import Personality
 
-_STEGO_FRAMES: list[list[str]] = [
-    # frame 0: front legs planted, hind legs gathered, tail raised
-    [
-        ".........^...^...^...^..........",
-        "........^^^.^^^.^^^.^^^.........",
-        "......##################......TT",
-        ".####.##################...#####",
-        "##O############################.",
-        "########bbbbbbbbbbbbbb##........",
-        ".####.##bbbbbbbbbbbbbb##........",
-        "......##################..........",
-        ".......##.##......##.##.........",
-        ".......##.##......##.##.........",
-        ".......##.##......##.##.........",
-        ".......##.##.....................",
-    ],
-    # frame 1: front legs gathered, hind legs planted, tail mid
-    [
-        ".........^...^...^...^..........",
-        "........^^^.^^^.^^^.^^^.........",
-        "......##################..........",
-        ".####.##################.........",
-        "##O#####################.......T",
-        "########bbbbbbbbbbbbbb##########",
-        ".####.##bbbbbbbbbbbbbb##.......T",
-        "......##################..........",
-        ".......##.##......##.##.........",
-        ".......##.##......##.##.........",
-        ".......##.##.....................",
-        "..................##.##.........",
-    ],
-    # frame 2: all four legs gathered (flight phase), tail raised
-    [
-        ".........^...^...^...^..........",
-        "........^^^.^^^.^^^.^^^.........",
-        "......##################......TT",
-        ".####.##################...#####",
-        "##O############################.",
-        "########bbbbbbbbbbbbbb##........",
-        ".####.##bbbbbbbbbbbbbb##........",
-        "......##################..........",
-        ".......##.##......##.##.........",
-        ".......##.##......##.##.........",
-        "................................",
-        "................................",
-    ],
-    # frame 3: front legs reaching, hind legs planted, tail mid
-    [
-        ".........^...^...^...^..........",
-        "........^^^.^^^.^^^.^^^.........",
-        "......##################..........",
-        ".####.##################.........",
-        "##O#####################.......T",
-        "########bbbbbbbbbbbbbb##########",
-        ".####.##bbbbbbbbbbbbbb##.......T",
-        "......##################..........",
-        "......##.##.......##.##.........",
-        "......##.##.......##.##.........",
-        "......##.##.......##.##.........",
-        "......##.##.....................",
-    ],
-]
-
-# T-Rex: a big low-slung head with an open mouth (the notched jaw row reads as
-# teeth), a tiny arm stub dangling off the chest, two striding legs and a
-# thick wagging tail. The gallop cycle alternates the stride: near leg
-# forward -> gathered -> flight (legs tucked) -> mid-stride.
-_TREX_FRAMES: list[list[str]] = [
-    # frame 0: near leg forward, far leg gathered, tail raised
-    [
-        "..................................",
-        "..................................",
-        "....######........................",
-        "..############....................",
-        ".##O###########...................",
-        ".################.................",
-        ".##.##.##.##.##..............#####",
-        "..##################....#########.",
-        "...##########################.....",
-        "...###bbbbbbbb#####...............",
-        "....##..##.##.....................",
-        "........##.##.....................",
-    ],
-    # frame 1: legs gathered under the body, tail mid
-    [
-        "..................................",
-        "..................................",
-        "....######........................",
-        "..############....................",
-        ".##O###########...................",
-        ".################.................",
-        ".##.##.##.##.##...................",
-        "..##################..........####",
-        "...#############################..",
-        "...###bbbbbbbb#####...............",
-        "....##......##.##.................",
-        "............##.##.................",
-    ],
-    # frame 2: flight phase, legs tucked, tail raised
-    [
-        "..................................",
-        "..................................",
-        "....######........................",
-        "..############....................",
-        ".##O###########...................",
-        ".################.................",
-        ".##.##.##.##.##..............#####",
-        "..##################....#########.",
-        "...##########################.....",
-        "...###bbbbbbbb#####...............",
-        "....##............................",
-        "..................................",
-    ],
-    # frame 3: far leg forward, near leg gathered, tail mid
-    [
-        "..................................",
-        "..................................",
-        "....######........................",
-        "..############....................",
-        ".##O###########...................",
-        ".################.................",
-        ".##.##.##.##.##...................",
-        "..##################..........####",
-        "...#############################..",
-        "...###bbbbbbbb#####...............",
-        "....##....##.##...................",
-        "..........##.##...................",
-    ],
-]
-
-# Diplodocus: a small head on a long diagonal neck, a columnar body, four
-# pillar legs and a tapering wagging tail. Same gallop rhythm as the stego.
-_DIPLODOCUS_FRAMES: list[list[str]] = [
-    # frame 0: front legs planted, hind legs gathered, tail raised
-    [
-        "####..............................",
-        "##O#..............................",
-        ".##...............................",
-        "..##..............................",
-        "...##.............................",
-        "....################..........####",
-        "....####bbbbbbbbb################.",
-        ".....###############..............",
-        ".......##.##...##.##..............",
-        ".......##.##...##.##..............",
-        ".......##.##...##.##..............",
-        ".......##.##......................",
-    ],
-    # frame 1: front legs gathered, hind legs planted, tail mid
-    [
-        "####..............................",
-        "##O#..............................",
-        ".##...............................",
-        "..##..............................",
-        "...##.............................",
-        "....################..............",
-        "....####bbbbbbbbb#################",
-        ".....###############..............",
-        ".......##.##...##.##..............",
-        ".......##.##...##.##..............",
-        ".......##.##......................",
-        "...............##.##..............",
-    ],
-    # frame 2: all four legs gathered (flight phase), tail raised
-    [
-        "####..............................",
-        "##O#..............................",
-        ".##...............................",
-        "..##..............................",
-        "...##.............................",
-        "....################..........####",
-        "....####bbbbbbbbb################.",
-        ".....###############..............",
-        ".......##.##...##.##..............",
-        ".......##.##...##.##..............",
-        "................................",
-        "................................",
-    ],
-    # frame 3: front legs reaching, hind legs planted, tail mid
-    [
-        "####..............................",
-        "##O#..............................",
-        ".##...............................",
-        "..##..............................",
-        "...##.............................",
-        "....################..............",
-        "....####bbbbbbbbb#################",
-        ".....###############..............",
-        "......##.##...##.##...............",
-        "......##.##...##.##...............",
-        "......##.##...##.##...............",
-        "......##.##.......................",
-    ],
-]
-
-#: Back-compat alias: docs/make_images.py and the tests read _FRAMES directly;
-#: it stays the classic stegosaurus regardless of the active personality.
+_STEGO_FRAMES = mascot.STEGO_FRAMES
+#: Always the classic stegosaurus — it does not follow the active personality.
 _FRAMES = _STEGO_FRAMES
-
-# Two color mappers for the same grid: "neon" glows on the always-dark
-# activity canvas; "silhouette" is a dark cut-out that reads on the bright
-# gradient hero banner.
-_PALETTES: dict[str, dict[str, str]] = {
-    "neon": {
-        "#": "#818cf8",  # indigo-400 body
-        "b": "#c7d2fe",  # indigo-200 belly
-        "^": "#22d3ee",  # cyan-400 back plates
-        "O": "#1e1b4b",  # indigo-950 eye
-        "T": "#22d3ee",  # cyan-400 tail spikes
-    },
-    "silhouette": {
-        "#": "#1e1b4b",  # deep indigo body
-        "b": "#312e81",  # indigo-900 belly
-        "^": "#e0e7ff",  # indigo-100 plates pop on the gradient
-        "O": "#f8fafc",  # near-white eye
-        "T": "#e0e7ff",  # indigo-100 tail spikes
-    },
-}
+_TREX_FRAMES = mascot.TREX_FRAMES
+_DIPLODOCUS_FRAMES = mascot.DIPLODOCUS_FRAMES
+_PALETTES = mascot.PALETTES
+_PERSONALITIES = mascot.PERSONALITIES
 
 #: PhotoImages kept alive at module level: Tk garbage-collects unreferenced
 #: PhotoImages, which would blank the window icon.
 _ICONS: list[tk.PhotoImage] = []
 
-
-# ---------------------------------------------------------------------------
-# Personalities
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class Personality:
-    """One selectable mascot: its sprite frames plus its behavior.
-
-    frames is the 4-frame gallop cycle (12 rows each); tempo_ms is the
-    animation tick while it gallops; notes are the mood glyphs that fly off
-    while it gallops; react is the exclaim that pops above it when a
-    high-severity finding lands; intro_key/label_key are the tr() keys for
-    its self-introduction poem and its display name.
-    """
-
-    name: str
-    frames: list[list[str]]
-    tempo_ms: int
-    notes: tuple[str, ...]
-    react: str
-    intro_key: str
-    label_key: str
-
-
-#: The selectable personalities, in cycle order.
-_PERSONALITIES: dict[str, Personality] = {
-    "stego": Personality(
-        name="stego",
-        frames=_FRAMES,
-        tempo_ms=140,
-        notes=("~", "*", "~"),
-        react="!!",
-        intro_key="stego_intro",
-        label_key="personality.stego",
-    ),
-    "trex": Personality(
-        name="trex",
-        frames=_TREX_FRAMES,
-        tempo_ms=90,
-        notes=("!", "*", "!"),
-        react="RAWRR!",
-        intro_key="trex_intro",
-        label_key="personality.trex",
-    ),
-    "diplodocus": Personality(
-        name="diplodocus",
-        frames=_DIPLODOCUS_FRAMES,
-        tempo_ms=220,
-        notes=("z", "Z", "z"),
-        react="zZ\u2026",
-        intro_key="diplodocus_intro",
-        label_key="personality.diplodocus",
-    ),
-}
-
 #: The active personality's name; set_personality() is the only writer.
-_CURRENT = "stego"
+_CURRENT = mascot.DEFAULT_PERSONALITY
 
 
 def set_personality(name: str) -> None:
@@ -345,7 +70,7 @@ def set_personality(name: str) -> None:
 
 def personality_names() -> list[str]:
     """The selectable personality names, in cycle order."""
-    return [p.name for p in _PERSONALITIES.values()]
+    return mascot.personality_names()
 
 
 def current() -> Personality:
