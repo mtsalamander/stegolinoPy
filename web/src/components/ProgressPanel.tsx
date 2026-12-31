@@ -32,7 +32,7 @@ export function ProgressPanel({ job, feedStatus }: ProgressPanelProps) {
   } else if (job.status === "cancelled") {
     line = t("web_scan_cancelled");
   } else {
-    line = job.error ?? "";
+    line = job.error === null ? "" : t(job.error);
   }
 
   return (

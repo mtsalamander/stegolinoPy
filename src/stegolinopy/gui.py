@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-31 21:40
+Last updated: 2026-12-31 19:18
 
 What it is for:
     The desktop front end: pick the scan range/ports/modules, run scans or the
@@ -2071,7 +2071,7 @@ class App(tk.Tk):
             self._queue.put(("done", len(findings)))
             self._queue.put(("status", tr("self_test_ok", count=len(findings))))
         except Exception as exc:
-            self._queue.put(("error", tr("self_test_failed", error=exc)))
+            self._queue.put(("error", tr("self_test_failed", exc=exc)))
 
     def _on_row_double_click(self, event=None) -> None:
         finding = self._resolve_clicked(event)

@@ -270,7 +270,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (711 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (714 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
 
 ## Protocol dataflow animation
 

@@ -982,7 +982,7 @@ TABLE: dict[str, str] = {
     "web_theme_light": "Thème clair",
     "web_theme_dark": "Thème sombre",
     "web_import_too_large": "Le fichier dépasse la limite de {limit_mb} MiB",
-    "web_import_invalid": "Impossible d'importer le fichier : {error}",
+    "web_import_invalid": "Impossible d'importer le fichier.",
     "web_devices_networks": "Réseaux (CIDR)",
     "web_devices_discover": "Détecter",
     "web_device_missing": "Découverte de périphériques inconnue",
@@ -991,6 +991,12 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Afficher le flux",
     "web_flow_endpoint_broadcast": "Diffusion",
     "web_pipeline_needs_job": "Lancez d'abord un scan pour voir les étapes du pipeline.",
+    "web_scan_failed": "Le scan a rencontré une erreur interne — le journal du serveur contient les détails.",
+    "web_devices_failed": (
+        "La découverte de périphériques a rencontré une erreur interne — "
+        "le journal du serveur contient les détails."
+    ),
+    "web_selftest_failed": "L'auto-test a rencontré une erreur interne — le journal du serveur contient les détails.",
 }
 
 register_language("fr", TABLE)

@@ -157,6 +157,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already returns newest-first, but the GUI reversed the list before
   inserting, so the browser contradicted its own docs; the table now
   shows the newest run first (regression test in test_gui.py)
+- The GUI's self-test failure line shows its exception detail again: a
+  param-name mismatch (`error=` against the tables' `{exc}`) had made
+  `tr()` swallow the KeyError and fall back to the raw placeholder text
 
 ### Security
 
@@ -174,6 +177,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One target range may expand to at most 65,536 addresses; larger specs
   are rejected with a translated error before any connection is
   attempted
+- API error bodies no longer echo engine exceptions: an import parse
+  failure, a failing self-test probe, and a scan or device-job failure
+  travel as fixed machine keys (`web_import_invalid` loses its
+  `{error}` param; new `web_scan_failed`, `web_devices_failed`,
+  `web_selftest_failed` — EN/DE/FR reach 714 keys each), with the full
+  exception logged server-side
 
 ## [0.3.0] - 2026-12-28
 

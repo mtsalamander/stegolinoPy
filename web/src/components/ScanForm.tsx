@@ -188,7 +188,7 @@ export function ScanForm({ activeJobId, jobRunning, onStarted }: ScanFormProps) 
           ? { tone: "info", text: t("self_test_ok", { count: res.count }) }
           : {
               tone: "error",
-              text: t("self_test_failed", { exc: res.error ?? "" }),
+              text: t(res.error ?? "web_selftest_failed"),
             },
       );
     } catch (err) {

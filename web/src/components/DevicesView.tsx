@@ -242,7 +242,7 @@ export function DevicesView() {
       </div>
       <p className="text-sm text-ink">{info}</p>
       {job !== null && job.status === "error" && job.error !== null && (
-        <p className="text-sm text-danger">{job.error}</p>
+        <p className="text-sm text-danger">{t(job.error)}</p>
       )}
       <DevicesGraph
         devices={devices}

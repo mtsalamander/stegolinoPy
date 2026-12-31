@@ -94,7 +94,7 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | DELETE | `/api/devices/{id}` | Forget a job — a running one is cancelled first; `204` |
 | POST | `/api/import/json` | Import an exported report — raw body → `201 {"history_id", "n_findings", "origin": "import"}` |
 | POST | `/api/import/pcap` | Import a classic libpcap capture — raw body, same response |
-| POST | `/api/selftest` | The built-in loopback probe → `200 {"ok", "count", "error", "findings"}` (a failing probe is `ok: false`, still 200); never recorded |
+| POST | `/api/selftest` | The built-in loopback probe → `200 {"ok", "count", "error", "findings"}` (a failing probe is `ok: false` with the machine key `web_selftest_failed`, still 200); never recorded |
 | GET | `/api/cve` | Every recorded CVE hit, newest scan first (`{"hits": [...]}`) |
 | GET | `/api/flow/modules` | The modules with an explicit protocol branch — the flow picker's option set |
 | GET | `/api/flow/steps?module=&host=&port=` | One module's protocol steps as i18n keys + params; the client translates |
@@ -164,4 +164,4 @@ npm run dev        # Vite dev server; /api and /ws proxy to a locally
 npm run build      # tsc && vite build → ../src/stegolinopy/web/static
 ```
 
-The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`, `tests/test_web_devices.py`, `tests/test_web_cve.py`, `tests/test_web_import.py`, `tests/test_web_selftest.py`) are hermetic and use real loopback fixtures, never mocks. Frontend tests (vitest), E2E runs, and table virtualization are still ahead — the suite today is the backend tests above.
+The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`, `tests/test_web_devices.py`, `tests/test_web_cve.py`, `tests/test_web_import.py`, `tests/test_web_selftest.py`) are hermetic and use real loopback fixtures — the lone injection is the self-test failure test's raising probe, because a genuine internal failure cannot be provoked on demand. Frontend tests (vitest), E2E runs, and table virtualization are still ahead — the suite today is the backend tests above.

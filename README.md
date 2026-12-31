@@ -329,7 +329,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric — currently 711 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric — currently 714 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 

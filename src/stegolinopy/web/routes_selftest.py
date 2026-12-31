@@ -1,5 +1,5 @@
 """Self-test route: the built-in loopback probe, awaited inline.
-Last updated: 2026-12-30 14:33
+Last updated: 2026-12-31 19:18
 
 What it is for:
     The self-test the CLI and the GUI run, as one endpoint: POST /api/selftest
@@ -15,7 +15,9 @@ Flow:
     run_selftest() is fully async and bounded (~2 s), so the route awaits it
     inline; no other request waits on it. Module names are resolved before
     anything starts, so an unknown name leaves as a keyed 400 and the
-    loopback server is never opened for a request that cannot run.
+    loopback server is never opened for a request that cannot run. A probe
+    that itself fails answers ok=false with the machine key
+    web_selftest_failed; the exception is logged server-side, never echoed.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -25,6 +27,7 @@ Flow:
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -34,6 +37,8 @@ from stegolinopy.engine.selftest import run_selftest
 from stegolinopy.modules import default_registry
 from stegolinopy.web.jobs import finding_summary
 from stegolinopy.web.schemas import SelfTestIn, error_detail
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["selftest"])
 
@@ -58,8 +63,10 @@ async def selftest(body: SelfTestIn) -> dict[str, Any]:
         findings = await run_selftest(selected)
     except Exception as exc:
         # The probe itself failed (no loopback bind, a module blew up): the
-        # request still succeeded, so the failure travels in the body.
-        return {"ok": False, "count": 0, "error": str(exc), "findings": []}
+        # request still succeeded, so the failure travels in the body — as
+        # the machine key, with the full exception logged server-side.
+        logger.error("self-test probe failed: %s", exc, exc_info=True)
+        return {"ok": False, "count": 0, "error": "web_selftest_failed", "findings": []}
     return {
         "ok": True,
         "count": len(findings),

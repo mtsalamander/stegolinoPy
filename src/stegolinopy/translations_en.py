@@ -964,7 +964,7 @@ TABLE: dict[str, str] = {
     "web_theme_light": "Light theme",
     "web_theme_dark": "Dark theme",
     "web_import_too_large": "The file exceeds the {limit_mb} MiB limit",
-    "web_import_invalid": "Could not import the file: {error}",
+    "web_import_invalid": "Could not import the file.",
     "web_devices_networks": "Networks (CIDR)",
     "web_devices_discover": "Discover",
     "web_device_missing": "Unknown device discovery",
@@ -973,6 +973,9 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Show flow",
     "web_flow_endpoint_broadcast": "Broadcast",
     "web_pipeline_needs_job": "Run a scan first to see the pipeline stages.",
+    "web_scan_failed": "The scan hit an internal error — the server log has the details.",
+    "web_devices_failed": "Device discovery hit an internal error — the server log has the details.",
+    "web_selftest_failed": "The self-test probe hit an internal error — the server log has the details.",
 }
 
 register_language("en", TABLE)

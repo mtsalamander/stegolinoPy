@@ -1,5 +1,5 @@
 """Import routes: load a saved report (JSON) or capture (PCAP) into the history.
-Last updated: 2026-12-30 14:33
+Last updated: 2026-12-31 19:18
 
 What it is for:
     The two file-import buttons of the GUI as endpoints. POST /api/import/json
@@ -17,8 +17,10 @@ Flow:
     before any parser runs (the same bound the GUI applies to a file read).
     The bytes then go through importer.findings_from_json() or
     analysis.pcapreader.read_pcap().to_findings(); every failure is a
-    ValueError, which becomes a keyed 400, and an empty result becomes the
-    existing 422 import_empty. Only a non-empty import reaches the store.
+    ValueError, which becomes a keyed 400 carrying only the machine key —
+    the parser's own message is logged server-side, never echoed — and an
+    empty result becomes the existing 422 import_empty. Only a non-empty
+    import reaches the store.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -28,6 +30,7 @@ Flow:
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -38,6 +41,8 @@ from stegolinopy.core.netio import MAX_USER_FILE_BYTES
 from stegolinopy.history import HistoryStore
 from stegolinopy.importer import findings_from_json
 from stegolinopy.web.schemas import error_detail
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -91,10 +96,13 @@ def _record(store: HistoryStore, findings: list[Finding]) -> dict[str, Any]:
 
 
 def _invalid(exc: ValueError) -> HTTPException:
-    """The keyed 400 every parse failure leaves through."""
-    return HTTPException(
-        status_code=400, detail=error_detail("web_import_invalid", {"error": str(exc)})
-    )
+    """The keyed 400 every parse failure leaves through.
+
+    The parser's own message is logged, never sent: the body carries only
+    the machine key, so no exception text reaches a client.
+    """
+    logger.warning("import rejected by the parser: %s", exc)
+    return HTTPException(status_code=400, detail=error_detail("web_import_invalid"))
 
 
 @router.post("/json", status_code=201)

@@ -1,5 +1,5 @@
 """Device-discovery jobs: the hybrid ARP + TCP-sweep lifecycle behind /api/devices.
-Last updated: 2026-12-30 22:07
+Last updated: 2026-12-31 19:18
 
 What it is for:
     Runs the GUI's Devices-tab discovery as a background asyncio task with the
@@ -266,10 +266,13 @@ class DeviceManager:
             job.finished_at = time.time()
             raise
         except Exception as exc:
+            # The client gets the machine key, never the exception text;
+            # the full error is logged server-side.
+            logger.error("device job %s failed: %s", job.id, exc, exc_info=True)
             job.status = "error"
-            job.error = str(exc)
+            job.error = "web_devices_failed"
             job.finished_at = time.time()
-            job._publish({"type": "error", "message": str(exc)})
+            job._publish({"type": "error", "message": "web_devices_failed"})
             self._prune()
             return
         logger.info(

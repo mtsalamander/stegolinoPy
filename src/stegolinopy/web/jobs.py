@@ -1,5 +1,5 @@
 """Scan jobs: background asyncio scans with a live per-subscriber event feed.
-Last updated: 2026-12-30 14:33
+Last updated: 2026-12-31 19:18
 
 What it is for:
     Runs one validated ScanPlan as a background asyncio task on uvicorn's own
@@ -286,10 +286,13 @@ class JobManager:
             job.finished_at = time.time()
             raise
         except Exception as exc:
+            # The client gets the machine key, never the exception text;
+            # the full error is logged server-side.
+            logger.error("job %s failed: %s", job.id, exc, exc_info=True)
             job.status = "error"
-            job.error = str(exc)
+            job.error = "web_scan_failed"
             job.finished_at = time.time()
-            job._publish({"type": "error", "message": str(exc)})
+            job._publish({"type": "error", "message": "web_scan_failed"})
             self._prune()
             return
         job.report = report

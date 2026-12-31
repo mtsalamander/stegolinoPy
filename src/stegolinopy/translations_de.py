@@ -968,7 +968,7 @@ TABLE: dict[str, str] = {
     "web_theme_light": "Helles Design",
     "web_theme_dark": "Dunkles Design",
     "web_import_too_large": "Die Datei überschreitet das Limit von {limit_mb} MiB",
-    "web_import_invalid": "Die Datei konnte nicht importiert werden: {error}",
+    "web_import_invalid": "Die Datei konnte nicht importiert werden.",
     "web_devices_networks": "Netzwerke (CIDR)",
     "web_devices_discover": "Ermitteln",
     "web_device_missing": "Unbekannte Geräteermittlung",
@@ -977,6 +977,9 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Ablauf zeigen",
     "web_flow_endpoint_broadcast": "Broadcast",
     "web_pipeline_needs_job": "Führe zuerst einen Scan aus, um die Pipeline-Phasen zu sehen.",
+    "web_scan_failed": "Der Scan ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",
+    "web_devices_failed": "Die Gerätermittlung ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",
+    "web_selftest_failed": "Der Selbsttest ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",
 }
 
 register_language("de", TABLE)

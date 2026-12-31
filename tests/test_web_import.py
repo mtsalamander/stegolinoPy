@@ -1,11 +1,12 @@
 """Import and export tests: file round-trips, the upload cap, the downloads.
-Last updated: 2026-12-30 16:40
+Last updated: 2026-12-31 19:18
 
 What it is for:
     Coverage for both halves of the persistence story. In: POST
     /api/import/json and /api/import/pcap take a raw body, refuse an
     oversized one (the MAX_USER_FILE_BYTES bound, read at call time), refuse
-    a malformed one with the importer's own message, refuse a parse that
+    a malformed one with a keyed 400 whose params stay empty (the parser's
+    own message is logged server-side, never echoed), refuse a parse that
     yields nothing with the existing 422, and otherwise record the run to
     history tagged origin="import" — a fact that has to be there when the
     database is opened again from scratch, alongside a capture that
@@ -176,13 +177,18 @@ def test_import_json_accepts_a_bare_findings_list(client: TestClient) -> None:
     ids=[case[0] for case in MALFORMED_CASES],
 )
 def test_import_json_rejects_a_malformed_body(
-    client: TestClient, label: str, body: bytes, needle: str
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    label: str,
+    body: bytes,
+    needle: str,
 ) -> None:
     resp = client.post("/api/import/json", content=body)
     assert resp.status_code == 400, label
     err = resp.json()["error"]
     assert err["key"] == "web_import_invalid", label
-    assert needle in err["params"]["error"], label
+    assert err["params"] == {}, label
+    assert needle in caplog.text, label
 
 
 def test_import_refuses_a_parse_that_yields_nothing(client: TestClient) -> None:
@@ -237,12 +243,15 @@ def test_import_pcap_records_the_conversation_it_found(client: TestClient) -> No
     assert (data["proto"], data["proto_name"]) == (6, "TCP")
 
 
-def test_import_pcap_rejects_bytes_that_are_not_a_capture(client: TestClient) -> None:
+def test_import_pcap_rejects_bytes_that_are_not_a_capture(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
     resp = client.post("/api/import/pcap", content=b"short")
     assert resp.status_code == 400
     err = resp.json()["error"]
     assert err["key"] == "web_import_invalid"
-    assert err["params"]["error"] == "pcap file too short for a global header (5 bytes)"
+    assert err["params"] == {}
+    assert "pcap file too short for a global header (5 bytes)" in caplog.text
 
 
 @pytest.mark.parametrize("fmt, media", [("json", "application/json"), ("csv", "text/csv"), ("html", "text/html")])
