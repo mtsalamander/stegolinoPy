@@ -1,10 +1,10 @@
 """Pixel-art mascot personalities: the brand faces of stegolinopy, drawn in code.
-Last updated: 2026-12-30 13:23
+Last updated: 2026-12-31 16:56
 
 What it is for:
     Three retro pixel-art personalities that gallop while a scan runs (the
-    scan-activity strip), front the gradient hero banners, and supply the
-    window icon: the classic stegosaurus, a fast and feisty tyrannosaurus,
+    scan-activity strip), front the brand bar and the CVE hero banner, and
+    supply the window icon: the classic stegosaurus, a fast and feisty tyrannosaurus,
     and a slow, sleepy diplodocus. The sprite data itself lives in mascot.py
     (plain data, no Tk) so it can be rendered without a display; this module
     re-exports it and owns the drawing plus the active-personality state.
@@ -12,11 +12,12 @@ What it is for:
 Flow:
     _PERSONALITIES[name] is one Personality: its frames are grids of rows,
     each character mapping to a color in _PALETTES ("neon" reads on the
-    always-dark activity canvas, "silhouette" on the gradient hero banners).
-    The Tools-tab mascot button cycles through them via set_personality();
+    always-dark activity canvas and the brand-bar mascot, "silhouette"
+    on the gradient CVE hero banner).
+    A click on the brand-bar mascot cycles through them via set_personality();
     frame_count()/sprite_size()/draw()/photo_image() all follow the current
-    personality, so every consumer (activity strip, both hero banners, the
-    window icon) switches together.
+    personality, so every consumer (activity strip, brand bar, the CVE hero
+    banner, the window icon) switches together.
 
     Behavior lives in the Personality too: tempo_ms is the animation tick,
     notes are the mood glyphs that fly while it gallops, react is the exclaim

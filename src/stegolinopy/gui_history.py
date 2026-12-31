@@ -1,22 +1,26 @@
-"""Scan-history browser window: list recorded scans, diff two, delete runs.
-Last updated: 2026-12-25 22:09
+"""Scan-history browser: embedded panel + window wrapper (list, diff, delete).
+Last updated: 2026-12-31 21:40
 
 What it is for:
-    The GUI's "History" button opens this window: it lists every scan
-    recorded so far (id, start time, duration, target/finding counts), lets
-    the user compare exactly two runs to see which findings are new and
-    which got resolved, and delete old runs. The data comes from the
-    sqlite3 store in history.py — the same database the CLI writes to.
+    HistoryPanel is the scan-history browser embedded in the main window's
+    History tab: it lists every scan recorded so far (id, start time,
+    duration, target/finding counts), lets the user compare exactly two runs
+    to see which findings are new and which got resolved, and delete old
+    runs. HistoryWindow is the standalone Toplevel hosting the same panel.
+    The data comes from the sqlite3 store in history.py — the same database
+    the CLI writes to.
 
 Flow:
-    HistoryWindow opens -> _refresh() loads store.list_scans() into a
+    HistoryPanel opens -> _refresh() loads store.list_scans() into a
     Treeview (newest first). Compare requires exactly two selected rows:
     the older run is the "from" side, the newer one the "to" side, and
     store.diff() renders as a ScanDiffWindow with two tables (new findings /
     resolved findings). Delete requires exactly one selected row and asks
-    for confirmation. Language and theme observers keep the window in sync
-    with the app; both are removed on <Destroy>, so no observer leaks
-    however the window dies. Launch standalone with:
+    for confirmation. The panel registers no observers of its own — its host
+    (the main window or HistoryWindow) calls retranslate()/refresh() and
+    removes its own observers on destroy. The panel owns its store only when
+    none was passed in and closes it on <Destroy>. Launch the window
+    standalone with:
     python -m stegolinopy.gui_history
 """
 # ------------------------------------------------------------------------------
@@ -74,43 +78,39 @@ def _format_duration(seconds: float) -> str:
     return f"{seconds / 60:.1f} min"
 
 
-class HistoryWindow(tk.Toplevel):
-    """Browse the scan history: list, compare two runs, delete a run."""
+class HistoryPanel(ttk.Frame):
+    """Embedded scan-history browser: header actions, scan list, diff opener.
+
+    Registers no observers of its own — the host (the main window or
+    HistoryWindow) drives retranslate()/refresh(). The panel owns its store
+    only when none was passed in, and closes that store on <Destroy>.
+    """
 
     def __init__(self, master, store: HistoryStore | None = None,
                  on_close: Callable[[], None] | None = None) -> None:
         super().__init__(master)
-        apply_theme()
-        self.title(tr("history_window_title"))
         self._store = store if store is not None else HistoryStore()
         self._owns_store = store is None
         self._on_close_cb = on_close
         self._destroyed = False
-        self._observer = self._on_language_changed
         self._build()
-        add_language_observer(self._observer)
-        gui_theme.add_theme_observer(self._on_theme_changed)
         self.bind("<Destroy>", self._on_destroy, add="+")
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._center()
-        self.lift()
-        self.focus_force()
         self._refresh()
 
     # ------------------------------------------------------------------ UI
 
     def _build(self) -> None:
-        body = ttk.Frame(self, padding=10)
-        body.pack(fill="both", expand=True)
-        body.columnconfigure(0, weight=1)
-        body.rowconfigure(1, weight=1)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
 
-        header = ttk.Frame(body)
+        header = ttk.Frame(self)
         header.grid(row=0, column=0, sticky="ew")
         self._status_var: tk.StringVar = tk.StringVar(value="")
         ttk.Label(header, textvariable=self._status_var).pack(side="left")
-        self._close_btn = ttk.Button(header, text=tr("testrunner.close"), command=self._on_close)
-        self._close_btn.pack(side="right")
+        self._close_btn: ttk.Button | None = None
+        if self._on_close_cb is not None:
+            self._close_btn = ttk.Button(header, text=tr("testrunner.close"), command=self._on_close)
+            self._close_btn.pack(side="right")
         self._delete_btn = ttk.Button(header, text=tr("history_delete"), command=self._delete_selected)
         self._delete_btn.pack(side="right", padx=(0, 6))
         self._compare_btn = ttk.Button(header, text=tr("history_compare"), command=self._compare_selected)
@@ -118,7 +118,7 @@ class HistoryWindow(tk.Toplevel):
         self._refresh_btn = ttk.Button(header, text=tr("history_refresh"), command=self._refresh)
         self._refresh_btn.pack(side="right", padx=(0, 6))
 
-        table_frame = ttk.Frame(body)
+        table_frame = ttk.Frame(self)
         table_frame.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
         table_frame.columnconfigure(0, weight=1)
         table_frame.rowconfigure(0, weight=1)
@@ -137,22 +137,15 @@ class HistoryWindow(tk.Toplevel):
         scroll.grid(row=0, column=1, sticky="ns")
         self._tree.bind("<Double-1>", lambda _event: self._compare_selected())
 
-    def _center(self) -> None:
-        """Place the window in the middle of the screen."""
-        self.update_idletasks()
-        width, height = 760, 480
-        x = (self.winfo_screenwidth() - width) // 2
-        y = (self.winfo_screenheight() - height) // 2
-        self.geometry(f"{width}x{height}+{max(x, 0)}+{max(y, 0)}")
-
     # --------------------------------------------------------------- actions
 
     def _refresh(self) -> None:
         """Reload the scan list from the database (newest first)."""
         self._tree.delete(*self._tree.get_children())
         scans = self._store.list_scans()
-        for record in reversed(scans):
-            # Insert reversed so the newest scan ends up on top of the table.
+        # list_scans() is already newest-first; inserting in that order keeps
+        # the newest scan on top of the table.
+        for record in scans:
             self._tree.insert(
                 "", "end", iid=str(record.id),
                 values=(
@@ -169,7 +162,7 @@ class HistoryWindow(tk.Toplevel):
             self._status_var.set(tr("history_empty"))
 
     def refresh(self) -> None:
-        """Public entry point so the main window can reload after a scan."""
+        """Public entry point so the host can reload after a scan."""
         self._refresh()
 
     def _selected_ids(self) -> list[int]:
@@ -200,6 +193,70 @@ class HistoryWindow(tk.Toplevel):
     def _on_close(self) -> None:
         if self._on_close_cb is not None:
             self._on_close_cb()
+
+    def _on_destroy(self, _event: object = None) -> None:
+        """Close the owned store when the panel dies (embedded mode)."""
+        if self._destroyed:
+            return
+        self._destroyed = True
+        if self._owns_store:
+            self._store.close()
+
+    def retranslate(self) -> None:
+        """Re-apply translated button/heading text (host observers call this)."""
+        if self._close_btn is not None:
+            self._close_btn.configure(text=tr("testrunner.close"))
+        self._compare_btn.configure(text=tr("history_compare"))
+        self._delete_btn.configure(text=tr("history_delete"))
+        self._refresh_btn.configure(text=tr("history_refresh"))
+        for col in HISTORY_COLUMNS:
+            self._tree.heading(col, text=tr(HISTORY_COLUMN_KEYS[col]))
+        self._refresh()
+
+
+class HistoryWindow(tk.Toplevel):
+    """Standalone window hosting the scan-history browser panel."""
+
+    def __init__(self, master, store: HistoryStore | None = None,
+                 on_close: Callable[[], None] | None = None) -> None:
+        super().__init__(master)
+        apply_theme()
+        self.title(tr("history_window_title"))
+        self._store = store if store is not None else HistoryStore()
+        self._owns_store = store is None
+        self._on_close_cb = on_close
+        self._destroyed = False
+        self._observer = self._on_language_changed
+        self._build()
+        add_language_observer(self._observer)
+        gui_theme.add_theme_observer(self._on_theme_changed)
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._center()
+        self.lift()
+        self.focus_force()
+
+    def _build(self) -> None:
+        body = ttk.Frame(self, padding=10)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        # The window creates/owns the store and hands it to the panel, so the
+        # panel never double-closes a store it does not own.
+        self._panel = HistoryPanel(body, store=self._store, on_close=self._on_close)
+        self._panel.grid(row=0, column=0, sticky="nsew")
+
+    def _center(self) -> None:
+        """Place the window in the middle of the screen."""
+        self.update_idletasks()
+        width, height = 760, 480
+        x = (self.winfo_screenwidth() - width) // 2
+        y = (self.winfo_screenheight() - height) // 2
+        self.geometry(f"{width}x{height}+{max(x, 0)}+{max(y, 0)}")
+
+    def _on_close(self) -> None:
+        if self._on_close_cb is not None:
+            self._on_close_cb()
         self.destroy()
 
     def _on_destroy(self, _event: object = None) -> None:
@@ -222,13 +279,7 @@ class HistoryWindow(tk.Toplevel):
         if not alive:
             return
         self.title(tr("history_window_title"))
-        self._close_btn.configure(text=tr("testrunner.close"))
-        self._compare_btn.configure(text=tr("history_compare"))
-        self._delete_btn.configure(text=tr("history_delete"))
-        self._refresh_btn.configure(text=tr("history_refresh"))
-        for col in HISTORY_COLUMNS:
-            self._tree.heading(col, text=tr(HISTORY_COLUMN_KEYS[col]))
-        self._refresh()
+        self._panel.retranslate()
 
     def _on_theme_changed(self) -> None:
         # ttk styles are global: apply_theme() already restyled the widgets.
@@ -320,7 +371,7 @@ class ScanDiffWindow(tk.Toplevel):
         if self._destroyed:
             return
         self._destroyed = True
-        remove_language_observer(self._on_language_changed)
+        remove_language_observer(self._observer)
 
     def _on_language_changed(self) -> None:
         try:

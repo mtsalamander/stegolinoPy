@@ -42,7 +42,6 @@ import time
 import tkinter as tk
 import types
 from pathlib import Path
-from tkinter import ttk
 
 import pytest
 
@@ -69,9 +68,6 @@ if not os.environ.get("STEGOLINOPYPY_GUI_TESTS"):
 FLAG_COLOR = "#f59e0b"
 #: Suffix the ttk checkbox path appends to flag a module (CTk uses the tint).
 FLAG_MARKER = "●"
-
-# The four windows the user asked to open fullscreen.
-_FULLSCREEN_WINDOWS = ("main", "flow", "pipeline", "osi")
 
 
 # ---------------------------------------------------------------------------
@@ -411,50 +407,23 @@ def test_static_text_map_tracks_the_tool_buttons() -> None:
         app._on_close()
 
 
-def test_tool_button_row_wraps_to_fit_the_window_width() -> None:
-    """Each tool group re-grids into more rows when the window gets narrow.
-
-    Regression guard for the clipped-button bug: on a narrow window the
-    buttons must wrap onto extra grid rows instead of being cut off at the
-    right edge, and on a wide window they must collapse back onto one row
-    per group.
-    """
+def test_tab_strip_has_seven_translated_tabs() -> None:
+    """The main window splits its content into Scan / Analysis / Devices / CVE /
+    Flow / History / Tools tabs."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        buttons = [btn for _frame, group in app._tool_groups for btn in group]
-        assert buttons, "no tool buttons were created"
-        # Narrow window: the groups must wrap onto multiple grid rows.
-        app._relayout_tool_buttons(types.SimpleNamespace(width=320))
-        rows = {btn.grid_info().get("row") for btn in buttons}
-        assert len(rows) > 1, "narrow window did not wrap the tool buttons"
-        assert all(btn.grid_info() for btn in buttons)
-        # Very wide window: every group collapses back onto a single row.
-        app._relayout_tool_buttons(types.SimpleNamespace(width=100_000))
-        rows = {btn.grid_info().get("row") for btn in buttons}
-        assert rows == {0}
-        # An unmapped-window Configure event (width 1) is ignored, not crashed on.
-        app._relayout_tool_buttons(types.SimpleNamespace(width=1))
-    finally:
-        app._on_close()
-
-
-def test_notebook_has_five_translated_tabs() -> None:
-    """The main window splits its content into Scan / Analysis / CVE / Devices / Tools tabs."""
-    app, _box = make_app(pytest.MonkeyPatch())
-    try:
-        nb = app._notebook
-        assert nb.index("end") == 5, "expected exactly five notebook tabs"
-        keys = ("tab_scan", "tab_analysis", "tab_cve", "tab_devices", "tab_tools")
-        texts = [nb.tab(i, "text") for i in range(5)]
-        assert texts == [gui._tab_label(k) for k in keys]
-        assert all(t.startswith(gui._TAB_ICON[k]) for t, k in zip(texts, keys, strict=True)), \
+        tabs = app._tabs
+        keys = ("tab_scan", "tab_analysis", "tab_devices", "tab_cve", "flow", "history", "tab_tools")
+        assert tuple(tabs._labels) == keys, "expected exactly seven tabs, in order"
+        assert [tabs._labels[k] for k in keys] == [gui._tab_label(k) for k in keys]
+        assert all(tabs._labels[k].startswith(gui._TAB_ICON[k]) for k in keys), \
             "every tab carries its emoji glyph"
         i18n.set_language("de")
-        assert [nb.tab(i, "text") for i in range(5)] == [
+        assert [tabs._labels[k] for k in keys] == [
             f"{gui._TAB_ICON[k]} {DE_TABLE[k]}" for k in keys
         ]
         i18n.set_language("en")
-        assert [nb.tab(i, "text") for i in range(5)] == [
+        assert [tabs._labels[k] for k in keys] == [
             f"{gui._TAB_ICON[k]} {EN_TABLE[k]}" for k in keys
         ]
     finally:
@@ -542,28 +511,20 @@ def test_cve_pane_tracks_the_selected_cve_finding() -> None:
         app._on_close()
 
 
-def test_tools_tab_groups_every_tool_button() -> None:
-    """The Tools tab holds all tool buttons in five labeled sections."""
+def test_tools_tab_holds_only_the_two_remaining_dev_tools() -> None:
+    """The Tools tab is slimmed to Run Tests + OSI explorer; every other tool
+    moved to the surface that serves it."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        groups = app._tool_groups
-        assert len(groups) == 5, "expected five tool-button groups"
-        buttons = [btn for _frame, group in groups for btn in group]
-        assert len(buttons) == 15, "expected the fifteen tool buttons"
-        # Every group frame is a titled card section whose title re-renders.
-        for frame, _group in groups:
-            assert isinstance(frame.master, ttk.LabelFrame)
-            assert str(frame.master.cget("text")), "a tool group has no title"
-        i18n.set_language("de")
-        for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
-                          "tools_group_mascot", "tools_group_import_export",
-                          "tools_group_findings"):
-            assert static_widget(app, group_key).cget("text") == DE_TABLE[group_key]
-        i18n.set_language("en")
-        for group_key in ("tools_group_diagnostics", "tools_group_visualizers",
-                          "tools_group_mascot", "tools_group_import_export",
-                          "tools_group_findings"):
-            assert static_widget(app, group_key).cget("text") == EN_TABLE[group_key]
+        keys = {key for _widget, key in app._static_text_map}
+        # What stays: the two development tools.
+        assert {"run_tests", "osi_model"} <= keys
+        # The self-test now lives in the scan form's actions row.
+        assert "self_test" in keys
+        assert static_widget(app, "self_test").cget("text") == gui._tool_label("self_test")
+        # The dissolved buttons are gone from the static map entirely.
+        dissolved = {"flow", "pipeline", "analyze", "clear", "history", "mascot_cycle"}
+        assert not (dissolved & keys), f"dissolved tool buttons still mapped: {dissolved & keys}"
     finally:
         app._on_close()
 
@@ -572,12 +533,11 @@ def test_analyzing_a_finding_switches_to_the_analysis_tab() -> None:
     """Double-clicking a protocol finding brings the Analysis tab to the front."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        nb = app._notebook
-        assert nb.index(nb.select()) == 0, "the Scan tab starts selected"
+        assert app._tabs._current == "tab_scan", "the Scan tab starts selected"
         app._on_finding(finding("portscan", capture=b"\x00\x01\x02\x03"))
         app.tree.selection_set(app.tree.get_children()[0])
-        app._analyze_selected()
-        assert nb.index(nb.select()) == 1, "analysis did not select the Analysis tab"
+        app._on_row_double_click(None)
+        assert app._tabs._current == "tab_analysis", "analysis did not select the Analysis tab"
     finally:
         app._on_close()
 
@@ -589,8 +549,8 @@ def test_cve_analysis_opens_a_window_and_stays_on_the_scan_tab() -> None:
         app._on_finding(finding("cve", data={"cve": {"id": "CVE-1", "base_score": 7.5,
                                                       "status": "Analyzed"}}))
         app.cve_tree.selection_set(app.cve_tree.get_children()[0])
-        app._analyze_selected()
-        assert app._notebook.index(app._notebook.select()) == 0, "the Scan tab must stay selected"
+        app._on_row_double_click(None)
+        assert app._tabs._current == "tab_scan", "the Scan tab must stay selected"
         assert len(toplevels(app)) == 1, "the CVE detail window must open"
     finally:
         app._on_close()
@@ -641,15 +601,14 @@ def test_mascot_personality_switching_follows_the_cycle() -> None:
         gui_mascot.set_personality("stego")
 
 
-def test_cycle_mascot_button_walks_the_personalities() -> None:
-    """The Tools-tab mascot button cycles the sprite and reports the new personality."""
+def test_cycle_mascot_brand_click_walks_the_personalities() -> None:
+    """The brand-bar mascot cycles the sprite and reports the new personality."""
     from stegolinopy import gui_mascot
 
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        button = static_widget(app, "mascot_cycle")
         for name in ("trex", "diplodocus", "stego"):
-            button.invoke()
+            app._cycle_mascot()
             assert gui_mascot.current_name() == name
             label = gui_mascot._PERSONALITIES[gui_mascot.current_name()].label_key
             assert app.status_var.get() == i18n.tr("mascot_switched", name=i18n.tr(label))
@@ -756,15 +715,14 @@ def test_hero_banner_paints_gradient_title_chip_and_mascot() -> None:
         root.destroy()
 
 
-def test_hero_banner_follows_theme_and_language() -> None:
-    """The theme/language observers repaint the banner (wiring, not pixels)."""
+def test_brand_bar_follows_theme_and_language() -> None:
+    """The theme/language observers repaint the brand bar (wiring, not pixels)."""
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        banner = app._banner
         calls: list[int] = []
-        banner.redraw = lambda: calls.append(1)  # type: ignore[method-assign]
+        app._redraw_brand = lambda: calls.append(1)  # type: ignore[method-assign]
         gui_theme.set_dark_mode(False)
-        assert calls, "theme flip repaints the banner gradient"
+        assert calls, "theme flip repaints the brand bar"
         i18n.set_language("de")
         assert len(calls) > 1, "language switch repaints the tagline"
         i18n.set_language("en")
@@ -1686,16 +1644,6 @@ def test_double_click_without_selection_is_a_noop() -> None:
         app._on_close()
 
 
-def test_analyze_selected_without_selection_shows_info() -> None:
-    app, box = make_app(pytest.MonkeyPatch())
-    try:
-        app._analyze_selected()
-        assert box.calls and box.calls[-1][0] == "info"
-        assert box.calls[-1][2] == i18n.tr("select_finding_first")
-    finally:
-        app._on_close()
-
-
 # ---------------------------------------------------------------------------
 # Scan guards
 # ---------------------------------------------------------------------------
@@ -1774,17 +1722,6 @@ def test_stop_without_context_is_a_noop() -> None:
         app._on_close()
 
 
-def test_open_flow_without_modules_warns() -> None:
-    app, box = make_app(pytest.MonkeyPatch())
-    try:
-        app._module_vars.clear()
-        app._open_flow()
-        assert box.calls and box.calls[-1][0] == "warning"
-        assert toplevels(app) == []
-    finally:
-        app._on_close()
-
-
 # ---------------------------------------------------------------------------
 # Worker queue -> UI callbacks
 # ---------------------------------------------------------------------------
@@ -1799,9 +1736,10 @@ def test_poll_queue_routes_every_message_kind() -> None:
         app._queue.put(("test_output", "output line"))
         app._queue.put(("done", 1))
         app._poll_queue()
-        # The done message wins the status line; its elapsed figure is a
-        # wall-clock measurement, so only the stable parts are asserted.
-        status = app.status_var.get()
+        # The done message wins the progress card's status line; its elapsed
+        # figure is a wall-clock measurement, so only the stable parts are
+        # asserted.
+        status = app._progress_line_var.get()
         assert status.startswith("Scan finished: 1/4 probes in ")
         assert app._findings and app._findings[0].module == "portscan"
     finally:
@@ -1841,8 +1779,7 @@ def test_on_error_shows_the_message_and_reenables() -> None:
 
 
 def test_toplevel_windows_open_with_the_full_screen_width() -> None:
-    """The main window and the flow/pipeline/OSI Toplevels request
-    full-screen geometry.
+    """The main window and the OSI Toplevel request full-screen geometry.
 
     The window manager decides how much of a geometry request it honours:
     Linux/Xvfb offsets windows below the menu bar, and macOS CI runners
@@ -1881,16 +1818,15 @@ def test_toplevel_windows_open_with_the_full_screen_width() -> None:
         expected = f"{app.winfo_screenwidth()}x{app.winfo_screenheight()}+0+0"
         # The main window requests the full screen size during __init__.
         assert expected in requests, requests
-        for opener in (app._open_flow, app._open_pipeline, app._open_osi):
-            before = len(toplevels(app))
-            mark = len(requests)
-            opener()
-            assert len(toplevels(app)) == before + 1
-            assert expected in requests[mark:], requests[mark:]
-            win = toplevels(app)[-1]
-            # The child window registers an i18n observer; closing it removes
-            # that observer again, which is what the next iteration expects.
-            win._on_close()
+        before = len(toplevels(app))
+        mark = len(requests)
+        app._open_osi()
+        assert len(toplevels(app)) == before + 1
+        assert expected in requests[mark:], requests[mark:]
+        win = toplevels(app)[-1]
+        # The child window registers an i18n observer; closing it removes
+        # that observer again.
+        win._on_close()
     finally:
         for owner, original in originals.items():
             owner.geometry = original
@@ -1909,13 +1845,29 @@ def test_flow_animator_builds_steps_and_steps_through_them() -> None:
         from stegolinopy.gui_flow import FlowAnimator
 
         win = FlowAnimator(app, ["portscan"], host="127.0.0.1", port=443)
-        assert len(win._steps) == 4
-        assert win._index == 0
-        win._step_once()
-        assert win._index == 1
+        panel = win._panel
+        assert len(panel._steps) == 4
+        assert panel._index == 0
+        panel._step_once()
+        assert panel._index == 1
         i18n.set_language("de")  # language observer rebuilds the steps
-        assert len(win._steps) >= 2
+        assert len(panel._steps) >= 2
         win._on_close()
+    finally:
+        app._on_close()
+
+
+def test_flow_panel_is_embedded_in_the_flow_tab() -> None:
+    """The Flow tab hosts the protocol-dataflow panel with its controls."""
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        panel = app._flow_panel
+        assert panel.winfo_manager() == "pack"
+        assert str(panel.winfo_parent()) == str(app._tabs.frame("flow"))
+        assert panel._module_var.get() in panel._module_names
+        assert panel._host_var.get() == "127.0.0.1"
+        assert panel._port_var.get() == "443"
+        assert panel._steps, "the embedded panel built no protocol steps"
     finally:
         app._on_close()
 
@@ -1931,6 +1883,32 @@ def test_pipeline_animator_stages_and_step_once() -> None:
         win._step_once()
         assert win._stage_i == 1
         win._on_close()
+    finally:
+        app._on_close()
+
+
+def test_pipeline_stage_strip_shows_hint_then_stage_chips() -> None:
+    """The Scan tab's stage strip: a hint while empty, one chip per stage after data."""
+    from stegolinopy import pipeline
+
+    app, _box = make_app(pytest.MonkeyPatch())
+    try:
+        strip = app._stage_strip
+        # Before any scan data: the hint row explains what the strip needs.
+        assert strip._hint_var.get() == i18n.tr("web_pipeline_needs_job")
+        assert strip._hint.winfo_manager() == "pack"
+        # After data lands: the hint unmaps and one chip card per stage appears.
+        found = finding("portscan", host="10.0.0.5", port=22)
+        target = Target("10.0.0.5", 22)
+        strip.set_data([found], [target])
+        assert strip._hint.winfo_manager() == ""
+        assert len(strip._chip_cards) == 7
+        icon = pipeline.STAGE_ICONS["targets"]
+        assert strip._chip_names[0].cget("text") == f"{icon} {i18n.tr('pipeline.stage.targets')}"
+        # The token line comes from the shared Tk-free renderer.
+        assert strip._chip_tokens[0].cget("text") == pipeline.render_stage_token("targets", [found], [target])
+        i18n.set_language("de")  # the App's observer redraws the strip
+        assert strip._chip_names[0].cget("text") == f"{icon} {i18n.tr('pipeline.stage.targets')}"
     finally:
         app._on_close()
 
@@ -2380,7 +2358,7 @@ def test_run_tests_button_opens_dedicated_window() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Scan history window (the History button)
+# Scan history tab (the embedded panel)
 # ---------------------------------------------------------------------------
 
 
@@ -2389,50 +2367,41 @@ def _hist_report(findings: list[Finding]) -> ScanReport:
     return ScanReport(targets=[Target(host="127.0.0.1", port=22)], findings=findings)
 
 
-def test_history_button_opens_window_and_lists_scans() -> None:
-    mp = pytest.MonkeyPatch()
-    box = FakeMessagebox()
-    mp.setattr(gui_history, "messagebox", box)
-    app, _box = make_app(mp)
+def test_history_panel_lists_recorded_scans() -> None:
+    app, _box = make_app(pytest.MonkeyPatch())
     try:
         with HistoryStore() as store:
             store.record(_hist_report([finding("bannerprobe", summary="one")]))
-            store.record(_hist_report([finding("tlsprobe", summary="two")]))
-        btn = static_widget(app, "history")
-        btn.invoke()
-        win = app._history_window
-        assert win is not None
-        # Newest scan first; both runs are listed.
-        iids = win._tree.get_children()
+            store.record(_hist_report([
+                finding("tlsprobe", summary="two"),
+                finding("snmp", summary="three"),
+            ]))
+        # The embedded panel re-queries its own store connection on refresh().
+        app._history_panel.refresh()
+        # Both runs are listed, newest scan first.
+        iids = app._history_panel._tree.get_children()
         assert len(iids) == 2
         # Treeview cell values are strings; the findings column is index 4.
-        assert int(win._tree.item(iids[0], "values")[4]) == 1
-        btn.invoke()  # a second click refocuses, no duplicate window
-        assert app._history_window is win
-        win._on_close()
-        assert app._history_window is None
+        assert int(app._history_panel._tree.item(iids[0], "values")[4]) == 2
+        assert int(app._history_panel._tree.item(iids[1], "values")[4]) == 1
     finally:
-        mp.undo()
+        app._on_close()
 
 
-def test_history_window_language_switch_rerenders() -> None:
+def test_history_panel_language_switch_rerenders() -> None:
     app, _box = make_app(pytest.MonkeyPatch())
     try:
-        app._open_history()
-        win = app._history_window
-        assert win is not None
-        assert win.title() == i18n.tr("history_window_title")
+        # The App's language observer retranslates the embedded panel.
         i18n.set_language("de")
-        assert win.title() == i18n.tr("history_window_title")
-        assert win._refresh_btn.cget("text") == i18n.tr("history_refresh")
+        assert app._history_panel._refresh_btn.cget("text") == i18n.tr("history_refresh")
+        assert app._history_panel._delete_btn.cget("text") == i18n.tr("history_delete")
         i18n.set_language("en")
-        win._on_close()
-        assert app._history_window is None
+        assert app._history_panel._refresh_btn.cget("text") == i18n.tr("history_refresh")
     finally:
-        pass
+        app._on_close()
 
 
-def test_history_window_delete_flow() -> None:
+def test_history_panel_delete_flow() -> None:
     mp = pytest.MonkeyPatch()
     box = FakeMessagebox(answer=True)
     mp.setattr(gui_history, "messagebox", box)
@@ -2441,24 +2410,21 @@ def test_history_window_delete_flow() -> None:
         with HistoryStore() as store:
             store.record(_hist_report([finding("bannerprobe")]))
             store.record(_hist_report([finding("bannerprobe")]))
-        app._open_history()
-        win = app._history_window
-        assert win is not None
-        # No selection: the window asks for exactly one scan.
-        win._delete_selected()
+        app._history_panel.refresh()
+        # No selection: the panel asks for exactly one scan.
+        app._history_panel._delete_selected()
         assert box.calls[-1][2] == i18n.tr("history_need_one")
         # One selected + confirmed: the scan is gone from the table.
-        iid = win._tree.get_children()[0]
-        win._tree.selection_set(iid)
-        win._delete_selected()
+        iid = app._history_panel._tree.get_children()[0]
+        app._history_panel._tree.selection_set(iid)
+        app._history_panel._delete_selected()
         assert box.calls[-1][0] == "askyesno"
-        assert len(win._tree.get_children()) == 1
-        win._on_close()
+        assert len(app._history_panel._tree.get_children()) == 1
     finally:
         mp.undo()
 
 
-def test_history_window_compare_opens_diff_window() -> None:
+def test_history_panel_compare_opens_diff_window() -> None:
     mp = pytest.MonkeyPatch()
     box = FakeMessagebox()
     mp.setattr(gui_history, "messagebox", box)
@@ -2473,20 +2439,18 @@ def test_history_window_compare_opens_diff_window() -> None:
                 finding("m1", summary="same"),
                 finding("m3", summary="appears"),
             ]))
-        app._open_history()
-        win = app._history_window
-        assert win is not None
-        iids = sorted(win._tree.get_children())
-        # Fewer than two selected: the window explains what it needs.
-        win._compare_selected()
+        app._history_panel.refresh()
+        iids = sorted(app._history_panel._tree.get_children())
+        # Fewer than two selected: the panel explains what it needs.
+        app._history_panel._compare_selected()
         assert box.calls[-1][2] == i18n.tr("history_need_two")
-        win._tree.selection_set(*iids)
-        win._compare_selected()
-        # The diff window opens as a child of the history window.
-        diff_wins = [w for w in win.winfo_children() if isinstance(w, gui_history.ScanDiffWindow)]
+        app._history_panel._tree.selection_set(*iids)
+        app._history_panel._compare_selected()
+        # The diff window opens as a child of the history panel.
+        diff_wins = [w for w in app._history_panel.winfo_children()
+                     if isinstance(w, gui_history.ScanDiffWindow)]
         assert len(diff_wins) == 1
         assert diff_wins[0].title() == i18n.tr("history_diff_title", old=old_id, new=new_id)
-        win._on_close()
     finally:
         mp.undo()
 

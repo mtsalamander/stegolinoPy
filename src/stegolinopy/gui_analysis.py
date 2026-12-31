@@ -1,31 +1,36 @@
-"""Animated analysis-pipeline visualization + comprehensive data explorer.
-Last updated: 2026-12-30 13:23
+"""Analysis-pipeline visuals: stage strip, token animation, data explorer.
+Last updated: 2026-12-31 21:40
 
 What it is for:
-    Two linked views in one window:
-      1. PipelineAnimator — animates the full analysis pipeline as tokens
-         travelling through stages (Targets -> Engine -> Modules -> Capture
-         -> Parser -> Findings -> GUI), with per-stage detail logging.
-      2. DataExplorer — for the selected finding, shows everything
+    Three linked views of the analysis pipeline:
+      1. PipelineStageStrip — the live per-stage token card embedded in the
+         main window's Scan tab (mirrors the web client's PipelineStages):
+         one chip per stage carrying its icon, name and current token counts.
+      2. PipelineAnimator — the standalone animation of the full pipeline as
+         tokens travelling through stages (Targets -> Engine -> Modules ->
+         Capture -> Parser -> Findings -> GUI), with per-stage detail logging.
+      3. DataExplorer — for the selected finding, shows everything
          retrievable: capture stats, hexdump, the application-layer tree
          (TLS/HTTP/SSH/raw), the packet-level framing (IPv4/TCP/UDP/ICMP),
          the TCP frame summary, the Finding's JSON, and the Finding metadata
          (module/target/severity/summary).
 
 Flow:
-    - gui.py "Pipeline" button opens PipelineAnimator with the current
-      targets/findings.
+    - gui.py embeds PipelineStageStrip in the Scan tab and feeds it the
+      current targets/findings as they arrive (set_data/redraw).
     - The finding selector (combobox at the top of the explorer) switches
       between findings; the packet view and JSON update accordingly.
     - Playback controls come from gui_common.TransportControls.
-    - python -m stegolinopy.gui_analysis runs it standalone with demo data.
+    - python -m stegolinopy.gui_analysis runs the animator standalone with
+      demo data (also the stegolinopy-analysis console script).
 
 Look:
-    The stage strip is a dark "pipeline scope" in both palettes: rounded
-    stage cards with a per-stage icon glyph, live token counts under each
-    card, glowing pulse rings on the active stage, and animated tokens
-    (glowing capsules with a comet trail) travelling along the connecting
-    arrows. Stage colors come from gui_theme.STAGE_COLORS (palette-aware);
+    The stage strip is a light card row of seven equal-width stage chips in
+    both palettes. The animator is a dark "pipeline scope": rounded stage
+    cards with a per-stage icon glyph, live token counts under each card,
+    glowing pulse rings on the active stage, and animated tokens (glowing
+    capsules with a comet trail) travelling along the connecting arrows.
+    Stage colors come from gui_theme.STAGE_COLORS (palette-aware);
     everything else reads gui_theme globals, so the window follows the
     light/dark switch.
 """
@@ -63,6 +68,87 @@ _STAGE_ICONS = pipeline.STAGE_ICONS
 def _stage_tokens(stage: str, findings: list[Finding], targets: list[Target]) -> str:
     """Human-readable per-stage token description for the log."""
     return pipeline.render_stage_token(stage, findings, targets)
+
+
+class PipelineStageStrip(ttk.LabelFrame):
+    """Live stage-token card for the Scan tab (the web client's PipelineStages).
+
+    One chip per pipeline stage — icon, stage name, and the muted per-stage
+    token line — plus a hint row while no scan data exists. Registers no
+    observers of its own: the host App calls set_data()/redraw() when
+    findings, targets, language or theme change.
+    """
+
+    def __init__(self, master) -> None:
+        super().__init__(
+            master, text=tr("pipeline.title"),
+            style="Card.TLabelframe", padding=(10, 4, 10, 8),
+        )
+        self._findings: list[Finding] = []
+        self._targets: list[Target] = []
+        self._hint_var: tk.StringVar = tk.StringVar(value=tr("web_pipeline_needs_job"))
+        self._hint = tk.Label(
+            self, textvariable=self._hint_var, bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED,
+            font=gui_theme.FONT_SMALL, anchor="w",
+        )
+        self._chip_row = tk.Frame(self, bg=gui_theme.CARD)
+        self._chip_cards: list[tk.Frame] = []
+        self._chip_names: list[tk.Label] = []
+        self._chip_tokens: list[tk.Label] = []
+        for i, (_key, _label_key) in enumerate(STAGES):
+            card = tk.Frame(
+                self._chip_row, bg=gui_theme.CARD, highlightthickness=1,
+                highlightbackground=gui_theme.BORDER,
+            )
+            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0), pady=4)
+            name = tk.Label(
+                card, bg=gui_theme.CARD, fg=gui_theme.TEXT, anchor="w",
+                font=("TkDefaultFont", 10, "bold"),
+            )
+            name.pack(fill="x", padx=8, pady=(6, 0))
+            token = tk.Label(
+                card, bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED, anchor="w",
+                justify="left", font=gui_theme.FONT_SMALL,
+            )
+            token.pack(fill="x", padx=8, pady=(0, 6))
+            self._chip_cards.append(card)
+            self._chip_names.append(name)
+            self._chip_tokens.append(token)
+            self._chip_row.columnconfigure(i, weight=1, uniform="stage")
+        self._chip_row.bind("<Configure>", self._on_row_configure, add="+")
+        self._render()
+
+    def set_data(self, findings: list[Finding], targets: list[Target]) -> None:
+        """Store the current scan data and redraw (called by the host App)."""
+        self._findings = findings
+        self._targets = targets
+        self._render()
+
+    def redraw(self) -> None:
+        """Re-apply palette and language (host observers call this)."""
+        self._render()
+
+    def _on_row_configure(self, _event: object = None) -> None:
+        """Keep the token lines inside their cards as the column resizes."""
+        for card, token in zip(self._chip_cards, self._chip_tokens, strict=True):
+            token.configure(wraplength=max(card.winfo_width() - 16, 60))
+
+    def _render(self) -> None:
+        if not self._targets and not self._findings:
+            self._chip_row.pack_forget()
+            self._hint_var.set(tr("web_pipeline_needs_job"))
+            self._hint.pack(fill="x", pady=4)
+            return
+        self._hint.pack_forget()
+        self._chip_row.pack(fill="x")
+        for i, (key, label_key) in enumerate(STAGES):
+            card, name_label, token_label = self._chip_cards[i], self._chip_names[i], self._chip_tokens[i]
+            card.configure(bg=gui_theme.CARD, highlightbackground=gui_theme.BORDER)
+            name_label.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT)
+            token_label.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT_MUTED)
+            icon = _STAGE_ICONS.get(key, "")
+            name_label.configure(text=f"{icon} {tr(label_key)}" if icon else tr(label_key))
+            token_label.configure(text=_stage_tokens(key, self._findings, self._targets))
 
 
 class PipelineAnimator(tk.Toplevel):

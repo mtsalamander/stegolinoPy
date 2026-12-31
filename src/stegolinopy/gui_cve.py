@@ -1,8 +1,8 @@
 """The CVE tab: gradient hero banner, severity badges, inline detail pane.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-31 16:56
 
 What it is for:
-    The fourth notebook tab is the CVE dashboard. Three pieces:
+    The fourth tab is the CVE dashboard. Three pieces:
 
       1. cve_detail_fields() — the shared (fields, notice_title, notice)
          triple behind every CVE record view. The double-click popup window
@@ -11,8 +11,8 @@ What it is for:
       2. CveHeroBanner — a gradient hero strip for the tab: shield glyph,
          tagline, a row of clickable severity badges (click one to narrow
          the findings tables to that severity, click the active one again to
-         clear) and the silhouette stegosaurus. It subclasses the main
-         window's HeroBanner and reuses its gradient strips.
+         clear) and the silhouette stegosaurus. It subclasses the shared
+         HeroBanner from gui_common and reuses its gradient strips.
       3. CveDetailPane — the inline record view pinned to the bottom of the
          tab: the selected CVE's full record in three label/value columns
          plus the applicability notice; a muted hint while no CVE row is
@@ -106,7 +106,7 @@ def cve_detail_fields(finding: Finding) -> tuple[list[tuple[str, str]], str, str
 class CveHeroBanner(HeroBanner):
     """Gradient hero banner for the CVE tab: shield, tagline, badges, mascot.
 
-    Mirrors the main window's HeroBanner (gradient strips, silhouette
+    Mirrors the shared HeroBanner (gradient strips, silhouette
     stegosaurus on the right edge) but swaps the brand title and version
     chip for the tab's own tagline (tr("cve.hero.tagline")) and a row of
     clickable severity badges: clicking one asks the owner to narrow the

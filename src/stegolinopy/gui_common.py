@@ -1,14 +1,17 @@
 """Shared GUI building blocks for the stegolinopy Tk front ends.
-Last updated: 2026-12-28 08:05
+Last updated: 2026-12-31 14:41
 
 What it is for:
-    DRY helpers used by gui.py, gui_flow.py and gui_analysis.py:
+    DRY helpers used by gui.py, gui_flow.py, gui_cve.py and gui_analysis.py:
       - TransportControls: play/pause/step/reset buttons + speed scale +
         status label, the same control strip in both animators.
       - set_text(): swap a tk.Text widget's content safely.
       - append_log(): append a line to a scrolled, read-only tk.Text log.
       - ScanActivityCanvas: an always-on-canvas "scan in progress" animation
         with a galloping stegosaurus, progress bar, and finding counter.
+      - HeroBanner: the gradient brand strip (main window + CVE dashboard).
+      - SeverityChips: the clickable severity dashboard pills.
+      - TabStrip: the flat tab bar (CTkSegmentedButton or ttk.Notebook).
 
 Flow:
     An animator constructs a TransportControls in its control frame, points
@@ -418,3 +421,109 @@ class SeverityChips(tk.Canvas):
             self.create_text(x + chip_w // 2, h // 2, text=label, fill=color,
                             font=gui_theme.FONT_SMALL, tags=("chip", sev))
             x += chip_w + 8
+
+
+class TabStrip:
+    """Flat tab bar over a stack of content frames (the web app's nav, Tk-style).
+
+    With customtkinter: a CTkSegmentedButton above a frame stack — the same
+    segmented look, but the tabs are keyed by stable ids (the i18n keys), so
+    re-labelling after a language switch is just configure(values=...). Plain
+    customtkinter CTkTabview keys its tabs by their display name, which would
+    force private-API surgery to re-translate. Without customtkinter: a plain
+    ttk.Notebook — on aqua its tabs cannot be restyled into the flat look, but
+    a notebook is the honest fallback.
+
+    Usage:
+        tabs = TabStrip(master, keys, {k: label(k) for k in keys})
+        frame = tabs.frame("tab_scan")   # build content into this
+        tabs.select("tab_scan")          # bring a tab to the front
+        tabs.set_labels(new_labels)      # after a language switch
+    """
+
+    def __init__(self, master: tk.Misc, keys: tuple[str, ...], labels: dict[str, str]) -> None:
+        self._keys = list(keys)
+        self._labels = dict(labels)
+        self._current = self._keys[0]
+        self._frames: dict[str, ttk.Frame] = {}
+        # Exactly one of the two backends exists, chosen by `ctk`; the methods
+        # below guard on the same condition.
+        self._seg: Any
+        self._notebook: ttk.Notebook
+        if ctk is not None:
+            self._seg = ctk.CTkSegmentedButton(
+                master,
+                values=[labels[k] for k in keys],
+                command=self._on_command,
+                corner_radius=8,
+                fg_color=gui_theme.ROW_HOVER,
+                selected_color=gui_theme.ACCENT,
+                selected_hover_color=gui_theme.ACCENT_DARK,
+                unselected_color=gui_theme.ROW_HOVER,
+                unselected_hover_color=gui_theme.BORDER,
+                text_color=gui_theme.TEXT,
+                font=gui_theme.FONT_BASE,
+            )
+            self._seg.pack(fill="x")
+            stack = ttk.Frame(master)
+            stack.pack(fill="both", expand=True, pady=(6, 0))
+            for k in keys:
+                frame = ttk.Frame(stack)
+                self._frames[k] = frame
+                if k == self._current:
+                    frame.pack(fill="both", expand=True)
+        else:
+            notebook = ttk.Notebook(master)
+            notebook.pack(fill="both", expand=True)
+            self._notebook = notebook
+            for k in keys:
+                frame = ttk.Frame(notebook)
+                self._frames[k] = frame
+                notebook.add(frame, text=labels[k])
+
+    def frame(self, key: str) -> ttk.Frame:
+        """The content frame of tab ``key`` — build the tab's widgets into it."""
+        return self._frames[key]
+
+    def select(self, key: str) -> None:
+        """Bring tab ``key`` to the front."""
+        self._current = key
+        if ctk is not None:
+            self._seg.set(self._labels[key])
+            for k, frame in self._frames.items():
+                if k == key:
+                    frame.pack(fill="both", expand=True)
+                else:
+                    frame.pack_forget()
+        else:
+            self._notebook.select(self._frames[key])
+
+    def set_labels(self, labels: dict[str, str]) -> None:
+        """Re-label every tab after a language switch (the keys stay stable)."""
+        self._labels.update(labels)
+        if ctk is not None:
+            self._seg.configure(values=[self._labels[k] for k in self._keys])
+            self._seg.set(self._labels[self._current])
+        else:
+            for i, k in enumerate(self._keys):
+                self._notebook.tab(i, text=self._labels[k])
+
+    def apply_palette(self) -> None:
+        """Re-read the palette colors (CTk widgets bake them in at creation)."""
+        if ctk is None:
+            return
+        self._seg.configure(
+            fg_color=gui_theme.ROW_HOVER,
+            selected_color=gui_theme.ACCENT,
+            selected_hover_color=gui_theme.ACCENT_DARK,
+            unselected_color=gui_theme.ROW_HOVER,
+            unselected_hover_color=gui_theme.BORDER,
+            text_color=gui_theme.TEXT,
+        )
+
+    def _on_command(self, value: str) -> None:
+        """Segmented-button callback: map the selected label back to its key."""
+        for k in self._keys:
+            if self._labels[k] == value:
+                self.select(k)
+                return

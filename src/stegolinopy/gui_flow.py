@@ -1,16 +1,20 @@
 """Animated protocol dataflow visualization (client/server lanes).
-Last updated: 2026-12-30 13:45
+Last updated: 2026-12-31 21:40
 
 What it is for:
     Teaches/illustrates what a scan module actually does on the wire: an
     animated sequence of packets between client and server lanes, derived
-    from the real protocol structure of each module.
+    from the real protocol structure of each module. FlowPanel is the
+    reusable widget (embedded in the main window's Flow tab); FlowAnimator
+    is the full-screen standalone Toplevel hosting the same panel.
 
 Flow:
     build_steps(module) produces the Step list (e.g. TLS: ClientHello ->
     ServerHello -> Certificate -> ...; ICMP: Echo Request -> Echo Reply).
-    FlowAnimator animates them across canvas lanes with play/pause/speed
-    controls (gui_common.TransportControls). Launch with: python -m stegolinopy.gui_flow
+    The panel animates them across canvas lanes with play/pause/speed
+    controls (gui_common.TransportControls) and registers no observers of
+    its own — its host drives retranslate()/apply_palette()/stop(). Launch
+    the window with: python -m stegolinopy.gui_flow
 
 Look:
     The canvas is a dark "network scope" in both palettes: glowing lane
@@ -99,16 +103,15 @@ def _osi_badge(lane: str) -> str:
     return f"L{layer_number} {tr(f'osi.layer.{layer_number}.name')}"
 
 
-class FlowAnimator(tk.Toplevel):
-    """Toplevel window animating protocol dataflow between client and server."""
+class FlowPanel(ttk.Frame):
+    """Embedded protocol-dataflow animation: controls, lane canvas, step log.
+
+    Registers no observers of its own — its host (the main window or
+    FlowAnimator) drives retranslate()/apply_palette()/stop().
+    """
 
     def __init__(self, master, module_names, host="127.0.0.1", port=443, default_module=None):
         super().__init__(master)
-        apply_theme()
-        self.title(tr("flow.title"))
-        # Fullscreen on first display; re-asserted after map for macOS.
-        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
-
         self._module_names = list(module_names) or ["portscan"]
         self._playing = False
         self._steps: list[Step] = []
@@ -124,38 +127,19 @@ class FlowAnimator(tk.Toplevel):
         self._progress_line: int | None = None
 
         self._build()
-        # Honour caller-supplied target fields (the main window seeds them
-        # from the current scan range); _build() created them empty.
         self._host_var.set(host)
         self._port_var.set("" if port is None else str(port))
         self._module_var.set(
             default_module if default_module in self._module_names else self._module_names[0]
         )
         self._reset()
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._observer = self._on_language_changed
-        add_language_observer(self._observer)
-        gui_theme.add_theme_observer(self._on_theme_changed)
-        # macOS sometimes maps the window smaller than requested on first
-        # display; re-assert the geometry shortly after to guarantee it.
-        self.after(150, self._enforce_geometry)
-
-    def _enforce_geometry(self) -> None:
-        """Re-apply the fullscreen geometry after first map (macOS quirk)."""
-        if not self.winfo_exists():
-            return
-        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
     def _build(self) -> None:
-        page = ScrollablePage(self)
-        page.pack()
-        self._page = page
-        body = page.body
-
-        controls = ttk.Frame(body, padding=(10, 6))
+        controls = ttk.Frame(self, padding=(10, 6))
         controls.pack(fill="x")
 
-        ttk.Label(controls, text=tr("module")).pack(side="left")
+        self._module_label = ttk.Label(controls, text=tr("module"))
+        self._module_label.pack(side="left")
         self._module_var = tk.StringVar(value=self._module_names[0])
         if ctk is not None:
             combo: Any = ctk.CTkOptionMenu(
@@ -174,7 +158,8 @@ class FlowAnimator(tk.Toplevel):
         combo.pack(side="left", padx=(6, 16))
         gui_theme.add_tooltip(combo, tr("help.flow_module"))
 
-        ttk.Label(controls, text=tr("host")).pack(side="left")
+        self._host_label = ttk.Label(controls, text=tr("host"))
+        self._host_label.pack(side="left")
         self._host_var = tk.StringVar(value="127.0.0.1")
         if ctk is not None:
             host_entry: Any = ctk.CTkEntry(
@@ -187,7 +172,8 @@ class FlowAnimator(tk.Toplevel):
         host_entry.pack(side="left", padx=(6, 16))
         gui_theme.add_tooltip(host_entry, tr("help.flow_host"))
 
-        ttk.Label(controls, text=tr("port")).pack(side="left")
+        self._port_label = ttk.Label(controls, text=tr("port"))
+        self._port_label.pack(side="left")
         self._port_var = tk.StringVar(value="443")
         if ctk is not None:
             port_entry: Any = ctk.CTkEntry(
@@ -208,7 +194,7 @@ class FlowAnimator(tk.Toplevel):
         )
         self._transport.pack(side="left", fill="x", expand=True)
 
-        canvas_frame = ttk.Frame(body, padding=(10, 0))
+        canvas_frame = ttk.Frame(self, padding=(10, 0))
         canvas_frame.pack(fill="both", expand=True)
         self._canvas = tk.Canvas(
             canvas_frame, width=_CANVAS_W, height=_CANVAS_H, bg=gui_theme.CANVAS_BG, highlightthickness=0
@@ -216,18 +202,17 @@ class FlowAnimator(tk.Toplevel):
         self._canvas.pack(fill="both", expand=True)
         self._canvas.bind("<Button-1>", self._on_canvas_click)
 
-        log_frame = ttk.LabelFrame(body, text=tr("protocol_log"), padding=(10, 4))
-        log_frame.pack(fill="x", padx=10, pady=(6, 8))
+        self._log_frame = ttk.LabelFrame(self, text=tr("protocol_log"), padding=(10, 4))
+        self._log_frame.pack(fill="x", padx=10, pady=(6, 8))
         self._log = tk.Text(
-            log_frame, height=5, wrap="none", state="disabled",
+            self._log_frame, height=5, wrap="none", state="disabled",
             bg=gui_theme.CARD, fg=gui_theme.TEXT, insertbackground=gui_theme.TEXT,
             font=gui_theme.FONT_MONO, relief="flat",
         )
         self._log.pack(side="left", fill="both", expand=True)
-        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self._log.yview)
+        log_scroll = ttk.Scrollbar(self._log_frame, orient="vertical", command=self._log.yview)
         self._log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side="right", fill="y")
-        page.bind_scrollregion()
 
     def _read_host_port(self) -> tuple[str, int | None, str | None]:
         """Read the host/port fields and validate the port.
@@ -476,37 +461,91 @@ class FlowAnimator(tk.Toplevel):
         else:
             append_log(self._log, tr("flow.lane_no_step", lane=lane))
 
-    def _on_language_changed(self) -> None:
-        """Language switched: _reset() rebuilds steps and redraws translated."""
-        try:
-            alive = self.winfo_exists()
-        except tk.TclError:  # interpreter already destroyed
-            alive = False
-        if not alive:
-            return
+    def stop(self) -> None:
+        """Halt playback and drop pending animation callbacks."""
+        self._playing = False
+        self._gen += 1
+
+    def retranslate(self) -> None:
+        """Re-apply the translated control labels and rebuild the steps."""
+        self._module_label.configure(text=tr("module"))
+        self._host_label.configure(text=tr("host"))
+        self._port_label.configure(text=tr("port"))
+        self._log_frame.configure(text=tr("protocol_log"))
         self._reset()
 
-    def _on_theme_changed(self) -> None:
+    def apply_palette(self) -> None:
         """Theme observer: redraw the canvas/log with the new palette colors."""
-        try:
-            alive = self.winfo_exists()
-        except tk.TclError:
-            alive = False
-        if not alive:
-            return
         host, port, _port_warning = self._read_host_port()
         self._redraw(host, port, self._module_var.get())
         self._log.configure(bg=gui_theme.CARD, fg=gui_theme.TEXT,
                             insertbackground=gui_theme.TEXT)
         self._transport.apply_palette()
 
+
+class FlowAnimator(tk.Toplevel):
+    """Toplevel window hosting the FlowPanel, full-screen, with its own observers."""
+
+    def __init__(self, master, module_names, host="127.0.0.1", port=443, default_module=None):
+        super().__init__(master)
+        apply_theme()
+        self.title(tr("flow.title"))
+        # Fullscreen on first display; re-asserted after map for macOS.
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
+
+        page = ScrollablePage(self)
+        page.pack()
+        self._page = page
+        self._panel = FlowPanel(
+            page.body, module_names, host=host, port=port, default_module=default_module
+        )
+        self._panel.pack(fill="both", expand=True)
+        page.bind_scrollregion()
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._observer = self._on_language_changed
+        add_language_observer(self._observer)
+        gui_theme.add_theme_observer(self._on_theme_changed)
+        # macOS sometimes maps the window smaller than requested on first
+        # display; re-assert the geometry shortly after to guarantee it.
+        self.after(150, self._enforce_geometry)
+
+    def _enforce_geometry(self) -> None:
+        """Re-apply the fullscreen geometry after first map (macOS quirk)."""
+        if not self.winfo_exists():
+            return
+        self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
+
+    def _toggle_play(self) -> None:
+        """Public playback entry point; delegates to the embedded panel."""
+        self._panel._toggle_play()
+
     def _on_close(self) -> None:
-        self._playing = False
-        self._gen += 1
+        self._panel.stop()
         remove_language_observer(self._observer)
         gui_theme.remove_theme_observer(self._on_theme_changed)
         self._page.destroy()
         self.destroy()
+
+    def _on_language_changed(self) -> None:
+        """Language switched: the panel rebuilds its steps translated."""
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:  # interpreter already destroyed
+            alive = False
+        if not alive:
+            return
+        self._panel.retranslate()
+
+    def _on_theme_changed(self) -> None:
+        """Theme observer: the panel repaints canvas/log with the new palette."""
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:
+            alive = False
+        if not alive:
+            return
+        self._panel.apply_palette()
 
 
 def main() -> int:

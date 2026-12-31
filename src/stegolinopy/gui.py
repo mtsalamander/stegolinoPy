@@ -1,5 +1,5 @@
 """Tkinter GUI: scan orchestration, results table, byte-level analysis pane.
-Last updated: 2026-12-29 18:55
+Last updated: 2026-12-31 21:40
 
 What it is for:
     The desktop front end: pick the scan range/ports/modules, run scans or the
@@ -13,19 +13,18 @@ Flow:
        findings stream back via a queue polled by the Tk event loop; the
        Devices tab sweeps the scanned range alongside the scan.
     3. Double-click a row: JSON details, hexdump, and layer tree of its
-       capture; "Flow" opens gui_flow.FlowAnimator for the protocol steps;
-       "Pipeline" opens gui_analysis.PipelineAnimator for the analysis
-       pipeline animation + data explorer.
-    4. Self-Test scans a local loopback server; Run Tests opens a
-       dedicated window streaming pytest output (gui_testrunner);
-       Export JSON writes the report to disk; Export PCAP writes the
-       captured wire bytes as a libpcap file (Wireshark-readable);
-       Import JSON appends a saved report back into the tables
-       (importer.py);
-       History opens gui_history.HistoryWindow: every completed scan is
-       recorded in a sqlite3 store (history.py), the window lists the
-       runs, diffs two of them (new vs. resolved findings) and deletes
-       old ones.
+       capture; the Flow tab animates the protocol dataflow
+       (gui_flow.FlowPanel); the Scan tab's pipeline stage strip shows the
+       live per-stage tokens (gui_analysis.PipelineStageStrip).
+    4. Self-Test (scan form actions row) scans a local loopback server;
+       Run Tests opens a dedicated window streaming pytest output
+       (gui_testrunner); Export JSON writes the report to disk; Export
+       PCAP writes the captured wire bytes as a libpcap file
+       (Wireshark-readable); Import JSON appends a saved report back
+       into the tables (importer.py); the History tab lists every
+       completed scan from a sqlite3 store (history.py): the panel
+       lists the runs, diffs two of them (new vs. resolved findings)
+       and deletes old ones.
     - Row identity: findings keep their own list position, and each tree row
       carries a "_findings:N" iid so selection maps back to the right finding
       even while the table is sorted.
@@ -36,20 +35,27 @@ Flow:
       the model, sorting and exports are unaffected. Right-click (or
       ctrl-click) a row for quick actions: analyze, copy, filter by that
       finding's severity/module/host.
-    - The main window is a five-tab notebook (Scan / Analysis / CVE / Devices /
-      Tools): the Scan tab holds the connection card, the module checkboxes +
-      start/stop, the protocol-findings table, the details/help strip and the
-      activity canvas; the Analysis tab holds the hexdump + OSI layer tree and
-      is selected automatically whenever a finding is analyzed; the CVE tab is
-      the CVE dashboard (gui_cve: hero banner with severity badges, the CVE
-      table, an inline record pane); the Devices tab is the hybrid network
+    - The main window is a web-style shell: a compact brand bar (title,
+      version chip, tagline, clickable mascot, language picker, dark-mode
+      toggle) above a centered, scrollable content column with a flat tab
+      strip (Scan / Analysis / Devices / CVE / Flow / History / Tools),
+      mirroring the web app's views. The Scan tab holds the connection
+      card, the module checkboxes + start/stop + self-test, the progress
+      card (lifecycle line + thin determinate bar), the pipeline stage
+      strip (gui_analysis.PipelineStageStrip: one live token card per
+      engine stage), the severity/export toolbar, the protocol-findings
+      table, the details/help strip and the activity canvas; the Analysis
+      tab holds the hexdump + OSI layer tree and is selected automatically
+      whenever a finding is analyzed; the Devices tab is the hybrid network
       graph (gui_devices: an ARP-cache fill plus a live TCP sweep and a
       bounded reverse-DNS naming pass, plotted around the scanned range as
       soon as a scan starts — hover a pill for its full record, or use the
-      detail table below the graph); the Tools
-      tab holds the tool buttons grouped into labeled sections. Each tool group
-      wraps into as many rows as its width requires (_relayout_tool_buttons),
-      so no button is ever clipped.
+      detail table below the graph); the CVE tab is the CVE dashboard
+      (gui_cve: hero banner with severity badges, the CVE table, an inline
+      record pane); the Flow tab embeds the protocol-dataflow animation
+      (gui_flow.FlowPanel); the History tab embeds the scan-history browser
+      (gui_history.HistoryPanel); the Tools tab holds the two remaining
+      developer tools (Run Tests, the OSI model explorer).
     - All user-facing strings go through tr(); the language dropdown swaps the
       language and _on_language_changed() re-renders every static label.
 """
@@ -74,7 +80,7 @@ import types
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
-from stegolinopy import gui_mascot, gui_theme
+from stegolinopy import __version__, gui_mascot, gui_theme
 from stegolinopy.analysis.osi_model import layer_name
 from stegolinopy.analysis.pcapreader import read_pcap
 from stegolinopy.analysis.views import HexdumpView, LayerTreeView
@@ -100,8 +106,8 @@ from stegolinopy.engine import (
 )
 from stegolinopy.engine.runner import ScanRunner
 from stegolinopy.engine.selftest import run_selftest
-from stegolinopy.gui_analysis import PipelineAnimator
-from stegolinopy.gui_common import HeroBanner, ScanActivityCanvas, SeverityChips, set_text
+from stegolinopy.gui_analysis import PipelineStageStrip
+from stegolinopy.gui_common import ScanActivityCanvas, SeverityChips, TabStrip, set_text
 from stegolinopy.gui_cve import CveDetailPane, CveHeroBanner, cve_detail_fields
 from stegolinopy.gui_devices import (
     Device,
@@ -111,8 +117,8 @@ from stegolinopy.gui_devices import (
     resolve_device_hostnames,
     sweep_network,
 )
-from stegolinopy.gui_flow import FlowAnimator
-from stegolinopy.gui_history import HistoryWindow
+from stegolinopy.gui_flow import FlowPanel
+from stegolinopy.gui_history import HistoryPanel
 from stegolinopy.gui_osi import OsIModelWindow
 from stegolinopy.gui_scroll import ScrollablePage
 from stegolinopy.gui_testrunner import TestRunnerWindow
@@ -145,6 +151,12 @@ CVE_COLUMNS = ("severity", "id", "score", "status", "summary")
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 # Dropdown order for the severity filter (matches _SEVERITY_RANK).
 _SEVERITY_ORDER = ("high", "medium", "low", "info")
+
+#: Stable tab keys of the content area (i18n keys; the TabStrip labels them).
+_TAB_KEYS = ("tab_scan", "tab_analysis", "tab_devices", "tab_cve", "flow", "history", "tab_tools")
+
+#: Content column width cap, mirroring the web app's `max-w-5xl` main element.
+_CONTENT_MAX_WIDTH = 1024
 
 #: Bounds for the timing spinboxes. The widgets accept arbitrary typed text,
 #: so every read goes through App._timing_inputs(), which validates type +
@@ -194,30 +206,26 @@ _MODULE_ROW_CAP = 6
 _TOOL_ICON = {
     "self_test": "\U0001f9ea",  # 🧪
     "run_tests": "\U0001f9ea",  # 🧪
-    "flow": "\U0001f30a",      # 🌊
-    "pipeline": "\U0001f4ca",  # 📊
     "osi_model": "\U0001f9e9",  # 🧩
-    "analyze": "\U0001f50e",    # 🔎
-    "clear": "\U0001f9f9",     # 🧹
     "export_json": "\U0001f4be",  # 💾
     "export_pcap": "\U0001f4e6",  # 📦
     "export_csv": "\U0001f4c8",   # 📈 chart increasing (spreadsheet rows)
     "export_html": "\U0001f310",  # 🌐 globe with meridians (web page)
     "import_json": "\U0001f4e5",  # 📥 inbox tray (JSON import)
     "import_pcap": "\U0001f4e1",  # 📡 satellite antenna (wire capture import)
-    "history": "\U0001f558",      # 🕘 eight o'clock (scan history)
     "start_scan": "\u25b6",    # ▶
     "stop": "\u23f9",          # ⏹
     "theme": "\U0001f317",     # 🌗 waxing gibbous moon (light/dark toggle)
-    "mascot_cycle": "\U0001f996",  # 🦖 tyrannosaurus head (mascot personalities)
 }
 
-#: Emoji prefix per notebook tab, keyed by the tr() label key.
+#: Emoji prefix per tab-strip tab, keyed by the tr() label key.
 _TAB_ICON = {
     "tab_scan": "\U0001f4e1",      # 📡 satellite antenna (scanning the airwaves)
     "tab_analysis": "\U0001f52c",  # 🔬 microscope (analysing the findings)
-    "tab_cve": "\U0001f6e1",       # 🛡 shield (the CVE dashboard)
     "tab_devices": "\U0001f310",   # 🌐 globe with meridians (the network graph)
+    "tab_cve": "\U0001f6e1",       # 🛡 shield (the CVE dashboard)
+    "flow": "\U0001f30a",          # 🌊 water wave (the protocol dataflow)
+    "history": "\U0001f558",       # 🕘 eight o'clock (the scan history)
     "tab_tools": "\U0001f9f0",     # 🧰 toolbox (the utility tools)
 }
 
@@ -299,7 +307,7 @@ def _tool_label(key: str) -> str:
 
 
 def _tab_label(key: str) -> str:
-    """Translated label for a notebook tab, prefixed with its emoji glyph.
+    """Translated label for a tab-strip tab, prefixed with its emoji glyph.
 
     The translation tables stay emoji-free; the glyph lives here so a language
     switch re-prefixes whatever the new language's label is.
@@ -412,7 +420,9 @@ class App(tk.Tk):
         # itself so a reused id (after GC) can never match the wrong window.
         self._cve_detail_windows: dict[int, tuple[tk.Toplevel, Finding]] = {}
         self._test_runner_window: TestRunnerWindow | None = None
-        self._history_window: HistoryWindow | None = None
+        # Targets of the current/last scan: the pipeline stage strip re-renders
+        # its token cards from these (they are only known once a scan starts).
+        self._scan_targets: list[Target] = []
         self._ctx: ScanContext | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         # Devices-tab discovery state: one context per applied range (a new
@@ -426,17 +436,16 @@ class App(tk.Tk):
         self._scan_start = 0.0
         self._queue: queue.Queue = queue.Queue()
         self._static_text_map: list[tuple[Any, str]] = []
-        # Tool buttons live on the Tools tab, grouped into labeled sections;
-        # each group's buttons are created unmanaged and _relayout_tool_buttons
-        # grids them into rows that fit the group's width, so none is ever
-        # clipped off the right edge.
-        self._tool_groups: list[tuple[ttk.Frame, list[Any]]] = []
-        self._tool_cols: list[int] = []
-        # Five-tab notebook (Scan / Analysis / CVE / Devices / Tools); the
-        # Analysis tab is re-selected automatically whenever a finding is
-        # analyzed. Both are created in _build_ui().
-        self._notebook: ttk.Notebook
-        self._tab_analysis: ttk.Frame
+        # Embedded web-style panels, created in _build_ui(): the Flow tab's
+        # protocol-dataflow animation and the History tab's scan browser own
+        # their state; the stage strip feeds off the scan lifecycle.
+        self._flow_panel: FlowPanel
+        self._history_panel: HistoryPanel
+        self._stage_strip: PipelineStageStrip
+        # TabStrip (Scan / Analysis / Devices / CVE / Flow / History / Tools);
+        # the Analysis tab is re-selected automatically whenever a finding is
+        # analyzed. Created in _build_ui().
+        self._tabs: TabStrip
         self._sort_column: str | None = None
         self._sort_reverse = False
         # (table, placeholder-label) pairs; one placeholder per findings table.
@@ -476,36 +485,36 @@ class App(tk.Tk):
         apply_theme()
         self.configure(bg=gui_theme.BG)
 
-        # ---- bottom: status bar (packed first so pack gives it full width) ----
-        status_bar = ttk.Frame(self, padding=(8, 1, 8, 2))
-        status_bar.pack(fill="x", side="bottom")
-        self.status_var = tk.StringVar(value=tr("ready"))
-        ttk.Label(status_bar, textvariable=self.status_var, style="Muted.TLabel").pack(side="left")
-        self.progress = self._make_progressbar(status_bar)
-        self.progress.pack(side="right")
-
-        # ---- scrollable page body --------------------------------------------
-        # The page body holds the top bar plus the five-tab notebook; the whole
-        # window scrolls when it is taller than the window (mouse wheel or bar).
-        page = ScrollablePage(self)
-        page.pack()
-        self._page = page
-        body = page.body
-
-        # ---- hero banner: gradient brand strip -------------------------------
-        # The wow surface: indigo->cyan gradient, brand title, tagline,
-        # version chip and the silhouette stegosaurus. Repainted by the
-        # theme/language observers below (via _apply_palette / redraw).
-        self._banner = HeroBanner(body)
-        self._banner.pack(fill="x")
-
-        # ---- top bar: language + theme toggle --------------------------------
-        topbar = ttk.Frame(body, padding=(8, 4, 8, 0))
-        topbar.pack(fill="x")
-        topbar.columnconfigure(0, weight=1)
-        ttk.Frame(topbar).grid(row=0, column=0, sticky="ew")  # spacer: keeps the picker right
-        lang_frame = ttk.Frame(topbar)
-        lang_frame.grid(row=0, column=1, sticky="e")
+        # ---- brand bar: web-style compact header, pinned on top ----------------
+        # One slim bar: brand title, version chip and tagline on the left with
+        # the clickable mascot; language picker and dark-mode toggle on the
+        # right. Repainted by _redraw_brand() on theme/language/mascot changes.
+        brand = ttk.Frame(self, padding=(16, 8, 16, 6))
+        brand.pack(fill="x", side="top")
+        brand_left = ttk.Frame(brand)
+        brand_left.pack(side="left")
+        self._brand_title = ttk.Label(brand_left, text=tr("app_title"), font=gui_theme.FONT_TITLE)
+        self._brand_title.pack(side="left")
+        self._brand_version = tk.Label(
+            brand_left, text=f"v{__version__}", bg=gui_theme.ACCENT_SOFT, fg=gui_theme.ACCENT,
+            font=gui_theme.FONT_SMALL, padx=8, pady=2,
+        )
+        self._brand_version.pack(side="left", padx=(8, 0))
+        self._brand_tagline = ttk.Label(brand_left, text=tr("tagline"), style="Muted.TLabel")
+        self._brand_tagline.pack(side="left", padx=(10, 0))
+        brand_right = ttk.Frame(brand)
+        brand_right.pack(side="right")
+        # Clickable mascot: cycles the personality (replaces the Tools-tab button).
+        self._mascot_scale = 2
+        _sw, _sh = gui_mascot.sprite_size()
+        self._brand_mascot = tk.Canvas(
+            brand_right, width=_sw * self._mascot_scale, height=_sh * self._mascot_scale,
+            highlightthickness=0, bd=0, bg=gui_theme.BG, cursor="hand2",
+        )
+        self._brand_mascot.pack(side="left", padx=(0, 10))
+        self._brand_mascot.bind("<Button-1>", lambda _e: self._cycle_mascot())
+        gui_theme.add_tooltip(self._brand_mascot, tr("help.mascot_cycle"))
+        lang_frame = brand_right
         ttk.Label(lang_frame, text=tr("language_label"), style="Muted.TLabel").pack(side="left")
         self._lang_var = tk.StringVar(value=detect_language())
         # Tracks the displayed language name for both widget paths: the ttk
@@ -547,34 +556,69 @@ class App(tk.Tk):
             lang_frame, _tool_label("theme"), "", self._toggle_theme, "help.theme"
         )
         self._static_text_map.append((theme_btn, "theme"))
+        self._redraw_brand()
 
-        # ---- five-tab notebook: Scan / Analysis / CVE / Devices / Tools ------------
-        # The main content is split across five tabs so no single page overflows
-        # a small screen: Scan holds everything a scan produces, Analysis holds
-        # the byte-level views (auto-selected when a finding is analyzed), the
-        # CVE tab is the CVE dashboard (gui_cve), the Devices tab is the hybrid
-        # network graph (gui_devices), and Tools holds the tool buttons grouped
-        # into labeled sections.
-        notebook = ttk.Notebook(body)
-        notebook.pack(fill="both", expand=True)
-        self._notebook = notebook
-        tab_scan = ttk.Frame(notebook)
-        tab_analysis = ttk.Frame(notebook)
-        tab_cve = ttk.Frame(notebook)
-        tab_devices = ttk.Frame(notebook)
-        tab_tools = ttk.Frame(notebook)
-        notebook.add(tab_scan, text=_tab_label("tab_scan"))
-        notebook.add(tab_analysis, text=_tab_label("tab_analysis"))
-        notebook.add(tab_cve, text=_tab_label("tab_cve"))
-        notebook.add(tab_devices, text=_tab_label("tab_devices"))
-        notebook.add(tab_tools, text=_tab_label("tab_tools"))
-        self._tab_analysis = tab_analysis
+        # ---- bottom: status bar (transient action feedback) -------------------
+        # One-shot messages (presets, exports, imports) live here; the scan
+        # lifecycle (progress, done, errors) has its own line in the progress
+        # card under the scan form.
+        status_bar = ttk.Frame(self, padding=(8, 1, 8, 2))
+        status_bar.pack(fill="x", side="bottom")
+        self.status_var = tk.StringVar(value=tr("ready"))
+        ttk.Label(status_bar, textvariable=self.status_var, style="Muted.TLabel").pack(side="left")
+
+        # ---- scrollable page body --------------------------------------------
+        # The page body holds the centered content column; the whole window
+        # scrolls when it is taller than the window (mouse wheel or bar).
+        page = ScrollablePage(self)
+        page.pack()
+        self._page = page
+        body = page.body
+
+        # ---- centered content column (the web app's max-w-5xl main) -----------
+        # The column never grows past _CONTENT_MAX_WIDTH; the leftover width
+        # becomes symmetric padding, so the layout reads like the web app's
+        # centered main element on wide windows.
+        column = ttk.Frame(body)
+        column.pack(fill="x")
+
+        def _center_column(_event: tk.Event | None = None) -> None:
+            """Re-center the column whenever the page body changes width."""
+            try:
+                avail = body.winfo_width()
+            except tk.TclError:
+                return
+            if avail < 2:
+                return
+            pad = max(8, (avail - _CONTENT_MAX_WIDTH) // 2)
+            column.pack_configure(padx=(pad, pad))
+
+        # add="+" keeps ScrollablePage's own scrollregion binding on body.
+        body.bind("<Configure>", _center_column, add="+")
+
+        # ---- flat tab strip: Scan / Analysis / Devices / CVE / Flow / History / Tools --
+        # The main content is split across seven tabs so no single page overflows
+        # a small screen, mirroring the web app's views: Scan holds everything a
+        # scan produces, Analysis holds the byte-level views (auto-selected when
+        # a finding is analyzed), Devices is the hybrid network graph
+        # (gui_devices), CVE is the CVE dashboard (gui_cve), Flow embeds the
+        # protocol-dataflow animation (gui_flow.FlowPanel), History embeds the
+        # scan-history browser (gui_history.HistoryPanel), and Tools holds the
+        # two remaining developer tools.
+        self._tabs = TabStrip(column, _TAB_KEYS, {k: _tab_label(k) for k in _TAB_KEYS})
+        tab_scan = self._tabs.frame("tab_scan")
+        tab_analysis = self._tabs.frame("tab_analysis")
+        tab_devices = self._tabs.frame("tab_devices")
+        tab_cve = self._tabs.frame("tab_cve")
+        tab_flow = self._tabs.frame("flow")
+        tab_history = self._tabs.frame("history")
+        tab_tools = self._tabs.frame("tab_tools")
 
         # ---- connection card --------------------------------------------------
         conn = ttk.LabelFrame(tab_scan, text=tr("connection_frame"), style="Card.TLabelframe")
         conn.pack(fill="x", padx=8, pady=(4, 0))
-        conn.columnconfigure(1, weight=3)
-        conn.columnconfigure(3, weight=2)
+        conn.columnconfigure(1, weight=1)
+        conn.columnconfigure(3, weight=1)
 
         ttk.Label(conn, text=tr("range_label"), style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 4))
         self.range_var = tk.StringVar(value="127.0.0.1")
@@ -603,23 +647,27 @@ class App(tk.Tk):
         port_entry.bind("<Return>", lambda _e: self._start_scan())
         gui_theme.add_tooltip(port_entry, tr("help.ports_input"))
 
-        ttk.Label(conn, text=tr("timeout_label"), style="CardMuted.TLabel").grid(row=0, column=4, sticky="w")
+        ttk.Label(conn, text=tr("timeout_label"), style="CardMuted.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(8, 0)
+        )
         self.timeout_var = tk.DoubleVar(value=2.0)
         timeout_box = ttk.Spinbox(conn, from_=_TIMEOUT_MIN, to=_TIMEOUT_MAX, increment=0.5,
                                   textvariable=self.timeout_var, width=5)
-        timeout_box.grid(row=0, column=5, padx=(4, 10))
+        timeout_box.grid(row=1, column=1, sticky="w", pady=(8, 0), padx=(4, 0))
         gui_theme.add_tooltip(timeout_box, tr("help.timeout_input"))
 
-        ttk.Label(conn, text=tr("concurrency_label"), style="CardMuted.TLabel").grid(row=0, column=6, sticky="w")
+        ttk.Label(conn, text=tr("concurrency_label"), style="CardMuted.TLabel").grid(
+            row=1, column=2, sticky="w", pady=(8, 0)
+        )
         self.concurrency_var = tk.IntVar(value=DEFAULT_CONCURRENCY)
         concurrency_box = ttk.Spinbox(conn, from_=_CONCURRENCY_MIN, to=_CONCURRENCY_MAX,
                                       textvariable=self.concurrency_var, width=5)
-        concurrency_box.grid(row=0, column=7, padx=(4, 0))
+        concurrency_box.grid(row=1, column=3, sticky="w", pady=(8, 0), padx=(4, 0))
         gui_theme.add_tooltip(concurrency_box, tr("help.concurrency_input"))
 
         # Presets + scan-restriction policy share one compact row.
         control_row = ttk.Frame(conn, style="Card.TFrame")
-        control_row.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(4, 2))
+        control_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(10, 2))
         control_row.columnconfigure(1, weight=1)
 
         presets = ttk.Frame(control_row, style="Card.TFrame")
@@ -693,8 +741,8 @@ class App(tk.Tk):
         # ---- scan control bar: module checkboxes + primary scan actions ----------
         # The module checkboxes wrap into balanced rows of at most
         # _MODULE_ROW_CAP, so extra modules add grid rows (the abundant axis),
-        # never strip width. The tool buttons live on the Tools tab, grouped
-        # into labeled sections (built below).
+        # never strip width. The self-test is a loopback scan, so it joins the
+        # primary actions here (like the web app's ScanForm).
         control = ttk.Frame(tab_scan, padding=(8, 4, 8, 0))
         control.pack(fill="x")
         control_row = ttk.Frame(control)
@@ -741,57 +789,69 @@ class App(tk.Tk):
         self.stop_btn = self._make_action_button(
             actions, _tool_label("stop"), "Danger.TButton", self._stop, "help.stop", padx=(6, 0)
         )
+        self_test_btn = self._make_action_button(
+            actions, _tool_label("self_test"), "", self._start_self_test, "help.self_test", padx=(6, 0)
+        )
         self._static_text_map.append((self.start_btn, "start_scan"))
         self._static_text_map.append((self.stop_btn, "stop"))
+        self._static_text_map.append((self_test_btn, "self_test"))
 
-        # ---- Tools tab: tool buttons grouped into labeled sections --------------
-        # Each group is a titled card section; its buttons are created unmanaged
-        # (do_pack=False) and _relayout_tool_buttons grids them into rows that
-        # fit the group's width, so no button is ever clipped, whatever the
-        # registry size, the language, or the window width.
-        for group_key, specs in (
-            ("tools_group_diagnostics", (
-                ("self_test", self._start_self_test, "help.self_test"),
-                ("run_tests", self._start_test_runner, "help.run_tests"),
-            )),
-            ("tools_group_visualizers", (
-                ("flow", self._open_flow, "help.flow"),
-                ("pipeline", self._open_pipeline, "help.pipeline"),
-                ("osi_model", self._open_osi, "help.osi_model"),
-            )),
-            ("tools_group_mascot", (
-                ("mascot_cycle", self._cycle_mascot, "help.mascot_cycle"),
-            )),
-            ("tools_group_import_export", (
-                ("export_json", self._export, "help.export_json"),
-                ("export_pcap", self._export_pcap, "help.export_pcap"),
-                ("export_csv", self._export_csv, "help.export_csv"),
-                ("export_html", self._export_html, "help.export_html"),
-                ("import_json", self._import_json, "help.import_json"),
-                ("import_pcap", self._import_pcap, "help.import_pcap"),
-            )),
-            ("tools_group_findings", (
-                ("analyze", self._analyze_selected, "help.analyze"),
-                ("clear", self._request_clear, "help.clear"),
-                ("history", self._open_history, "help.history"),
-            )),
+        # ---- progress card: scan lifecycle under the form ----------------------
+        # The web app shows a dedicated progress card while a scan runs; the
+        # status line carries the lifecycle text and the thin bar is packed only
+        # while the scan is active, so an idle window stays calm.
+        progress_card = ttk.LabelFrame(tab_scan, text=tr("progress_card"), style="Card.TLabelframe")
+        progress_card.pack(fill="x", padx=8, pady=(6, 0))
+        self._static_text_map.append((progress_card, "progress_card"))
+        self._progress_line_var = tk.StringVar(value=tr("ready"))
+        ttk.Label(progress_card, textvariable=self._progress_line_var, anchor="w",
+                  style="CardMuted.TLabel").pack(fill="x")
+        # Created unmanaged: _start_progress() packs the bar while a scan runs,
+        # _stop_progress() hides it again.
+        self.progress = self._make_progressbar(progress_card)
+
+        # ---- pipeline stage strip: live per-stage tokens (web PipelineStages) --
+        # One chip card per engine stage; fed as targets/findings arrive
+        # (set_data) and redrawn on language/theme changes.
+        self._stage_strip = PipelineStageStrip(tab_scan)
+        self._stage_strip.pack(fill="x", padx=8, pady=(6, 0))
+
+        # ---- toolbar: severity chips (left) + export/import (right) ------------
+        # The web app's ExportBar equivalent: one row above the tables so the
+        # severity dashboard and the file actions stay one glance apart.
+        toolbar = ttk.Frame(tab_scan)
+        toolbar.pack(fill="x", padx=8, pady=(6, 0))
+        self._sev_chips = SeverityChips(toolbar, self._toggle_severity_chip)
+        self._sev_chips.pack(side="left")
+        io_row = ttk.Frame(toolbar)
+        io_row.pack(side="right")
+        for key, command in (
+            ("export_json", self._export),
+            ("export_csv", self._export_csv),
+            ("export_html", self._export_html),
+            ("export_pcap", self._export_pcap),
+            ("import_json", self._import_json),
+            ("import_pcap", self._import_pcap),
         ):
-            group = ttk.LabelFrame(tab_tools, text=tr(group_key), style="Card.TLabelframe")
-            group.pack(fill="x", padx=8, pady=(4, 6))
-            # The group title is a translated static label like every other one.
-            self._static_text_map.append((group, group_key))
-            inner = ttk.Frame(group, style="Card.TFrame")
-            inner.pack(fill="x")
-            buttons = []
-            for label_key, command, tip_key in specs:
-                btn = self._make_action_button(
-                    inner, _tool_label(label_key), "", command, tip_key, do_pack=False
-                )
-                self._static_text_map.append((btn, label_key))
-                buttons.append(btn)
-            self._tool_groups.append((inner, buttons))
-            self._tool_cols.append(-1)
-            inner.bind("<Configure>", self._relayout_tool_buttons)
+            btn = self._make_action_button(io_row, _tool_label(key), "", command, f"help.{key}", padx=(6, 0))
+            self._static_text_map.append((btn, key))
+
+        # ---- Tools tab: the two remaining developer tools ------------------------
+        # Everything else moved to the surface that serves it: the self-test to
+        # the scan form's actions row, the exports/imports to the toolbar, flow
+        # and history to their own tabs, the pipeline view to the stage strip
+        # and the mascot to the brand bar. Run Tests and the OSI model explorer
+        # have no other home and stay here.
+        tools_row = ttk.Frame(tab_tools)
+        tools_row.pack(fill="x", padx=8, pady=(4, 0))
+        run_tests_btn = self._make_action_button(
+            tools_row, _tool_label("run_tests"), "", self._start_test_runner, "help.run_tests"
+        )
+        osi_btn = self._make_action_button(
+            tools_row, _tool_label("osi_model"), "", self._open_osi, "help.osi_model", padx=(6, 0)
+        )
+        self._static_text_map.append((run_tests_btn, "run_tests"))
+        self._static_text_map.append((osi_btn, "osi_model"))
 
         # ---- findings tables -------------------------------------------------------
         # The protocol-findings table lives on the Scan tab, the CVE table on
@@ -832,10 +892,6 @@ class App(tk.Tk):
         gui_theme.add_tooltip(self._sev_combo, tr("help.filter_findings"))
         self._filter_var.trace_add("write", self._on_filter_var_changed)
         self._sev_filter_var.trace_add("write", self._on_severity_var_changed)
-        # Live severity dashboard on the right of the filter bar: clicking a
-        # pill narrows the tables to that severity (click again to clear).
-        self._sev_chips = SeverityChips(filter_row, self._toggle_severity_chip)
-        self._sev_chips.pack(side="right", padx=(8, 0))
 
         self.tree = self._make_findings_table(tables, COLUMNS, tr("findings_frame"))
 
@@ -858,6 +914,19 @@ class App(tk.Tk):
         # whenever a scan starts (passive ARP cache + live TCP sweep).
         self._devices_pane = DeviceGraphPane(tab_devices)
         self._devices_pane.pack(fill="both", expand=True, padx=8, pady=(6, 4))
+
+        # ---- Flow tab: embedded protocol-dataflow animation (gui_flow) -------------
+        # Host/port are typed in the panel itself (nothing is scanned — the
+        # animation only walks the protocol steps); defaults match the web
+        # app's FlowView.
+        self._flow_panel = FlowPanel(tab_flow, self._registry.names())
+        self._flow_panel.pack(fill="both", expand=True, padx=8, pady=(6, 4))
+
+        # ---- History tab: embedded scan-history browser (gui_history) --------------
+        # The panel owns its own HistoryStore (opened on construction, closed
+        # with the window) and lists every recorded scan.
+        self._history_panel = HistoryPanel(tab_history)
+        self._history_panel.pack(fill="both", expand=True, padx=8, pady=(6, 4))
 
         # ---- bottom: compact inspector strip ---------------------------------------
         # Details + help share one row on the Scan tab; the protocol-analysis pane
@@ -995,25 +1064,20 @@ class App(tk.Tk):
                 placeholder.place(relx=0.5, rely=0.5, anchor="center")
             else:
                 placeholder.place_forget()
-    def _make_progressbar(self, master: ttk.Frame) -> Any:
-        """Rounded CTkProgressBar when available, else ttk.Progressbar."""
+    def _make_progressbar(self, master: tk.Misc) -> Any:
+        """Thin bar for the progress card: CTk when available, else ttk."""
         if ctk is not None:
             bar: Any = ctk.CTkProgressBar(
-                master, height=14, corner_radius=7, progress_color=gui_theme.ACCENT,
+                master, height=10, corner_radius=5, progress_color=gui_theme.ACCENT,
                 fg_color=gui_theme.ROW_HOVER, border_width=0,
             )
         else:
-            bar = ttk.Progressbar(master, mode="indeterminate", length=160)
+            bar = ttk.Progressbar(master, mode="determinate", length=220)
         return bar
 
     def _make_action_button(self, master: ttk.Frame, text: str, style: str,
-                             command, tip_key: str, padx: int | tuple = (0, 6),
-                             do_pack: bool = True) -> Any:
-        """Create an action button: rounded CTkButton when available, else ttk.Button.
-
-        With do_pack=False the button stays unmanaged so the caller can place
-        it itself — the tool-button row grids them to wrap with the window width.
-        """
+                             command, tip_key: str, padx: int | tuple = (0, 6)) -> Any:
+        """Create an action button: rounded CTkButton when available, else ttk.Button."""
         if ctk is not None:
             # Accent -> indigo fill, danger -> rose fill, neutral -> light slate.
             if style == "Accent.TButton":
@@ -1026,59 +1090,13 @@ class App(tk.Tk):
                 master, text=text, command=command, corner_radius=10,
                 fg_color=fg, hover_color=hover, text_color=fg_text, border_width=0,
             )
-            if do_pack:
-                btn.pack(side="left", padx=padx)
+            btn.pack(side="left", padx=padx)
             gui_theme.add_tooltip(btn, tr(tip_key))
         else:
             btn = ttk.Button(master, text=text, style=style, command=command)
-            if do_pack:
-                btn.pack(side="left", padx=padx)
+            btn.pack(side="left", padx=padx)
             gui_theme.add_tooltip(btn, tr(tip_key))
         return btn
-
-    def _relayout_tool_buttons(self, event: tk.Event | None = None) -> None:
-        """Wrap every tool-button group into as few rows as its width allows.
-
-        Each group's frame spans the full tab width, so its width is the budget
-        every button of that group has to fit into: each button is measured by
-        its requested width and the group's buttons are gridded into rows of
-        however many fit. A group is only re-gridded when its column count
-        changes, which keeps resize events from feeding themselves in a loop —
-        a re-grid that changes a frame's height fires <Configure> again, but the
-        unchanged column count makes that a no-op. Widths below 2 mean an
-        unmapped window; leave the buttons unmanaged until the first real
-        <Configure>.
-        """
-        if not self._tool_groups:
-            return
-        if event is not None:
-            width = event.width
-        else:
-            # No event (e.g. scheduled after a language switch): measure the
-            # first group's frame — every group spans the same width. A
-            # destroyed window raises TclError.
-            try:
-                width = self._tool_groups[0][0].winfo_width()
-            except tk.TclError:
-                width = 0
-        if width < 2:
-            return
-        gap = 6  # matches the grid cell padx between buttons
-        for gi, (_frame, buttons) in enumerate(self._tool_groups):
-            cols = 0
-            used = 0
-            for btn in buttons:
-                need = used + btn.winfo_reqwidth() + gap
-                if cols and need > width:
-                    break
-                cols += 1
-                used = need
-            cols = max(cols, 1)
-            if cols == self._tool_cols[gi]:
-                continue
-            self._tool_cols[gi] = cols
-            for i, btn in enumerate(buttons):
-                btn.grid(row=i // cols, column=i % cols, sticky="w", padx=(0, gap), pady=(0, 4))
 
     def _set_start_enabled(self, enabled: bool) -> None:
         """Enable/disable the primary scan button (ttk .state vs CTk .configure)."""
@@ -1143,8 +1161,8 @@ class App(tk.Tk):
         selections, and a first-table-wins lookup would resolve a CVE-row
         click to a stale main-table selection and open nothing -- the
         "details are not shown for the found IPs" regression. Programmatic
-        callers pass ``event=None`` (toolbar analyze, tests) and fall back
-        to the first-table-wins scan.
+        callers pass ``event=None`` (tests) and fall back to the
+        first-table-wins scan.
         """
         tree = getattr(event, "widget", None)
         if isinstance(tree, ttk.Treeview):
@@ -1542,6 +1560,7 @@ class App(tk.Tk):
             self.tree.yview_moveto(1.0)
         self._set_status(tr("findings_count", count=len(self._findings)))
         self.activity.update_counts(len(self._findings), severity=finding.severity)
+        self._stage_strip.set_data(self._findings, self._scan_targets)
         key = _MODULE_HELP_KEYS.get(finding.module)
         if key is not None:
             self._show_help(tr(key))
@@ -1579,16 +1598,23 @@ class App(tk.Tk):
         if ctk is not None:
             self.progress.set(value / total if total else 0.0)
         else:
-            self.progress["value"] = value
+            self.progress["value"] = (value / total * 100) if total else 0.0
 
     def _start_progress(self, determinate: bool = False) -> None:
         """Begin showing progress (indeterminate pulse or determinate ramp)."""
         if ctk is not None:
             self.progress.set(0.0)
-            self.progress.start()
+            if not determinate:
+                # Determinate scans are set()-driven; start() would auto-advance.
+                self.progress.start()
         else:
-            self.progress.configure(mode="indeterminate")
-            self.progress.start(15)
+            self.progress.stop()
+            if determinate:
+                self.progress.configure(mode="determinate")
+            else:
+                self.progress.configure(mode="indeterminate")
+                self.progress.start(15)
+        self.progress.pack(fill="x", padx=(2, 2), pady=(6, 0))
 
     def _stop_progress(self, determinate: bool = True) -> None:
         """Stop the progress animation and restore the idle look."""
@@ -1600,6 +1626,7 @@ class App(tk.Tk):
             self.progress.stop()
             if determinate:
                 self.progress.configure(mode="indeterminate")
+        self.progress.pack_forget()
 
     def _on_progress(self, done: int, total: int, elapsed: float) -> None:
         """Progress callback from the scan worker: scanned count + ETA."""
@@ -1609,7 +1636,7 @@ class App(tk.Tk):
         pct = (done / total * 100) if total else 0.0
         eta = (elapsed / done * (total - done)) if done else 0.0
         eta_text = f"{eta:.1f}" if eta < 10 else f"{eta:.0f}"
-        self._set_status(tr("scan_progress", done=done, total=total, pct=f"{pct:.0f}", eta=eta_text))
+        self._set_progress_line(tr("scan_progress", done=done, total=total, pct=f"{pct:.0f}", eta=eta_text))
         self.activity.update_counts(len(self._findings), progress=(done / total) if total else None)
 
     def _on_done(self, count: int) -> None:
@@ -1618,19 +1645,25 @@ class App(tk.Tk):
         self._stop_progress()
         self.activity.stop()
         elapsed = time.monotonic() - getattr(self, "_scan_start", time.monotonic())
-        self._set_status(tr("scan_done", done=self._scan_done, total=self._scan_total, elapsed=elapsed))
+        self._set_progress_line(tr("scan_done", done=self._scan_done, total=self._scan_total, elapsed=elapsed))
         self._show_help(tr("scan_finished_help", count=count))
+        # The embedded History tab lists this run right away.
+        self._history_panel.refresh()
 
     def _on_error(self, message: str) -> None:
         self._scanning = False
         self._set_start_enabled(True)
         self._stop_progress()
         self.activity.stop()
-        self._set_status(tr("error_prefix", message=message))
+        self._set_progress_line(tr("error_prefix", message=message))
         messagebox.showerror(tr("app_title"), message)
 
     def _set_status(self, text: str) -> None:
         self.status_var.set(text)
+
+    def _set_progress_line(self, text: str) -> None:
+        """Set the progress card's status line (scan lifecycle text)."""
+        self._progress_line_var.set(text)
 
     def _selected_modules(self):
         return [self._registry.get(name) for name, var in self._module_vars.items() if var.get()]
@@ -1934,10 +1967,12 @@ class App(tk.Tk):
         self._scan_total = len(targets) * len(modules)
         self._scan_done = 0
         self._scan_start = time.monotonic()
+        self._scan_targets = targets
         self._set_start_enabled(False)
         self._start_progress(determinate=True)
         self.activity.start()
-        self._set_status(tr("scan_progress", done=0, total=self._scan_total, pct=0, eta="?"))
+        self._stage_strip.set_data(self._findings, targets)
+        self._set_progress_line(tr("scan_progress", done=0, total=self._scan_total, pct=0, eta="?"))
         logger.info(
             "GUI scan starting: range=%s, %d target(s), modules=%s, timeout=%.1fs, concurrency=%d",
             spec, len(targets), [m.name for m in modules], timeout, concurrency,
@@ -1951,36 +1986,6 @@ class App(tk.Tk):
             args=(targets, modules, self._ctx, concurrency),
             daemon=True,
         ).start()
-
-    def _open_flow(self) -> None:
-        """Open the animated protocol dataflow window for the currently selected module."""
-        modules = self._selected_modules()
-        if not modules:
-            messagebox.showwarning(tr("app_title"), tr("select_module"))
-            return
-        names = [m.name for m in modules]
-        spec = self.range_var.get().strip() or "127.0.0.1"
-        try:
-            host = parse_range_spec(spec)[0].split("/", 1)[0]
-        except ValueError:
-            host = "127.0.0.1"
-        port_text = self.port_var.get().strip()
-        port = int(port_text) if port_text.isdigit() else None
-        FlowAnimator(self, names, host=host, port=port, default_module=names[0])
-
-    def _open_pipeline(self) -> None:
-        """Open the animated analysis-pipeline + data explorer window."""
-        targets: list[Target] = []
-        if self._ctx:
-            targets = [Target(f.target.host, f.target.port) for f in self._findings]
-        else:
-            spec = self.range_var.get().strip()
-            ports = [p.strip() for p in self.port_var.get().replace(";", ",").split(",") if p.strip()]
-            try:
-                targets = parse_targets(spec, ports or None)
-            except ValueError:
-                targets = []
-        PipelineAnimator(self, targets=targets, findings=list(self._findings))
 
     def _open_osi(self) -> None:
         """Open the ISO/OSI model teaching window."""
@@ -2028,7 +2033,7 @@ class App(tk.Tk):
         if self._device_ctx:
             self._device_ctx.cancel()
         if self._ctx or self._device_ctx:
-            self._set_status(tr("cancelling"))
+            self._set_progress_line(tr("cancelling"))
 
     def _start_self_test(self) -> None:
         if self._scanning:
@@ -2038,7 +2043,7 @@ class App(tk.Tk):
         self._set_start_enabled(False)
         self._start_progress()
         self.activity.start()
-        self._set_status(tr("self_test_running"))
+        self._set_progress_line(tr("self_test_running"))
         threading.Thread(target=self._self_test_worker, daemon=True).start()
 
     def _start_test_runner(self) -> None:
@@ -2058,24 +2063,6 @@ class App(tk.Tk):
     def _forget_test_runner_window(self) -> None:
         self._test_runner_window = None
 
-    def _open_history(self) -> None:
-        """Open the scan-history browser (or refocus an open one).
-
-        The window lists every recorded scan and can diff two runs; the
-        list is reloaded on open and after every completed scan, so a
-        scan that finished while the window was open shows up immediately.
-        """
-        win = self._history_window
-        if win is not None and win.winfo_exists():
-            win.lift()
-            win.focus_force()
-            win.refresh()
-            return
-        self._history_window = HistoryWindow(self, on_close=self._forget_history_window)
-
-    def _forget_history_window(self) -> None:
-        self._history_window = None
-
     def _self_test_worker(self) -> None:
         try:
             findings = asyncio.run(run_selftest(self._selected_modules() or self._registry.all()))
@@ -2085,13 +2072,6 @@ class App(tk.Tk):
             self._queue.put(("status", tr("self_test_ok", count=len(findings))))
         except Exception as exc:
             self._queue.put(("error", tr("self_test_failed", error=exc)))
-
-    def _analyze_selected(self) -> None:
-        """Analyze the currently selected finding in either results table."""
-        if not any(tree.selection() for tree in self._trees()):
-            messagebox.showinfo(tr("app_title"), tr("select_finding_first"))
-            return
-        self._on_row_double_click(None)
 
     def _on_row_double_click(self, event=None) -> None:
         finding = self._resolve_clicked(event)
@@ -2112,10 +2092,10 @@ class App(tk.Tk):
             self.layer_tree.set_data(b"", frames=finding.frames)
         # The byte-level views live on the Analysis tab: bring it to the front so
         # the user actually sees the analysis they just triggered.
-        self._notebook.select(self._tab_analysis)
+        self._tabs.select("tab_analysis")
 
     def _request_clear(self) -> None:
-        """Toolbar/shortcut entry point: confirm once, then run the clear.
+        """Keyboard-shortcut entry point: confirm once, then run the clear.
 
         The confirmation lives here rather than in _clear() so programmatic
         callers never meet a modal they cannot answer.
@@ -2133,6 +2113,7 @@ class App(tk.Tk):
             tree.delete(*tree.get_children())
         self._findings.clear()
         self._probe_timing.clear()
+        self._scan_targets.clear()
         for win, _finding in list(self._cve_detail_windows.values()):
             if win.winfo_exists():
                 win.destroy()
@@ -2145,6 +2126,7 @@ class App(tk.Tk):
         self.hexdump_view.set_data(b"")
         self.layer_tree.set_data(b"", frames=[])
         self.activity.update_counts(0, progress=0.0)
+        self._stage_strip.set_data(self._findings, self._scan_targets)
         self._set_status(tr("cleared"))
         self._show_help(tr("cleared_help"))
 
@@ -2268,6 +2250,7 @@ class App(tk.Tk):
             self._mark_module(finding.module)
         self._render_rows()
         self.activity.update_counts(len(self._findings))
+        self._stage_strip.set_data(self._findings, self._scan_targets)
         self._set_status(tr("imported", count=len(imported), path=path))
 
     def _import_pcap(self) -> None:
@@ -2304,6 +2287,7 @@ class App(tk.Tk):
             self._mark_module(finding.module)
         self._render_rows()
         self.activity.update_counts(len(self._findings))
+        self._stage_strip.set_data(self._findings, self._scan_targets)
         self._set_status(tr("imported", count=len(imported), path=path))
 
     def _on_close(self) -> None:
@@ -2314,6 +2298,7 @@ class App(tk.Tk):
         loop = self._loop
         if loop is not None and loop.is_running():
             loop.call_soon_threadsafe(loop.stop)
+        self._flow_panel.stop()  # no animation callback may fire into a destroyed page
         remove_language_observer(self._on_language_changed)
         gui_theme.remove_theme_observer(self._on_theme_changed)
         self._page.destroy()
@@ -2325,19 +2310,32 @@ class App(tk.Tk):
         gui_theme.toggle_dark_mode()
 
     def _cycle_mascot(self) -> None:
-        """Tools button: cycle the mascot personality (sprite, tempo, mood).
+        """Brand-bar click: cycle the mascot personality (sprite, tempo, mood).
 
         The choice is session-scoped (like the theme): every consumer follows
-        immediately — window icon, both hero banners, and the scan-activity
-        strip from its next animation tick.
+        immediately — window icon, the brand bar and the CVE hero, and the
+        scan-activity strip from its next animation tick.
         """
         names = gui_mascot.personality_names()
         nxt = names[(names.index(gui_mascot.current_name()) + 1) % len(names)]
         gui_mascot.set_personality(nxt)
         gui_mascot.set_window_icon(self)
-        self._banner.redraw()
+        self._redraw_brand()
         self._cve_hero.redraw()
         self._set_status(tr("mascot_switched", name=tr(gui_mascot.current().label_key)))
+
+    def _redraw_brand(self) -> None:
+        """Repaint the brand bar: title, version chip, tagline and mascot."""
+        self._brand_title.configure(text=tr("app_title"))
+        self._brand_tagline.configure(text=tr("tagline"))
+        self._brand_version.configure(
+            text=f"v{__version__}", bg=gui_theme.ACCENT_SOFT, fg=gui_theme.ACCENT,
+        )
+        self._brand_mascot.configure(bg=gui_theme.BG)
+        _sw, _sh = gui_mascot.sprite_size()
+        self._brand_mascot.configure(width=_sw * self._mascot_scale, height=_sh * self._mascot_scale)
+        self._brand_mascot.delete("all")
+        gui_mascot.draw(self._brand_mascot, 0, 0, self._mascot_scale, frame=0, palette="neon")
 
     def _on_theme_changed(self) -> None:
         """Theme observer: re-color this window for the new palette."""
@@ -2354,10 +2352,11 @@ class App(tk.Tk):
     def _apply_palette(self) -> None:
         """Re-read the active palette into this window's widgets."""
         self.configure(bg=gui_theme.BG)
-        self._banner.redraw()  # gradient follows ACCENT/ACCENT_2 of the new palette
+        self._redraw_brand()  # brand bar follows the new palette
         self._cve_hero.redraw()  # the CVE-tab hero follows the same palette
         self._sev_chips.configure(bg=gui_theme.BG)
         self._sev_chips.redraw()  # pill tints follow SEVERITY_TINTS of the new palette
+        self._tabs.apply_palette()  # the segmented tab bar re-reads the palette
         # The findings tables register severity/zebra/hover row tags once at
         # build time; re-configure them so a dark-mode toggle re-tints rows.
         for tree in self._trees():
@@ -2376,6 +2375,8 @@ class App(tk.Tk):
         self.hexdump_view.apply_palette()
         self.cve_pane.apply_palette()
         self._devices_pane.apply_palette()
+        self._stage_strip.redraw()
+        self._flow_panel.apply_palette()
         if ctk is not None and hasattr(self, "_lang_box"):
             self._lang_box.configure(
                 fg_color=gui_theme.ROW_HOVER, button_color=gui_theme.BORDER,
@@ -2408,7 +2409,7 @@ class App(tk.Tk):
         if not alive:
             return
         self.title(tr("window_title"))
-        self._banner.redraw()  # tagline follows the active language
+        self._redraw_brand()  # tagline follows the active language
         self._cve_hero.redraw()  # the CVE-tab hero tagline too
         self.start_btn.configure(text=_tool_label("start_scan"))
         if ctk is not None and hasattr(self, "_lang_box"):
@@ -2417,22 +2418,20 @@ class App(tk.Tk):
             # dropdown does not snap back to the OS language after a manual pick.
             self._lang_box.set(language_name(get_language()))
         self._retranslate_policy_segmented()
-        self._retranslate_notebook_tabs()
+        self._retranslate_tabs()
         self.cve_pane.retranslate()
         self._devices_pane.retranslate()
+        self._flow_panel.retranslate()
+        self._history_panel.retranslate()
+        self._stage_strip.redraw()
         self._retranslate_static_text()
         self._retranslate_tree_columns()
         self._refresh_severity_combo()
         self._render_rows()
 
-    def _retranslate_notebook_tabs(self) -> None:
-        """Re-label the notebook tabs after a language switch.
-
-        Notebook tab text is configured via notebook.tab(), not a widget
-        attribute, so it cannot ride along in _static_text_map.
-        """
-        for i, key in enumerate(("tab_scan", "tab_analysis", "tab_cve", "tab_devices", "tab_tools")):
-            self._notebook.tab(i, text=_tab_label(key))
+    def _retranslate_tabs(self) -> None:
+        """Re-label the tab strip after a language switch (keys stay stable)."""
+        self._tabs.set_labels({k: _tab_label(k) for k in _TAB_KEYS})
 
     def _retranslate_policy_segmented(self) -> None:
         """Re-label the policy segmented control after a language switch."""
@@ -2457,10 +2456,6 @@ class App(tk.Tk):
         """Re-apply translated button/label text that is not variable-driven."""
         for widget, key in self._static_text_map:
             widget.configure(text=_tool_label(key))
-        # Longer or shorter labels change the wrap budget of the tool row; the
-        # geometry settles on idle, so re-layout from there (a no-op unless the
-        # column count actually changed).
-        self.after_idle(self._relayout_tool_buttons)
 
     def _retranslate_tree_columns(self) -> None:
         for tree, columns in ((self.tree, COLUMNS), (self.cve_tree, CVE_COLUMNS)):
