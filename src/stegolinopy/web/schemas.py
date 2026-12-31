@@ -1,5 +1,5 @@
 """Pydantic request models and the shared error-envelope vocabulary.
-Last updated: 2026-12-30 14:20
+Last updated: 2026-12-31 19:55
 
 What it is for:
     The web layer's shared vocabulary: the request-body models (ProfileIn
@@ -22,9 +22,9 @@ Flow:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from stegolinopy.core.models import DEFAULT_CONCURRENCY
 from stegolinopy.i18n import tr
@@ -80,12 +80,16 @@ class ScanRequest(BaseModel):
 class DevicesIn(BaseModel):
     """POST /api/devices body: the CIDR cover plus the discovery's timing.
 
-    Same division of labour as ScanRequest — pydantic guards the shapes, the
-    route raises the keyed 400s. The restriction policy is deliberately not
-    a field: discovery always probes with a server-side private policy.
+    One addition to ScanRequest's division of labour: the networks list is
+    resource-capped here — 32 CIDRs of at most 64 characters each — so an
+    oversized body is a keyed 422 from the app's validation handler before
+    the route runs. The semantic bounds (an empty list, an unparseable CIDR,
+    the timing ranges) stay route-side keyed 400s. The restriction policy is
+    deliberately not a field: discovery always probes with a server-side
+    private policy.
     """
 
-    networks: list[str]
+    networks: Annotated[list[Annotated[str, StringConstraints(max_length=64)]], Field(max_length=32)]
     timeout: float = 2.0
     concurrency: int = DEFAULT_CONCURRENCY
 

@@ -1,5 +1,5 @@
 """CVE dashboard and animation payloads: the aggregate, and the keys behind it.
-Last updated: 2026-12-30 17:20
+Last updated: 2026-12-31 19:55
 
 What it is for:
     Covers the read-only payloads the Phase 2 dashboard surfaces rest on.
@@ -15,7 +15,9 @@ What it is for:
     key of all 23 protocol modules and all seven stage and token keys exist
     in the English, German and French tables — the guarantee that the client
     can translate whatever the backend sends — and render_stage_token()
-    reproduces the exact strings the tkinter GUI has always logged.
+    reproduces the exact strings the tkinter GUI has always logged. The
+    flow route's host parameter is pinned as validated: an IP literal or
+    an RFC 1123 hostname passes, anything else is a keyed 400.
 
 Flow:
     Real app, real sqlite, real bytes; no mocks. The CVE rows are seeded
@@ -87,6 +89,20 @@ ROWS_WITHOUT_A_HIT = [
     ("cve without an id", {"cve": {"severity": "high"}}),
     ("cve is not an object", {"cve": "CVE-2024-1"}),
     ("cve with an empty id", {"cve": {"id": ""}}),
+]
+
+#: Hosts the flow route must refuse — each breaks the IP-or-hostname rule
+#: somewhere: empty, spaces, markup, a leading hyphen, an empty label, an
+#: underscore, a port suffix, over the 253-character total.
+MALFORMED_HOSTS = [
+    ("empty", ""),
+    ("spaces", "not a host"),
+    ("markup", "<script>alert(1)</script>"),
+    ("leading hyphen", "-bad"),
+    ("empty label", "bad..label"),
+    ("underscore", "under_score"),
+    ("port suffix", "127.0.0.1:443"),
+    ("too long", "x" * 254),
 ]
 
 
@@ -374,6 +390,24 @@ def test_a_hostname_grows_the_resolution_exchanges(client: TestClient) -> None:
     assert [step["lane"] for step in by_name] == ["DNS", "DNS"] + [
         step["lane"] for step in by_ip
     ], "resolving a name is two exchanges the module really performs"
+
+
+@pytest.mark.parametrize(
+    ("label", "host"), MALFORMED_HOSTS, ids=[label for label, _ in MALFORMED_HOSTS]
+)
+def test_a_malformed_flow_host_is_a_keyed_400(client: TestClient, label: str, host: str) -> None:
+    resp = client.get("/api/flow/steps", params={"module": "banner", "host": host})
+    assert resp.status_code == 400, label
+    err = resp.json()["error"]
+    assert err["key"] == "invalid_request", label
+    assert err["params"] == {"field": "host", "reason": "must be an IP address or a valid hostname"}
+
+
+def test_a_localhost_host_keeps_the_dns_branch(client: TestClient) -> None:
+    """The most common non-IP host a user types is a valid single label."""
+    steps = client.get("/api/flow/steps", params={"module": "banner", "host": "localhost"})
+    lanes = [step["lane"] for step in steps.json()["steps"]]
+    assert lanes[:2] == ["DNS", "DNS"], "a hostname grows the resolution exchanges"
 
 
 def test_an_unknown_flow_module_is_a_keyed_404(client: TestClient) -> None:

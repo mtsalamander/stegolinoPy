@@ -1,6 +1,6 @@
 # Web App — Architecture & Reference
 
-Last updated: 2026-12-31 18:50
+Last updated: 2026-12-31 19:55
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib core, optional extras). Use it solely on networks you own or are authorized to test.
 
@@ -88,7 +88,7 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | POST | `/api/scans/{id}/cancel` | `202`, idempotent — stops the job, records a cancelled scan |
 | DELETE | `/api/scans/{id}` | Stop and forget the job; `204` |
 | GET | `/api/scans/{id}/export?format=json\|csv\|html\|pcap` | The scan report as a download |
-| POST | `/api/devices` | Start a discovery → `201 {"job": {...}}`; body `{networks, timeout, concurrency}` — the probe policy is fixed server-side (private), not a field |
+| POST | `/api/devices` | Start a discovery → `201 {"job": {...}}`; body `{networks, timeout, concurrency}` — the probe policy is fixed server-side (private), not a field; `networks` is capped at 32 CIDRs of at most 64 characters each (an overflow is a keyed `422`) |
 | GET | `/api/devices` | All known discovery jobs, newest first |
 | GET | `/api/devices/{id}` | One job plus its device book in network order; unknown id → 404 `web_device_missing` |
 | DELETE | `/api/devices/{id}` | Forget a job — a running one is cancelled first; `204` |
@@ -97,7 +97,7 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | POST | `/api/selftest` | The built-in loopback probe → `200 {"ok", "count", "error", "findings"}` (a failing probe is `ok: false` with the machine key `web_selftest_failed`, still 200); never recorded |
 | GET | `/api/cve` | Every recorded CVE hit, newest scan first (`{"hits": [...]}`) |
 | GET | `/api/flow/modules` | The modules with an explicit protocol branch — the flow picker's option set |
-| GET | `/api/flow/steps?module=&host=&port=` | One module's protocol steps as i18n keys + params; the client translates |
+| GET | `/api/flow/steps?module=&host=&port=` | One module's protocol steps as i18n keys + params; the client translates; `host` must be an IP literal or a valid hostname (a keyed `400` otherwise) |
 | GET | `/api/pipeline/stages?job_id=` | A scan job's seven pipeline stages with raw token params (animation data) |
 | GET | `/api/history` | The recorded scans, newest first (each with `origin`: `scan` or `import`) |
 | GET | `/api/history/diff?old=&new=` | `{"new": [...], "resolved": [...]}` between two runs, compared by finding identity |

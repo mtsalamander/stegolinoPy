@@ -183,6 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{error}` param; new `web_scan_failed`, `web_devices_failed`,
   `web_selftest_failed` — EN/DE/FR reach 714 keys each), with the full
   exception logged server-side
+- `POST /api/devices` now caps its `networks` input — at most 32 CIDRs
+  of at most 64 characters each, an overflow a keyed `422` before the
+  route runs — and `GET /api/flow/steps` validates its `host` parameter
+  as an IP literal or an RFC 1123 hostname (a keyed `400` otherwise), so
+  oversized or malformed untrusted input never reaches the engine
 
 ## [0.3.0] - 2026-12-28
 

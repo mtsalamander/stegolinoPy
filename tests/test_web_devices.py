@@ -1,13 +1,13 @@
 """Device-discovery API tests: REST validation, job lifecycle, WS replay.
-Last updated: 2026-12-30 22:07
+Last updated: 2026-12-31 19:55
 
 What it is for:
     Pins the /api/devices and /ws/devices contract the SPA's Devices tab
     rides on. The REST surface: networks and timing validation as keyed 400s,
-    the 201 job envelope, the newest-first job list, detail and delete (a
-    running one is cancelled), the web_device_missing 404, and a public CIDR
-    being refused by the fixed server-side private policy without a single
-    packet leaving the machine.
+    the networks resource caps as keyed 422s, the 201 job envelope, the
+    newest-first job list, detail and delete (a running one is cancelled),
+    the web_device_missing 404, and a public CIDR being refused by the fixed
+    server-side private policy without a single packet leaving the machine.
     The WS surface: an unknown job denied pre-accept with 4404, and a
     finished job replaying its snapshot plus the terminal event — including
     the ARP fact surviving the live sweep's confirmation of the same IP.
@@ -131,6 +131,36 @@ def test_post_devices_rejects_out_of_range_bounds(client: TestClient) -> None:
 
     err = client.post("/api/devices", json={**base, "concurrency": CONCURRENCY_MAX + 1}).json()["error"]
     assert err["key"] == "invalid_concurrency"
+
+
+def test_post_devices_caps_the_networks_list_and_entry_length(client: TestClient) -> None:
+    """The resource caps are pydantic-side: an over-cap body is a keyed 422
+    naming the offending field. The reason is pydantic's own echoed message
+    (an unpinned dependency), so only key, field and status are asserted."""
+    too_many = client.post("/api/devices", json={"networks": ["127.0.0.1/32"] * 33})
+    assert too_many.status_code == 422
+    err = too_many.json()["error"]
+    assert err["key"] == "invalid_request"
+    assert err["params"]["field"] == "networks"
+
+    too_long = client.post("/api/devices", json={"networks": ["1" * 65]})
+    assert too_long.status_code == 422
+    err = too_long.json()["error"]
+    assert err["key"] == "invalid_request"
+    assert err["params"]["field"] == "networks.0"
+
+
+def test_post_devices_accepts_the_full_networks_cap(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, closed_port: int
+) -> None:
+    """Exactly 32 CIDRs — the cap itself — start a job like any other."""
+    _quiet_discovery(monkeypatch, closed_port)
+    nets = [f"127.0.{i // 256}.{i % 256}/32" for i in range(32)]
+    resp = client.post("/api/devices", json={"networks": nets, "timeout": 1.0})
+    assert resp.status_code == 201
+    job = resp.json()["job"]
+    assert job["networks"] == nets
+    assert _wait_status(client, job["id"])["status"] == "done"
 
 
 def test_post_devices_starts_a_job(
