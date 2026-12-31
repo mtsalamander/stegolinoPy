@@ -1,6 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-29 22:50
+Last updated: 2026-12-30 22:40
 
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
@@ -48,6 +48,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 |---|---|---|
 | **core/** | `models.py`, `module.py`, `netio.py` | Stable contracts: `Target`, `Finding`, `ScanReport`, `ScanContext`, the `ScanModule` ABC and `ModuleRegistry`, bounded line reads (`read_line_bounded()` for one-shot reads, `BoundedLineReader` for sequential multi-line reads) and header sanitisation for module authors |
 | **engine/** | `targets.py`, `runner.py`, `restriction.py`, `selftest.py` | Orchestration: target/ports/CIDR parsing, bounded-concurrency scan runner with cooperative cancellation, scan-restriction policy, loopback self-test |
+| **shared engines** | `devices.py`, `flow.py`, `pipeline.py`, `mascot.py` | Tk-free discovery (passive ARP-cache read + bounded TCP sweep + reverse-DNS naming), protocol step trees, pipeline stage tokens, and mascot personalities — the one source of truth the GUI windows and the web app animate from |
 | **modules/** | one file per scan type | Each scan type is an independent module (23 registered built-ins plus `wol`, an opt-in transmitter that is deliberately not in the default registry — see [Built-in modules](#built-in-modules)) |
 | **analysis/** | `capture.py`, `parser.py`, `packets.py`, `dns.py`, `certs.py`, `protocols.py`, `osi_model.py`, `nvd.py`, `snmp.py`, `pcapreader.py`, `views.py` | Raw wire capture (tee proxy) and byte-level protocol parsing: IPv4/IPv6/TCP/UDP/ICMP framing, DNS (RFC 1035), X.509 DER certificates, TLS fingerprints (JA3/JA4), QUIC, NTP, WebSocket, HTTP/2, entropy analysis, the NVD CVE API client, SNMP decoding, classic libpcap reading, Tkinter hexdump/layer-tree views |
 | **output/** | `reporters.py`, `csvhtml.py`, `pcap.py` | Report formatters (human-readable text, JSON, CSV, HTML, libpcap export) |
@@ -56,6 +57,7 @@ The design principle: **stable contracts in `core/`, everything else plugs into 
 | **i18n** | `i18n.py`, `translations_en.py`, `translations_de.py`, `translations_fr.py` | Runtime language switching (`tr(key, **kwargs)`; EN fallback, self-registering tables) |
 | **services** | `services.py` | Well-known port → service name/description catalog used to label findings and explain ports in the GUI |
 | **misc** | `cli.py`, `logging_setup.py`, `history.py`, `profiles.py`, `importer.py` | Console entry point, shared console logging setup (`STEGOLINOPYPY_LOG_LEVEL` env override), sqlite3 scan-history store, timing-template profiles, JSON-report importer |
+| **web** | `web/` package + built `static/` | FastAPI backend with the job and device managers, REST + WebSocket routes, and the committed built SPA; the SPA source lives in the repo-root `web/` directory — full reference in [docs/web.md](docs/web.md) |
 
 ## Data model
 
@@ -79,10 +81,11 @@ Requires Python **3.10+**.
 pip install .            # from a checkout
 pip install -e .         # editable, from source
 pip install "stegolinopy[gui]"   # with the CustomTkinter look
+pip install "stegolinopy[web]"   # + FastAPI/uvicorn for the local web app
 pip install "stegolinopy[dev]"   # + pytest, ruff, mypy, bandit, vulture, pre-commit, Pillow
 ```
 
-Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`. The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi` or via the main GUI's **OSI Model** button. `python -m stegolinopy` runs the CLI too, identical to the console script.
+Five console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`, and `stegolinopy-web` (the last needs the `[web]` extra). The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi` or via the main GUI's **OSI Model** button. `python -m stegolinopy` runs the CLI too, identical to the console script.
 
 ### Single-file distribution (zero install)
 
@@ -283,9 +286,9 @@ stegolinopy-web                    # serves http://127.0.0.1:8765
 python -m stegolinopy.web          # same server, module form
 ```
 
-The built SPA ships inside the package, so the install needs no Node — `stegolinopy-web` is a console script that `pyproject.toml` maps under `[project.scripts]` to `stegolinopy.web.server:main`. The interface covers the core scan experience: scan inputs with the restriction-policy picker, start/stop, **live** progress and findings streaming over a WebSocket feed, a findings table with free-text filter, severity chips, and column sorting, a detail drawer (finding JSON, raw hexdump, OSI tree), scan history with diff and delete, JSON/CSV/HTML/PCAP exports, and EN/DE/FR language switching.
+The built SPA ships inside the package, so the install needs no Node — `stegolinopy-web` is a console script that `pyproject.toml` maps under `[project.scripts]` to `stegolinopy.web.server:main`. The interface has five tabs — **Scan** (inputs with the restriction-policy picker, start/stop, **live** progress and findings over a WebSocket feed, a findings table with free-text filter, severity chips, and column sorting, a detail drawer with finding JSON, raw hexdump, and OSI tree, and JSON/CSV/HTML/PCAP exports), **Devices** (live discovery graph and table fed by an ARP-cache + TCP-sweep + reverse-DNS worker), **CVE** (every recorded NVD hit), **Flow** (protocol-step animation), and **History** (recorded runs with diff and delete) — plus a cycling header mascot, a light/dark theme toggle, and EN/DE/FR language switching. The REST surface additionally exposes JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports — API-only for now.
 
-**Security:** Phase 1 ships without authentication. The server binds `127.0.0.1` by default and is meant for your own machine; `--host 0.0.0.0` (and the Docker image) exposes it to the network — only do that where you trust it. The scan-restriction policy (private ranges by default) still applies to every request.
+**Security:** the app ships without authentication. The server binds `127.0.0.1` by default and is meant for your own machine; `--host 0.0.0.0` (and the Docker image) exposes it to the network — only do that where you trust it. The scan-restriction policy (private ranges by default) still applies to every request.
 
 A `Dockerfile` and `docker-compose.yml` at the repo root containerize the app with a persistent history volume. Caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container — run natively for LAN discovery. Full architecture, the REST/WS reference, and the contributor workflow: [docs/web.md](docs/web.md).
 
@@ -319,7 +322,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric (706 keys each; `tests/test_i18n.py` enforces this). Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric — currently 725 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 

@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-29 22:50
+Last updated: 2026-12-30 22:40
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -258,7 +258,7 @@ stegolinopy 192.168.1.10 -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy 192.168.1.10    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (706 keys each; `tests/test_i18n.py` enforces parity). See [section 13](#13-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (currently 725 keys each; `tests/test_i18n.py` enforces parity). See [section 13](#13-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -358,11 +358,11 @@ pip install "stegolinopy[web]"     # the built SPA ships inside the package — 
 stegolinopy-web                    # serves http://127.0.0.1:8765
 ```
 
-A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps running in parallel, untouched. Scans run as asyncio tasks with live progress and findings streaming over a WebSocket feed: the scan inputs with the restriction-policy picker, a findings table with severity chips and free-text filtering, a detail drawer (finding JSON, raw hexdump, OSI tree), history with diff, and JSON/CSV/HTML/PCAP exports. Translation is client-side, from the same EN/DE/FR tables the CLI uses.
+A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps running in parallel, untouched. The SPA has five tabs — Scan, Devices, CVE, Flow, and History — plus a cycling header mascot and a light/dark theme toggle. Scans run as asyncio tasks with live progress and findings streaming over a WebSocket feed: the scan inputs with the restriction-policy picker, a findings table with severity chips and free-text filtering, a detail drawer (finding JSON, raw hexdump, OSI tree), and JSON/CSV/HTML/PCAP exports. The Devices tab streams live discovery (passive ARP-cache read + bounded TCP sweep + reverse-DNS naming) over its own feed, the CVE tab lists every recorded NVD hit, and the Flow tab animates protocol steps from the same engine data the GUI animates from. Translation is client-side, from the same EN/DE/FR tables the CLI uses. A few backend capabilities are REST-only so far: JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports.
 
 `stegolinopy-web` is a console script: `pyproject.toml` declares it under `[project.scripts]` (`stegolinopy-web = "stegolinopy.web.server:main"`), and pip generates the small wrapper in your virtual environment's `bin/` at install time. `python -m stegolinopy.web` starts the same server; `--host` and `--port` override the defaults (`127.0.0.1:8765`). History and language behave exactly as in the CLI — `STEGOLINOPYPY_HISTORY_DB` and `STEGOLINOPYPY_LANG` apply (see [section 5](#5-exit-codes-and-environment-variables)).
 
-**No authentication in Phase 1.** The server binds loopback by default and is meant for your own machine; `--host 0.0.0.0` exposes it to your network — only do that where you trust it. The restriction policy is enforced server-side on every request. A `Dockerfile` and `docker-compose.yml` containerize the app with a persistent history volume (`docker compose up --build -d` → http://localhost:8765); caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container.
+**No authentication.** The server binds loopback by default and is meant for your own machine; `--host 0.0.0.0` exposes it to your network — only do that where you trust it. The restriction policy is enforced server-side on every request. A `Dockerfile` and `docker-compose.yml` containerize the app with a persistent history volume (`docker compose up --build -d` → http://localhost:8765); caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container.
 
 Architecture, the full REST/WebSocket reference, and the frontend contributor workflow: [web app docs](web.md).
 
@@ -548,7 +548,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 706 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 725 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 

@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-29 20:37
+Last updated: 2026-12-30 22:47
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -167,6 +167,9 @@ TABLE: dict[str, str] = {
     "history_diff_new": "Neue Befunde ({count})",
     "history_diff_resolved": "Behobene Befunde ({count})",
     "history_scan_missing": "Kein Scan mit der ID {id} in der Verlauf-Datenbank.",
+    "history_col_origin": "Herkunft",
+    "history_origin_scan": "Scan",
+    "history_origin_import": "Import",
     # --- module labels/columns ---
     "modules_frame": "Module (Klicke auf einen Namen, um zu erfahren, was er prüft)",
     "connection_frame": "Verbindung",
@@ -623,6 +626,11 @@ TABLE: dict[str, str] = {
         "ermittelt werden, daher werden alle Versionen von {product} gemeldet. Die tatsächliche "
         "Version vor Maßnahmen gegen die NVD-Referenzen prüfen."
     ),
+    # --- CVE dashboard ---
+    "cve_source_col": "Quelle",
+    "cve_source_live": "Live-Scan",
+    "cve_source_history": "Scan-Verlauf",
+    "cve.no_hits": "Noch keine CVE-Treffer erfasst.",
     # --- flow animator ---
     "flow.title": "stegolinopy - Protokoll-Ablauf",
     "flow.tcp_syn": "TCP-Segment: SYN-Flag, seq=0",
@@ -971,6 +979,18 @@ TABLE: dict[str, str] = {
     "web_cancel": "Abbrechen",
     "web_hexdump": "Hexdump",
     "web_close": "Schließen",
+    "web_theme_light": "Helles Design",
+    "web_theme_dark": "Dunkles Design",
+    "web_import_too_large": "Die Datei überschreitet das Limit von {limit_mb} MiB",
+    "web_import_invalid": "Die Datei konnte nicht importiert werden: {error}",
+    "web_devices_networks": "Netzwerke (CIDR)",
+    "web_devices_discover": "Ermitteln",
+    "web_device_missing": "Unbekannte Geräteermittlung",
+    "web_flow_module": "Protokollmodul",
+    "web_flow_host": "Zielhost",
+    "web_flow_show": "Ablauf zeigen",
+    "web_flow_endpoint_broadcast": "Broadcast",
+    "web_pipeline_needs_job": "Führe zuerst einen Scan aus, um die Pipeline-Phasen zu sehen.",
 }
 
 register_language("de", TABLE)

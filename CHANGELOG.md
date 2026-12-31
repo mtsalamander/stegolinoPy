@@ -42,9 +42,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   free-text filter, severity chips and column sort, detail drawer
   (finding JSON, hexdump, OSI tree), scan history with diff and delete,
   JSON/CSV/HTML/PCAP exports, EN/DE/FR client-side i18n; binds
-  `127.0.0.1` by default (no auth in Phase 1). Dockerfile and
+  `127.0.0.1` by default (no auth). Dockerfile and
   docker-compose.yml at the repo root; architecture and the REST/WS
   reference in `docs/web.md`
+- Web app Phase 2: the Devices tab (live discovery graph and table over
+  `POST /api/devices` and the `/ws/devices/{job_id}` feed), the CVE
+  dashboard (`GET /api/cve`), the flow animation tab
+  (`GET /api/flow/steps`), the cycling header mascot (`GET
+  /api/mascot`), and a light/dark theme toggle; plus JSON/PCAP import
+  (`POST /api/import/json`, `POST /api/import/pcap`), the loopback
+  self-test (`POST /api/selftest`), pipeline-stage data
+  (`GET /api/pipeline/stages`), and recorded-scan exports
+  (`GET /api/history/{scan_id}/export`) — the last four are API-only
+  so far
+- Shared engine modules at the package root — `devices.py` (Tk-free
+  discovery sweep: passive ARP-cache read + bounded TCP sweep +
+  reverse-DNS naming), `flow.py` (protocol step trees), `pipeline.py`
+  (the seven pipeline-stage tokens), and `mascot.py` (mascot
+  personalities): one source of truth the GUI windows and the web app
+  both animate from, with the GUI wrappers importing from them so
+  neither UI can drift
+- Recorded scans carry an `origin` (`scan` or `import`): imported runs
+  are tagged with their provenance, and every recorded run stays
+  diffable and exportable; legacy databases are migrated on open, so
+  existing rows read back as `scan`
 
 ### Changed
 
@@ -81,11 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (4.5:1) in both palettes, and buttons show a visible focus color
 - The GUI's "Clear findings" action asks for confirmation before
   clearing the view (the scan history is not affected)
-- i18n grows by 33 keys since 0.3.0 — input tooltips, validation bounds,
+- i18n grows by 52 keys since 0.3.0 — input tooltips, validation bounds,
   flow-window warnings, device detail table, WoL gating,
-  clear-confirmation strings, and the web app's UI keys plus the two REST
-  error-envelope keys: EN/DE/FR reach 706 keys each and stay
-  key-symmetric
+  clear-confirmation strings, the web app's Phase 2 keys (CVE dashboard,
+  history `origin`, device discovery, flow, theme toggle, import and
+  pipeline notices), and the REST error-envelope keys: EN/DE/FR reach
+  725 keys each and stay key-symmetric
 - Development Status classifier: Production/Stable → Beta
 - CI: bandit and pip-audit results now gate the security workflow (a
   silent `|| true` swallowed failures before); the coverage gate moved

@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-29 20:37
+Last updated: 2026-12-30 22:47
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -175,6 +175,9 @@ TABLE: dict[str, str] = {
     "history_diff_new": "New findings ({count})",
     "history_diff_resolved": "Resolved findings ({count})",
     "history_scan_missing": "No scan with id {id} in the history database.",
+    "history_col_origin": "origin",
+    "history_origin_scan": "scan",
+    "history_origin_import": "import",
     # --- module labels/columns ---
     "modules_frame": "Modules (click a name to learn what it probes)",
     "connection_frame": "Connection",
@@ -640,6 +643,11 @@ TABLE: dict[str, str] = {
         "banner, so all versions of {product} are reported. Confirm the actual version "
         "against the NVD references before acting."
     ),
+    # --- CVE dashboard ---
+    "cve_source_col": "Source",
+    "cve_source_live": "live scan",
+    "cve_source_history": "scan history",
+    "cve.no_hits": "No CVE hits recorded yet.",
     # --- flow animator ---
     "flow.title": "stegolinopy - protocol dataflow",
     "flow.tcp_syn": "TCP segment: SYN flag, seq=0",
@@ -967,6 +975,18 @@ TABLE: dict[str, str] = {
     "web_cancel": "Cancel",
     "web_hexdump": "Hexdump",
     "web_close": "Close",
+    "web_theme_light": "Light theme",
+    "web_theme_dark": "Dark theme",
+    "web_import_too_large": "The file exceeds the {limit_mb} MiB limit",
+    "web_import_invalid": "Could not import the file: {error}",
+    "web_devices_networks": "Networks (CIDR)",
+    "web_devices_discover": "Discover",
+    "web_device_missing": "Unknown device discovery",
+    "web_flow_module": "Protocol module",
+    "web_flow_host": "Target host",
+    "web_flow_show": "Show flow",
+    "web_flow_endpoint_broadcast": "Broadcast",
+    "web_pipeline_needs_job": "Run a scan first to see the pipeline stages.",
 }
 
 register_language("en", TABLE)

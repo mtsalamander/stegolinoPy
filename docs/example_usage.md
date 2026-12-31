@@ -1,6 +1,6 @@
 # Example Usage — Reference
 
-Last updated: 2026-12-29 22:50
+Last updated: 2026-12-30 22:40
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib only). Use it solely on networks you own or are authorized to test.
 
@@ -268,11 +268,11 @@ stegolinopy --history-list --history-limit 5 --format json
 stegolinopy --history-diff 3 7                 # what changed between scan #3 and #7
 ```
 
-Capture bytes and frames are deliberately not persisted — history is for comparison, not re-analysis. Note: finding summaries are translated at scan time, so diffing runs taken in different languages reports spurious changes.
+Capture bytes and frames are deliberately not persisted — history is for comparison, not re-analysis. Diffs compare findings on their machine-readable identity (module, host, port, severity, key), so runs recorded in different languages diff cleanly.
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (706 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (725 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
 
 ## Protocol dataflow animation
 

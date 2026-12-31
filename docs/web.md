@@ -1,10 +1,10 @@
 # Web App — Architecture & Reference
 
-Last updated: 2026-12-29 22:50
+Last updated: 2026-12-30 22:40
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib core, optional extras). Use it solely on networks you own or are authorized to test.
 
-A local browser UI over the same Tk-free scan engine as the CLI and the tkinter GUI — which keeps running in parallel, untouched. Phase 1 covers the core scan experience: inputs, start/stop, live progress and findings, the findings table, the detail drawer, history, exports, and EN/DE/FR translation. The big picture lives in the [README](../README.md); this document is the web app's own reference.
+A local browser UI over the same Tk-free scan engine as the CLI and the tkinter GUI — which keeps running in parallel, untouched. The SPA has five tabs — Scan (inputs, live progress and findings, the findings table and detail drawer, exports), Devices (live discovery graph and table), CVE (recorded NVD hits), Flow (protocol-step animation), and History (recorded runs, diff, delete) — plus a cycling header mascot and a light/dark theme toggle, all in EN/DE/FR. A few backend capabilities are REST-only so far: JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports. The big picture lives in the [README](../README.md); this document is the web app's own reference.
 
 ## Contents
 
@@ -15,7 +15,6 @@ A local browser UI over the same Tk-free scan engine as the CLI and the tkinter 
 - [WebSocket feed](#websocket-feed)
 - [Docker](#docker)
 - [Contributing to the frontend](#contributing-to-the-frontend)
-- [Phase 2 roadmap](#phase-2-roadmap)
 
 ## Architecture
 
@@ -33,6 +32,7 @@ A local browser UI over the same Tk-free scan engine as the CLI and the tkinter 
 ```
 
 - **Backend** (`src/stegolinopy/web/`, FastAPI + uvicorn behind the `[web]` extra): scans run as `asyncio.Task`s on uvicorn's own loop — no worker thread, no queue bridge. `JobManager` (max 4 concurrent jobs) owns the job lifecycle; a `_LiveModule` wrapper captures per-probe findings and timing and publishes them into bounded per-subscriber `asyncio.Queue`s (drop + debug-log on overflow — the authoritative state is always re-fetchable over REST). History is recorded **before** the `done` event, so `done` implies `history_id` is set.
+- **Shared engine modules** (package root: `devices.py`, `flow.py`, `pipeline.py`, `mascot.py`): the Tk-free discovery sweep (passive ARP-cache read + bounded TCP sweep + reverse-DNS naming), the protocol step trees, the seven pipeline-stage tokens, and the mascot personalities — one source of truth the GUI windows and the web app animate from. Device discovery runs under its own `DeviceManager` (a running job is superseded by a new one; finished ones are pruned to the newest 8).
 - **Frontend** (`web/` at the repo root): Vite + React 19 + TypeScript (strict) + Tailwind v4. State is React context + `useReducer` custom hooks — no state library. The `useScanJob` hook owns the WebSocket lifecycle (reconnect with backoff, snapshot-then-events, `seq`-gap detection → REST resync).
 - **i18n is client-side**: the SPA fetches the existing translation tables as JSON (`GET /api/i18n/{lang}`) and translates locally — the server never flips its language global. Engine errors carry machine keys (`ScanInputError` / `ScanPolicyError` `key` + `params`) so they translate too.
 - **Built assets are committed** into the Python package (`src/stegolinopy/web/static/`), so `pip install "stegolinopy[web]"` needs no Node. The source of truth for the UI is `web/`.
@@ -51,7 +51,7 @@ The scan-restriction policy and the history database behave exactly as in the CL
 
 ## Security notes
 
-- **No authentication in Phase 1.** The server binds `127.0.0.1` by default and is meant for your own machine. `--host 0.0.0.0` (and the Docker image's CMD) exposes the unauthenticated app to your network — only do that where you trust it.
+- **No authentication.** The server binds `127.0.0.1` by default and is meant for your own machine. `--host 0.0.0.0` (and the Docker image's CMD) exposes the unauthenticated app to your network — only do that where you trust it.
 - The restriction policy is enforced server-side on every request: `private` mode by default (only RFC 1918 / loopback / link-local ranges), `allow`/`deny` CIDR overrides (deny wins over allow, allow wins over mode), and `public` mode for everything else. The UI asks for confirmation before a scan that would leave private ranges.
 - The history database is recon data: the file is created `0600` inside a `0700` directory.
 - Live WebSocket `finding` events carry summaries **without** capture hex; captures are served on demand from the detail endpoint.
@@ -62,10 +62,10 @@ Every error is the same envelope — `{"error": {"key", "params", "message"}}`. 
 
 | Status | When |
 |---|---|
-| `400` | Semantic violation, keyed (e.g. `invalid_port_range`, `range_too_large`, `select_module`, `web_unknown_module`, `web_too_many_scans`) |
-| `422` | JSON shape wrong — key `invalid_request` with the offending `field` |
-| `404` | Unknown job/profile/scan/language — key `not_found` |
-| `409` | Conflict — e.g. saving a built-in profile, or a fifth concurrent scan |
+| `400` | Semantic violation, keyed (e.g. `invalid_port_range`, `range_too_large`, `select_module`, `web_unknown_module`, `web_import_invalid`, `web_import_too_large`) |
+| `422` | JSON shape wrong — key `invalid_request` with the offending `field`; or an import that parsed to zero findings (`import_empty`) |
+| `404` | Unknown job/profile/scan/device/language — key `not_found` (device jobs: `web_device_missing`) |
+| `409` | Conflict — e.g. deleting a built-in profile (`profile_builtin_protected`), or a fifth concurrent scan (`web_too_many_scans`) |
 
 Non-API GET paths that match no route fall back to `index.html` (SPA routing). If the built assets are missing, the API answers with a keyed `web_static_missing` hint instead.
 
@@ -78,6 +78,7 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | DELETE | `/api/profiles/{name}` | Delete a profile |
 | GET | `/api/i18n` | The languages this build ships |
 | GET | `/api/i18n/{lang}` | One full translation table as JSON |
+| GET | `/api/mascot` | The header buddy's sprite data: personalities (character-grid frames, tempos, i18n keys) and palettes |
 | POST | `/api/scans/validate` | Dry-run a scan body → `{n_targets, public_hosts, public_count, truncated}` (the confirm dialog's numbers; no job starts) |
 | POST | `/api/scans` | Start a job → `201 {"job": {...}}` |
 | GET | `/api/scans` | All known jobs, newest first |
@@ -87,9 +88,21 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | POST | `/api/scans/{id}/cancel` | `202`, idempotent — stops the job, records a cancelled scan |
 | DELETE | `/api/scans/{id}` | Stop and forget the job; `204` |
 | GET | `/api/scans/{id}/export?format=json\|csv\|html\|pcap` | The scan report as a download |
-| GET | `/api/history` | The recorded scans, newest first |
-| GET | `/api/history/diff?old=&new=` | `{"new": [...], "resolved": [...]}` between two runs |
+| POST | `/api/devices` | Start a discovery → `201 {"job": {...}}`; body `{networks, timeout, concurrency}` — the probe policy is fixed server-side (private), not a field |
+| GET | `/api/devices` | All known discovery jobs, newest first |
+| GET | `/api/devices/{id}` | One job plus its device book in network order; unknown id → 404 `web_device_missing` |
+| DELETE | `/api/devices/{id}` | Forget a job — a running one is cancelled first; `204` |
+| POST | `/api/import/json` | Import an exported report — raw body → `201 {"history_id", "n_findings", "origin": "import"}` |
+| POST | `/api/import/pcap` | Import a classic libpcap capture — raw body, same response |
+| POST | `/api/selftest` | The built-in loopback probe → `200 {"ok", "count", "error", "findings"}` (a failing probe is `ok: false`, still 200); never recorded |
+| GET | `/api/cve` | Every recorded CVE hit, newest scan first (`{"hits": [...]}`) |
+| GET | `/api/flow/modules` | The modules with an explicit protocol branch — the flow picker's option set |
+| GET | `/api/flow/steps?module=&host=&port=` | One module's protocol steps as i18n keys + params; the client translates |
+| GET | `/api/pipeline/stages?job_id=` | A scan job's seven pipeline stages with raw token params (animation data) |
+| GET | `/api/history` | The recorded scans, newest first (each with `origin`: `scan` or `import`) |
+| GET | `/api/history/diff?old=&new=` | `{"new": [...], "resolved": [...]}` between two runs, compared by finding identity |
 | GET | `/api/history/{scan_id}` | One record's findings (capture bytes are not persisted) |
+| GET | `/api/history/{scan_id}/export?format=json\|csv\|html` | A recorded scan as a download (no pcap — captures are not persisted) |
 | DELETE | `/api/history/{scan_id}` | `204` |
 
 The `POST /api/scans` (and `/validate`) body:
@@ -125,6 +138,8 @@ One connection per job: `ws://127.0.0.1:8765/ws/scans/{job_id}`.
 
 The job dict (`snapshot`, `POST /api/scans`, and the list/detail endpoints) carries `id`, `status` (`running` → `done` / `cancelled` / `error`, with a transient `cancelling`), `spec`, `ports`, `timeout`, `concurrency`, `modules`, `n_targets`, `n_findings`, `progress`, `started_at`, `finished_at`, `history_id`, and `error`.
 
+**Device feed.** `ws://127.0.0.1:8765/ws/devices/{job_id}` streams a discovery the same way: the snapshot carries the job and its device book in network order, a finished job replays its terminal event, and an unknown id is denied pre-accept with close code `4404`. Live jobs stream `device` events — the merged device record — then `done` or `error`. The device-job dict carries `id`, `status` (`running` → `done` / `cancelled` / `error` — discovery has no transient `cancelling`), `networks`, `timeout`, `concurrency`, `n_devices`, `live`, `blocked`, `started_at`, `finished_at`, `error`; a device dict carries `ip`, `mac`, `vendor`, `ports` (sorted), `live`, `hostname`, `latency_ms`, `interface`.
+
 ## Docker
 
 ```bash
@@ -149,8 +164,4 @@ npm run dev        # Vite dev server; /api and /ws proxy to a locally
 npm run build      # tsc && vite build → ../src/stegolinopy/web/static
 ```
 
-The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`) are hermetic and use real loopback fixtures, never mocks.
-
-## Phase 2 roadmap
-
-Deliberately out of Phase 1, each a separate plan: devices graph (`sweep_network` / `resolve_device_hostnames` are pure asyncio, ready to reuse), CVE dashboard, flow/pipeline animations, the mascot, a light-theme toggle, JSON/PCAP import, a self-test button, and frontend virtualization + tests (vitest / E2E).
+The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`, `tests/test_web_devices.py`, `tests/test_web_cve.py`, `tests/test_web_import.py`, `tests/test_web_selftest.py`) are hermetic and use real loopback fixtures, never mocks. Frontend tests (vitest), E2E runs, and table virtualization are still ahead — the suite today is the backend tests above.

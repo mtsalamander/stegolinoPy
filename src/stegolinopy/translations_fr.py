@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-29 20:37
+Last updated: 2026-12-30 22:47
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -181,6 +181,9 @@ TABLE: dict[str, str] = {
     "history_diff_new": "Nouvelles détections ({count})",
     "history_diff_resolved": "Détections résolues ({count})",
     "history_scan_missing": "Aucun scan d'identifiant {id} dans la base d'historique.",
+    "history_col_origin": "origine",
+    "history_origin_scan": "scan",
+    "history_origin_import": "import",
     # --- module labels/columns ---
     "modules_frame": "Modules (cliquez sur un nom pour découvrir ce qu'il sonde)",
     "connection_frame": "Connexion",
@@ -658,6 +661,11 @@ TABLE: dict[str, str] = {
         "version n'a pas pu être déterminée à partir de la bannière, donc toutes les versions de {product} "
         "sont signalées. Confirmez la version réelle avec les références NVD avant d'agir."
     ),
+    # --- CVE dashboard ---
+    "cve_source_col": "Source",
+    "cve_source_live": "scan en cours",
+    "cve_source_history": "historique des scans",
+    "cve.no_hits": "Aucun CVE enregistré pour l'instant.",
     # --- flow animator ---
     "flow.title": "stegolinopy - flux de données de protocole",
     "flow.tcp_syn": "segment TCP : drapeau SYN, seq=0",
@@ -988,6 +996,18 @@ TABLE: dict[str, str] = {
     "web_cancel": "Annuler",
     "web_hexdump": "Hexdump",
     "web_close": "Fermer",
+    "web_theme_light": "Thème clair",
+    "web_theme_dark": "Thème sombre",
+    "web_import_too_large": "Le fichier dépasse la limite de {limit_mb} MiB",
+    "web_import_invalid": "Impossible d'importer le fichier : {error}",
+    "web_devices_networks": "Réseaux (CIDR)",
+    "web_devices_discover": "Détecter",
+    "web_device_missing": "Découverte de périphériques inconnue",
+    "web_flow_module": "Module de protocole",
+    "web_flow_host": "Hôte cible",
+    "web_flow_show": "Afficher le flux",
+    "web_flow_endpoint_broadcast": "Diffusion",
+    "web_pipeline_needs_job": "Lancez d'abord un scan pour voir les étapes du pipeline.",
 }
 
 register_language("fr", TABLE)
