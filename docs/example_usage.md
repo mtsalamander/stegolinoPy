@@ -225,7 +225,7 @@ stegolinopy --wake 3c:22:fb:00:11:22
 stegolinopy-gui        # or: python -m stegolinopy.gui
 ```
 
-The main window is a five-tab notebook: 📡 **Scan** (connection card, module checkboxes, findings tables), 🔬 **Analysis** (hexdump + layer tree), 🛡 **CVE** (dashboard: gradient hero banner with clickable severity badges, CVE table, inline record pane), 🌐 **Devices** (hybrid network graph — passive ARP-cache fill, a live TCP sweep of common ports across the applied range and a bounded reverse-DNS naming pass; hover a pill for the device's full record or use the detail table below the graph), 🧰 **Tools** (utility buttons).
+The main window is a seven-tab window under a compact brand bar (brand title, a `v…` version chip, the tagline, a click-to-cycle mascot, the language picker and the dark-mode toggle): 📡 **Scan** (scan form, progress card, live pipeline-stage strip, findings table, help pane), 🔬 **Analysis** (hexdump + layer tree), 🌐 **Devices** (hybrid network graph — passive ARP-cache fill, a live TCP sweep of common ports across the applied range and a bounded reverse-DNS naming pass; hover a pill for the device's full record or use the detail table below the graph), 🛡 **CVE** (dashboard: gradient hero banner with clickable severity badges, CVE table, inline record pane), 🌊 **Flow** (the protocol-dataflow animation), 🕘 **History** (the recorded-scan browser), 🧰 **Tools** (Run Tests + the OSI Model explorer).
 
 | Button | What it does |
 |---|---|
@@ -234,27 +234,25 @@ The main window is a five-tab notebook: 📡 **Scan** (connection card, module c
 | Scan restriction | Segmented control: Private only (default) / Public only / Any — same policy as the CLI `--scan-range` flag; public-IP scans ask for confirmation |
 | Self-Test | Runs all selected modules against a local loopback server |
 | Run Tests | Opens a dedicated window streaming `pytest tests/` output live |
-| Flow | Opens the animated protocol dataflow window |
-| Pipeline | Opens the analysis-pipeline animation + data explorer |
 | OSI Model | Opens the ISO/OSI 7-layer teaching window (each layer lists its protocols and stegolinopy components, plus the findings from the last scan run at the selected layer) |
-| Analyze | Shows hexdump + layer tree of the selected finding |
 | Export JSON | Writes the full report (captures hex-encoded, frames as objects) |
 | Export CSV | Writes the findings as an RFC-4180 CSV table (spreadsheet-ready) |
 | Export HTML | Writes a self-contained HTML page with severity-tinted cells |
 | Import JSON | Appends the findings of a saved JSON report back into the tables (round trip keeps captures/frames) |
 | Import PCAP | Reads a classic libpcap capture and appends one info-level finding per TCP/UDP/ICMP conversation (module `pcap`); TCP streams are reassembled at their wire sequence numbers |
-| History 🕘 | Lists every recorded scan (sqlite3 store); compare exactly two runs to see new vs. resolved findings, delete old runs |
 | Language dropdown | Switches EN/DE/FR at runtime; all open windows re-render immediately |
+| 🌗 Theme | Brand-bar toggle; flips the dark/light palette and repaints every open window |
+| 🦖 Mascot | Click the brand-bar mascot to cycle the personality (stegosaurus / tyrannosaurus / diplodocus) |
 
 Keyboard shortcuts: `Cmd/Ctrl+Enter` start, `Cmd/Ctrl+L` clear findings, `Esc` cancel.
 
 The Protocol Findings table's **Capture** column shows how many bytes each finding captured, the **Frames** column shows how many TCP segments it saw, the **Timing** column shows how long that finding's probe ran (a GUI-side per-module measurement; imported findings show `-`), and the **OSI Layer** column maps every finding onto the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP/the service probes, L3 Network for ICMP, L2 Data Link for ARP/MAC and the WoL magic packet). CVE findings are shown only in the separate CVE table (double-click for the NVD detail window). The OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there. Rows with `-` (e.g. portscan) have no wire data; rows like banner/httpprobe/tlsprobe carry real captured bytes. Double-clicking a row with frames also renders the `TCP Frames` summary (per-direction byte counts, one child per segment) above the parsed protocol tree. Click any column header or module checkbox to get an explanation in the **"What is this good for?"** pane.
 
-**Filtering findings:** the filter bar above the tables has a free-text entry (case-insensitive substring match over every displayed cell of both tables) and a severity dropdown; both combine. Filtering is display-only — the model, sorting and the JSON/PCAP exports always cover the full findings list. Right-click (or ctrl-click) a findings row for quick actions: analyze, copy summary, copy target, filter by that finding's severity, module or host.
+**Filtering findings:** the filter bar above the Scan tab's table has a free-text entry (case-insensitive substring match over every displayed cell of both tables) and a severity dropdown; both combine. Filtering is display-only — the model, sorting and the JSON/PCAP exports always cover the full findings list. Right-click (or ctrl-click) a findings row for quick actions: analyze, copy summary, copy target, filter by that finding's severity, module or host.
 
 ## Scan history
 
-Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; default `~/.stegolinopy/history.db`, override with `STEGOLINOPYPY_HISTORY_DB`). Recording is best effort — a database problem never breaks a scan. The database file is owner-only (`0600`, tightened on every open; a directory stegolinopy creates for it is `0700`), and databases from before the machine-readable `key` column existed are migrated on open. The GUI's History button (🕘) opens the browser window:
+Every completed scan is recorded in a sqlite3 database (`history.HistoryStore`; default `~/.stegolinopy/history.db`, override with `STEGOLINOPYPY_HISTORY_DB`). Recording is best effort — a database problem never breaks a scan. The database file is owner-only (`0600`, tightened on every open; a directory stegolinopy creates for it is `0700`), and databases from before the machine-readable `key` column existed are migrated on open. The GUI's History tab embeds the browser:
 
 - the scan list shows id, start time, duration, target and finding counts (newest first);
 - **Compare** (exactly two selected runs) diffs them by finding identity — module, host, port, severity, machine-readable `key` — and lists what the newer run added and what it resolved. The `key` is language- and variance-neutral (the translated `summary` is display-only), so scans recorded in different languages still diff correctly; findings with the same identity but a different multiplicity count as new/resolved accordingly;
@@ -272,7 +270,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (725 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (711 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
 
 ## Protocol dataflow animation
 
@@ -285,7 +283,7 @@ Client/server lanes animate DNS → TCP → TLS → HTTP → APP steps with Play
 ## Analysis pipeline animation + data explorer
 
 ```bash
-stegolinopy-analysis    # or: stegolinopy-gui -> Pipeline button
+stegolinopy-analysis    # or: python -m stegolinopy.gui_analysis
 ```
 
 Tokens animate through the real pipeline stages (Targets → Engine → Modules → Capture → Parser → Findings → GUI) with a per-stage log; the data explorer pane shows, for the selected finding, its stats, hexdump, application-layer tree, packet framing (IPv4/TCP/UDP/ICMP), TCP Frames summary, and Finding JSON.

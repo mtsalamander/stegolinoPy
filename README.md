@@ -209,17 +209,24 @@ stegolinopy-gui        # or: python -m stegolinopy.gui
 
 Features:
 
-- **Five-tab main window** — the Scan tab holds the connection card, module
-  checkboxes + start/stop, the protocol-findings table, the details/help strip
-  and the activity canvas; the Analysis tab holds the hexdump + OSI layer tree
-  and is selected automatically when a finding is analyzed; the CVE tab is the
-  CVE dashboard (gradient hero banner with clickable severity badges, the CVE
-  table, an inline record pane); the Devices tab is the hybrid network graph
-  (passive ARP-cache fill + live TCP-connect sweep + reverse-DNS naming
-  around the applied CIDR cover, with a hover tooltip and a detail table);
-  the Tools tab groups the tool buttons into labeled sections
-  (Diagnostics / Visualizers / Import-Export / Findings), so no single page
-  overflows a small screen
+- **Seven-tab main window** — a compact web-style brand bar sits on top (brand
+  title, a `v…` version chip, the tagline, a click-to-cycle mascot, the
+  language picker and the dark-mode toggle), above a flat tab strip:
+  📡 Scan / 🔬 Analysis / 🌐 Devices / 🛡 CVE / 🌊 Flow / 🕘 History / 🧰 Tools.
+  The Scan tab is the web app's card rhythm — a labeled input grid, the
+  port-preset + timing + restriction sub-row, a progress card with status
+  line and determinate bar, a live pipeline-stage strip, a severity-chip +
+  export/import toolbar, the protocol-findings table and the details/help
+  strip over the activity canvas; the Analysis tab holds the hexdump + OSI
+  layer tree and is selected automatically when a finding is analyzed; the
+  Devices tab is the hybrid network graph (passive ARP-cache fill + live
+  TCP-connect sweep + reverse-DNS naming around the applied CIDR cover, with
+  a hover tooltip and a detail table); the CVE tab is the CVE dashboard
+  (gradient hero banner with clickable severity badges, the CVE table, an
+  inline record pane); the Flow tab embeds the protocol-dataflow animation;
+  the History tab embeds the recorded-scan browser; the Tools tab keeps the
+  two remaining developer tools (Run Tests, OSI Model explorer), so no single
+  page overflows a small screen
 - Range/ports/timeout/concurrency inputs — every field validates before a scan starts (timeout 0.1–60.0 s, concurrency 1–4096, ports 0–65535, range spec expanded to CIDR blocks) with translated error messages, and hover tooltips explain what each field accepts
 - **Scan restriction policy** — a segmented control (Private only / Public only / Any; radio buttons in the ttk fallback) mirrors the CLI `--scan-range` flag; scanning public addresses always asks for confirmation first
 - **Port presets** — one click fills the ports field with the top well-known ports (all 58 entries of `services.TOP_PORTS`, derived from the catalog), 1-1024, or the full 1-65535 range (full sweeps are concurrency-bounded)
@@ -227,23 +234,23 @@ Features:
 - **Single Range field** — one text box takes the whole scan target: a start-end range (`192.168.1.1-192.168.1.254`), a CIDR (`192.168.1.0/24`), or a single IP; the engine expands it to the smallest set of CIDR blocks (IPv4 and IPv6, endpoint order self-corrects — no CIDR math needed); one range covers at most 65,536 addresses
 - Module checkboxes (generated from the registry)
 - **"What is this good for?" pane** — click a module checkbox, a port preset (or the `?` button), a table column header, or a findings row, and the pane explains what that piece of information means and why it matters (module purpose, port service catalog via `services.describe_port`, column semantics)
-- **Galloping mascot personalities** — while a scan runs, a pixel-art mascot gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. Three personalities await the 🦖 Cycle Mascot button: the classic **stegosaurus** (steady gallop), a feisty **tyrannosaurus** (fast stride, RAWRR!) and a sleepy **diplodocus** (slow, long of neck, z Z z) — each with its own sprite, animation tempo, mood glyphs and self-introduction poem; a high-severity finding makes the mascot exclaim. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
-- **Hero banner** — a gradient indigo→cyan strip across the top of the main window carries the brand title, a tagline, a `v…` version chip and the silhouette mascot; it repaints on theme flip and language switch. The mascot doubles as the window icon on X11/Windows, and the dark palette is the first-launch default
-- **Language dropdown** — switch between English, German, and French at runtime; all open windows re-render immediately (main window, flow animator, pipeline animator, OSI explorer)
+- **Galloping mascot personalities** — while a scan runs, a pixel-art mascot gallops (4 legs, wagging tail) next to a shimmering progress bar and a live finding counter, introducing itself in the current language; it stops when the scan finishes. Three personalities await a click on the brand-bar mascot: the classic **stegosaurus** (steady gallop), a feisty **tyrannosaurus** (fast stride, RAWRR!) and a sleepy **diplodocus** (slow, long of neck, z Z z) — each with its own sprite, animation tempo, mood glyphs and self-introduction poem; a high-severity finding makes the mascot exclaim. This is all artwork I was able to create. Yes, it is really a stegosaurus. Or at least it should look like one... :-)
+- **Brand bar** — a compact web-style header pinned on top carries the brand title, a `v…` version chip, the tagline and a clickable mascot (click it to cycle the personality), with the language picker and the dark-mode toggle at the right edge; it repaints on theme flip and language switch. The mascot doubles as the window icon on X11/Windows, and the dark palette is the first-launch default
+- **Language dropdown** — switch between English, German, and French at runtime; all open windows re-render immediately (main window and its embedded flow/history panels and pipeline strip, plus the standalone flow/pipeline windows and the OSI explorer)
 - **Scrollable pages** — every window body scrolls (mouse wheel or scrollbars) when it is taller or wider than the window; the window also opens sized to fit its content
 - **Start Scan** / **Stop** — bounded-concurrency scan in a worker thread; Stop cancels cooperatively via `ScanContext`
 - **Self-Test** — runs all selected modules against a local server
 - **Run Tests** — opens a dedicated window that runs `pytest tests/` and streams the output live; the main window stays fully usable (scans can run while the suite goes)
-- **Flow** — animated client/server protocol dataflow window (click a lane to explain the step)
-- **Pipeline** — analysis-pipeline animation + data explorer (see below)
+- **Flow** — the animated client/server protocol dataflow, embedded as its own tab (click a lane to explain the step); `stegolinopy-flow` opens the same animation as a standalone window
+- **Pipeline** — a live pipeline-stage strip on the Scan tab shows the seven engine stages as tokens arrive; `stegolinopy-analysis` opens the full animation + data explorer window (see below)
 - **OSI model** — the 7-layer model with every protocol stegolinopy speaks mapped onto it (see "ISO/OSI model" below)
-- **Analyze** — hexdump + protocol layer tree of the selected finding
+- **Analyze** — double-click a findings row (or right-click → Analyze) for the hexdump + protocol layer tree of the selected finding (the Analysis tab)
 - **Export JSON** — full report including hex-encoded captures
 - **Export PCAP** — writes the captured wire bytes of every finding as a libpcap `.pcap` file (one Ethernet/IPv4/TCP-or-UDP packet per capture chunk, Wireshark/tcpdump-readable; GUI only)
 - **Export CSV / Export HTML** — portable report shapes: CSV (RFC 4180, spreadsheet-ready) and a self-contained HTML page with severity-tinted cells; both also available from the CLI via `--format csv` / `--format html`
 - **Import JSON** — appends the findings of a saved JSON report back into the tables (capture bytes and frames survive the round trip, so hexdump/layer-tree analysis keeps working on imported rows)
 - **Import PCAP** — reads a classic libpcap capture (`*.pcap`/`*.cap`, Wireshark/tcpdump-style) and appends one info-level finding per TCP/UDP/ICMP conversation (module `pcap`); TCP streams are reassembled at their wire sequence numbers, so the hexdump/layer-tree analysis works on imported captures
-- **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History window (🕘) lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
+- **History** — every completed scan is recorded in a sqlite3 database (`~/.stegolinopy/history.db`, overridable with `STEGOLINOPYPY_HISTORY_DB`); the History tab lists past runs, diffs exactly two of them (new vs. resolved findings) and deletes old ones. The CLI records real scans the same way (best effort; `--self-test` is never recorded)
 - **Keyboard shortcuts** — `Cmd/Ctrl+Enter` starts a scan, `Cmd/Ctrl+L` clears findings, `Esc` cancels a running scan; hover tooltips explain every control
 - **CVE details window** — selecting a CVE row shows its full record in the inline pane at the bottom of the CVE tab; double-clicking opens a dedicated non-modal window with every NVD field (ID, severity, CVSS score, dates, CPE, description) plus a plain-language justification of why the entry was reported (both views render through one shared field builder)
 - **Devices tab — hybrid network discovery** — starting a scan populates the Devices tab in three passes: first the OS ARP cache is read passively and every in-range entry is plotted instantly (no packets sent), then a bounded TCP-connect sweep (22/80/443/445/3389, gated by the restriction policy, capped at 4096 addresses per range) upgrades hosts to "live" as they answer and measures the connect latency, then a bounded reverse-DNS pass names the discovered hosts; the graph plots each device as a pill around the CIDR cover's hub node (hover a pill for its full record), and the detail table below lists every device with status, IP, hostname, MAC, vendor, open ports + service names, latency and interface — click a pill or a row to select the device in both views
@@ -253,7 +260,7 @@ Features:
 - Results table has a **Capture** column showing captured byte counts, a **Frames** column showing per-finding TCP segment counts, a **Timing** column showing how long each probe ran (measured GUI-side per module+target; imported findings show `-`), and an **OSI Layer** column mapping every finding to where it lives in the ISO/OSI model (L4 Transport for open ports, L7 Application for banners/HTTP/SNMP, L3 Network for ICMP, L2 Data Link for ARP/MAC).
 - **Findings per OSI layer** — the OSI Model window's layer buttons (L1-L7) are tinted when findings were observed at that layer; selecting one lists the findings from the last scan run that live there in its detail pane.
 
-Double-click a row (or select and click Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`); `portscan` and `icmp` only check liveness.
+Double-click a row (or right-click → Analyze) to open the protocol analysis pane. Only findings that actually transferred bytes on the wire have captures (`banner`, `httpprobe`, `tlsprobe`, `snmp`, `discovery`, `sshprobe`, `ntpprobe`, `quicprobe`, `wsprobe`, `dnsprobe`, `smtpprobe`, `ftpprobe`, `redisprobe`, `mqttprobe`, `modbusprobe`, `vncprobe`, `ldapprobe`); `portscan` and `icmp` only check liveness.
 
 ### Protocol dataflow animation
 
@@ -274,7 +281,7 @@ Two linked views in one window:
 - **Pipeline animation** — tokens travel through the real pipeline stages (Targets -> Engine -> Modules -> Capture -> Parser -> Findings -> GUI) with per-stage detail logging.
 - **Data explorer** — for the selected finding: capture stats, hexdump, the application-layer tree (TLS/HTTP/SSH/raw via `parse_bytes`, X.509 certificates via `parse_certificate_chain`), the **packet-level framing** (IPv4/IPv6/TCP/UDP/ICMP headers via `parse_packets`, DNS on port 53), the TCP frame summary, and the Finding JSON. A finding combobox switches between all results.
 
-The GUI's **Pipeline** button opens it with the current scan's targets/findings; the standalone command runs it with demo data.
+The Scan tab's pipeline-stage strip reflects the running scan live as tokens arrive; the standalone command runs the full animation + data explorer with demo data.
 
 ## Web app
 
@@ -322,7 +329,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric — currently 725 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric — currently 711 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 

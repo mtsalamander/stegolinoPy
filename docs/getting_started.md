@@ -1,6 +1,6 @@
 # Getting Started — Step by Step for Absolute Beginners
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 This guide walks you through everything from zero to your first scan. No
 experience required — just follow the steps in order. For the deep dive (every
@@ -135,10 +135,12 @@ stegolinopy-gui
 (or `python -m stegolinopy.gui` — both are equivalent once the package is
 installed in the activated environment.)
 
-The main window has five tabs; the Scan tab is where you enter the target range,
-pick modules via checkboxes, and press **Start Scan**. Double-click a findings
-row to inspect its captured bytes, and press the **?**/help pane to learn what
-each module does. The [tutorial](tutorial.md) walks through every window.
+The main window has seven tabs — 📡 Scan / 🔬 Analysis / 🌐 Devices / 🛡 CVE /
+🌊 Flow / 🕘 History / 🧰 Tools; the Scan tab is where you enter the target
+range, pick modules via checkboxes, and press **Start Scan**. Double-click a
+findings row to inspect its captured bytes, and press the **?**/help pane to
+learn what each module does. The [tutorial](tutorial.md) walks through every
+window.
 
 ## 8. Run the web app
 

@@ -110,6 +110,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history `origin`, device discovery, flow, theme toggle, import and
   pipeline notices), and the REST error-envelope keys: EN/DE/FR reach
   725 keys each and stay key-symmetric
+- The main window mirrors the web app's shell: the gradient hero banner
+  is replaced by a compact brand bar (brand title, `v…` version chip,
+  tagline, a click-to-cycle mascot, the language picker and the theme
+  toggle — the toggle moved into the bar, it is not new; the CVE tab
+  keeps its own gradient hero), and the tab strip is Scan / Analysis /
+  Devices / CVE / Flow / History / Tools — the flow animation and the
+  recorded-scan browser are embedded tabs now
+- The Scan tab is rebuilt as web-style cards (labeled input grid,
+  port-preset + timing + restriction sub-row, a progress card with
+  status line and thin determinate bar, a live pipeline-stage strip, a
+  severity-chip + export/import toolbar), Self-Test moved to the scan
+  form's actions row, and the dissolved Flow / Pipeline / Analyze /
+  Clear / Cycle-Mascot / History buttons live on as double-click, the
+  right-click menu (Analyze) and `Cmd/Ctrl+L` (clear findings); the
+  Tools tab keeps only Run Tests and the OSI Model explorer
+- The i18n tables retire the 15 keys orphaned by the layout pass
+  (dissolved buttons, their tooltips and hints, the old tool-group
+  titles) and gain the progress-card status-line key — EN/DE/FR reach
+  711 keys each and stay key-symmetric
 - Development Status classifier: Production/Stable → Beta
 - CI: bandit and pip-audit results now gate the security workflow (a
   silent `|| true` swallowed failures before); the coverage gate moved
@@ -133,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stale `ScanRecord` attribute names in the tutorial's history snippet,
   the OSI registry's location, relative CI badge URLs and a
   hand-maintained port count that had drifted from the catalog
+- The scan-history table showed the oldest run on top: `list_scans()`
+  already returns newest-first, but the GUI reversed the list before
+  inserting, so the browser contradicted its own docs; the table now
+  shows the newest run first (regression test in test_gui.py)
 
 ### Security
 

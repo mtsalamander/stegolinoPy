@@ -1,5 +1,5 @@
 """Generate the architecture diagram for the stegolinopy docs (Pillow).
-Last updated: 2026-12-29
+Last updated: 2026-12-31
 
 What it is for:
     Renders docs/img/architecture.png — the ONE tutorial picture that is a
@@ -50,7 +50,7 @@ def draw_architecture() -> Image.Image:
         (60, 370, 380, 440, "analysis/", "WireCapture tee proxy -> parser -> views",
          gui_theme.LANE_COLORS["DNS"]),
         (520, 150, 840, 220, "output/", "text / JSON / HTML reporters", gui_theme.TEXT_MUTED),
-        (520, 260, 840, 330, "gui.py + gui_theme + gui_mascot", "five-tab Tk window, dark palette, dino",
+        (520, 260, 840, 330, "gui.py + gui_theme + gui_mascot", "seven-tab Tk window, dark palette",
          gui_theme.ACCENT_2),
         (520, 370, 840, 440, "cli.py / gui_flow.py", "entry points", gui_theme.LANE_COLORS["APP"]),
     ]
