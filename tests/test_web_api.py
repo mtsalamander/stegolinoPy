@@ -168,7 +168,7 @@ def test_i18n_tables_are_key_symmetric(client: TestClient) -> None:
     assert de["code"] == "de"
     assert de["name"] == "Deutsch"
     assert set(de["translations"]) == set(en["translations"])
-    assert len(de["translations"]) > 600, "the tables are the real ~690-key ones, not stubs"
+    assert len(de["translations"]) > 700, "the tables are the real 700+ key ones, not stubs"
 
 
 def test_i18n_unknown_language_404(client: TestClient) -> None:

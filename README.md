@@ -185,6 +185,7 @@ Text output is a summary line (`Scanned N targets, M findings`) followed by one 
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus (`tests/test_fuzz.py`); default `20261226` keeps CI reproducible — change it to explore new garbage locally |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
 | `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`); the GUI's named timeout+concurrency presets |
+| `STEGOLINOPYPY_WEB_PASSWORD` | The web app's shared login password; setting it gates every route behind an HMAC-signed session cookie, and a non-loopback bind then refuses to start without it (or `--insecure`) |
 
 ### CVE module & NVD rate limits
 
@@ -295,7 +296,7 @@ python -m stegolinopy.web          # same server, module form
 
 The built SPA ships inside the package, so the install needs no Node — `stegolinopy-web` is a console script that `pyproject.toml` maps under `[project.scripts]` to `stegolinopy.web.server:main`. The interface has five tabs — **Scan** (inputs with the restriction-policy picker, start/stop, **live** progress and findings over a WebSocket feed, a findings table with free-text filter, severity chips, and column sorting, a detail drawer with finding JSON, raw hexdump, and OSI tree, and JSON/CSV/HTML/PCAP exports), **Devices** (live discovery graph and table fed by an ARP-cache + TCP-sweep + reverse-DNS worker), **CVE** (every recorded NVD hit), **Flow** (protocol-step animation), and **History** (recorded runs with JSON/PCAP import, per-row export, diff and delete) — plus a cycling header mascot, a light/dark theme toggle, and EN/DE/FR language switching. The REST surface additionally exposes JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports — the SPA wires all four up: import buttons and export links in the History tab, a Self-Test button in the Scan form, and a live pipeline-stage strip under the scan progress.
 
-**Security:** the app ships without authentication. The server binds `127.0.0.1` by default and is meant for your own machine; `--host 0.0.0.0` (and the Docker image) exposes it to the network — only do that where you trust it. The scan-restriction policy (private ranges by default) still applies to every request.
+**Security:** set `STEGOLINOPYPY_WEB_PASSWORD` to gate the app behind an HMAC-signed session cookie (HttpOnly, SameSite=Strict, a 7-day TTL) — every route except a small public allowlist, with a login overlay in the SPA and a sign-out button in the header; logins are throttled to 5 per client per 60 s. With no password, a loopback bind stays auth-free (your own machine), but `--host 0.0.0.0` (and the Docker image) then **refuses to start** unless you also pass `--insecure` — fail-closed, so an unauthenticated app is never exposed by accident. The scan-restriction policy (private ranges by default) still applies to every request.
 
 A `Dockerfile` and `docker-compose.yml` at the repo root containerize the app with a persistent history volume. Caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container — run natively for LAN discovery. Full architecture, the REST/WS reference, and the contributor workflow: [docs/web.md](docs/web.md).
 
@@ -329,7 +330,7 @@ All user-facing strings (CLI messages, GUI labels, report output) go through `st
 - **German** (`translations_de.py`)
 - **French** (`translations_fr.py`)
 
-All tables are key-symmetric — currently 714 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
+All tables are key-symmetric — currently 724 keys each; `tests/test_i18n.py` enforces the symmetry. Language selection order: CLI `--lang` → `STEGOLINOPYPY_LANG` environment variable → system locale → English. The GUI additionally exposes a runtime language dropdown.
 
 Adding a language: create `translations_xx.py` with a `TABLE: dict[str, str]`, call `register_language("xx", TABLE)` and extend `SUPPORTED_LANGUAGES`/`LANGUAGE_NAMES` — tables self-register via `stegolinopy/__init__.py`, and the GUI dropdown picks the language up automatically. Every key must exist in the English fallback table; unknown keys render as the key itself (visible in UI, easy to catch).
 

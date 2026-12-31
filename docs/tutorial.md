@@ -258,7 +258,7 @@ stegolinopy 192.168.1.10 -p 80 --lang fr     # French output
 STEGOLINOPYPY_LANG=de stegolinopy 192.168.1.10    # env override
 ```
 
-Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (currently 714 keys each; `tests/test_i18n.py` enforces parity). See [section 13](#13-internationalization).
+Without `--lang`, the system locale decides (English fallback). In the GUI, use the **Language** dropdown next to the scan-restriction row. Translation keys live in `src/stegolinopy/translations_en.py`, `translations_de.py`, and `translations_fr.py` — all tables must stay key-for-key identical (currently 724 keys each; `tests/test_i18n.py` enforces parity). See [section 13](#13-internationalization).
 
 ## 5. Exit codes and environment variables
 
@@ -283,6 +283,7 @@ Environment variables (all optional):
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history database (default `~/.stegolinopy/history.db`) |
 | `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`) |
+| `STEGOLINOPYPY_WEB_PASSWORD` | The web app's shared login password — setting it gates every route behind a session cookie; a non-loopback bind then refuses to start without it (or `--insecure`) |
 
 ## 6. The GUI tour
 
@@ -362,7 +363,7 @@ A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps r
 
 `stegolinopy-web` is a console script: `pyproject.toml` declares it under `[project.scripts]` (`stegolinopy-web = "stegolinopy.web.server:main"`), and pip generates the small wrapper in your virtual environment's `bin/` at install time. `python -m stegolinopy.web` starts the same server; `--host` and `--port` override the defaults (`127.0.0.1:8765`). History and language behave exactly as in the CLI — `STEGOLINOPYPY_HISTORY_DB` and `STEGOLINOPYPY_LANG` apply (see [section 5](#5-exit-codes-and-environment-variables)).
 
-**No authentication.** The server binds loopback by default and is meant for your own machine; `--host 0.0.0.0` exposes it to your network — only do that where you trust it. The restriction policy is enforced server-side on every request. A `Dockerfile` and `docker-compose.yml` containerize the app with a persistent history volume (`docker compose up --build -d` → http://localhost:8765); caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container.
+**Session authentication (opt-in).** Set `STEGOLINOPYPY_WEB_PASSWORD` and every route except a small public allowlist is gated behind an HMAC-signed session cookie (HttpOnly, SameSite=Strict, a 7-day TTL), with a login overlay in the SPA and a sign-out button in the header; logins are throttled to 5 per client per 60 s. With no password, a loopback bind stays auth-free (your own machine), but `--host 0.0.0.0` — or the container — then refuses to start unless you also pass `--insecure`, so an unauthenticated app is never exposed by accident. The restriction policy is enforced server-side on every request. A `Dockerfile` and `docker-compose.yml` containerize the app with a persistent history volume (`docker compose up --build -d` → http://localhost:8765, the password set via the environment or a `.env` file); caveat: Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container.
 
 Architecture, the full REST/WebSocket reference, and the frontend contributor workflow: [web app docs](web.md).
 
@@ -548,7 +549,7 @@ print(tr("stego_intro"))     # German text from translations_de.py
 
 Adding a language:
 
-1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 714 keys — `tests/test_i18n.py` fails if the tables drift apart).
+1. Create `src/stegolinopy/translations_xx.py` with `TABLE: dict[str, str]` containing **every** key from `translations_en.py` (currently 724 keys — `tests/test_i18n.py` fails if the tables drift apart).
 2. Add the code to `SUPPORTED_LANGUAGES` and a display name to `LANGUAGE_NAMES` in `src/stegolinopy/i18n.py`, and call `register_language("xx", TABLE)` from your translations module — tables self-register via `stegolinopy/__init__.py`.
 3. The CLI `--lang` choices and the GUI dropdown pick the language up automatically; `detect_language()` honours `STEGOLINOPYPY_LANG` and the system locale.
 

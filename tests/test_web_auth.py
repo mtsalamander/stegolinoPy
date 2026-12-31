@@ -1,26 +1,35 @@
-"""Session auth tests: the signed cookie, its gates, the throttle, the routes.
+"""Session auth tests: the signed cookie, its gates, the throttle, the routes, and the enforcement.
 Last updated: 2026-12-31 20:33
 
 What it is for:
-    Pins web/auth.py's contract before any of it is wired into the app:
+    Pins web/auth.py's contract and the app that now enforces it.
     sign_session mints a well-formed "<expiry>.<mac>" cookie; verify_session
     accepts a fresh one and rejects tampering, the wrong password, expiry,
     and every shape of garbage — always False, never an exception;
     verify_request and client_of read a connection out of an ASGI scope;
     LoginThrottle blocks a client after 5 failures in a 60-second window,
     slides that window, isolates clients, and evicts the oldest beyond its
-    bound. Then pins the three auth routes end to end: login mints or
+    bound. The three auth routes are pinned end to end: login mints or
     rejects (with the throttle and the configuration in the way), logout
-    clears, and the session probe answers 200 or the keyed 401.
+    clears, and the session probe answers 200 or the keyed 401. Finally the
+    enforcement itself: with a password configured, SessionAuthMiddleware
+    guards every /api and /ws route outside the public allowlist — gated
+    REST and WebSocket connections are denied (401 envelope, pre-accept
+    4401), the public routes and the SPA shell stay open, an unknown /api
+    path 401s rather than 404s, and every bad cookie is rejected; and
+    server.main() refuses a non-loopback bind without a password or
+    --insecure.
 
 Flow:
     The primitive cases need no server: the cookie tests inject the clock
     (now=), the throttle tests advance a hand-rolled fake over
     time.monotonic, and the eviction case shrinks the client bound via
-    monkeypatch instead of recording 1025 clients. The route cases drive
-    the real ASGI app through TestClient; the password rides on app.state
-    because create_app() only grows a password parameter with the
-    enforcement flip — every case is deterministic.
+    monkeypatch instead of recording 1025 clients. The route and enforcement
+    cases drive the real ASGI app through TestClient — secured_client builds
+    it with create_app(password=PASSWORD), so the middleware is genuinely
+    attached — and the server-policy cases call server.main() with a
+    monkeypatched argv, environment, and a stubbed uvicorn.run, so no socket
+    is ever bound. Every case is deterministic.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -41,8 +50,9 @@ import pytest
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from stegolinopy.web import auth  # noqa: E402
+from stegolinopy.web import auth, server  # noqa: E402
 from stegolinopy.web.app import create_app  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
@@ -208,10 +218,9 @@ def test_throttle_evicts_the_oldest_client(monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.fixture()
 def secured_client() -> Iterator[TestClient]:
-    """A TestClient on an app whose shared password is already configured."""
-    app = create_app()
-    app.state.password = PASSWORD
-    with TestClient(app) as client:
+    """A TestClient on the fully enforced app: a password is configured, so
+    SessionAuthMiddleware guards every route outside the public allowlist."""
+    with TestClient(create_app(password=PASSWORD)) as client:
         yield client
 
 
@@ -296,3 +305,193 @@ def test_login_rejects_an_oversized_password() -> None:
     body = resp.json()["error"]
     assert body["key"] == "invalid_request"
     assert body["params"]["field"] == "password"
+
+
+# --- enforcement: SessionAuthMiddleware guarding a configured app ------------
+
+
+def test_gated_scans_route_is_denied_while_locked(secured_client: TestClient) -> None:
+    resp = secured_client.get("/api/scans")
+    assert resp.status_code == 401
+    error = resp.json()["error"]
+    assert error["key"] == "web_auth_required"
+    assert error["params"] == {}
+    assert error["message"]
+
+
+def test_gated_history_route_is_denied_while_locked(secured_client: TestClient) -> None:
+    assert secured_client.get("/api/history").status_code == 401
+
+
+def test_scans_post_is_denied_while_locked(secured_client: TestClient) -> None:
+    resp = secured_client.post("/api/scans", json={"spec": "127.0.0.1"})
+    assert resp.status_code == 401
+    assert resp.json()["error"]["key"] == "web_auth_required"
+
+
+def test_unknown_api_route_is_denied_not_missing(secured_client: TestClient) -> None:
+    # A locked server 401s an unknown /api path instead of 404ing it, so the
+    # denial does not leak which routes exist.
+    resp = secured_client.get("/api/nope")
+    assert resp.status_code == 401
+    assert resp.json()["error"]["key"] == "web_auth_required"
+
+
+def test_public_health_stays_open_while_locked(secured_client: TestClient) -> None:
+    assert secured_client.get("/api/health").status_code == 200
+
+
+def test_public_i18n_stays_open_while_locked(secured_client: TestClient) -> None:
+    # i18n is public so the login overlay can localize before sign-in.
+    assert secured_client.get("/api/i18n").status_code == 200
+    assert secured_client.get("/api/i18n/en").status_code == 200
+    assert secured_client.get("/api/i18n/de").status_code == 200
+
+
+def test_spa_shell_stays_open_while_locked(secured_client: TestClient) -> None:
+    # The login overlay lives inside the bundle, so "/" must answer.
+    assert secured_client.get("/").status_code == 200
+
+
+def test_authenticated_request_passes_the_middleware(secured_client: TestClient) -> None:
+    login = secured_client.post("/api/auth/login", json={"password": PASSWORD})
+    assert login.status_code == 200
+    assert secured_client.get("/api/scans").status_code == 200
+    assert secured_client.get("/api/history").status_code == 200
+
+
+def _deny_status(client: TestClient, value: str) -> int:
+    """Set one cookie value, then report the status of a gated GET."""
+    client.cookies.set(auth.COOKIE_NAME, value, domain="testserver", path="/")
+    return client.get("/api/scans").status_code
+
+
+def test_tampered_cookie_is_denied(secured_client: TestClient) -> None:
+    value = auth.sign_session(PASSWORD)
+    expiry, _, mac = value.rpartition(".")
+    flipped = "0" if mac[0] != "0" else "1"
+    assert _deny_status(secured_client, f"{expiry}.{flipped}{mac[1:]}") == 401
+
+
+def test_expired_cookie_is_denied(secured_client: TestClient) -> None:
+    # Signed for a window that closed long before the real clock reaches it.
+    value = auth.sign_session(PASSWORD, now=1_000_000.0, ttl=10)
+    assert _deny_status(secured_client, value) == 401
+
+
+def test_cookie_from_another_password_is_denied(secured_client: TestClient) -> None:
+    assert _deny_status(secured_client, auth.sign_session(PASSWORD + "x")) == 401
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["garbage", ".", "123", "1" * 5000],
+    ids=["word", "dot", "digits", "long-digits"],
+)
+def test_garbage_cookie_is_denied_on_a_gated_route(secured_client: TestClient, value: str) -> None:
+    # The primitive cases prove verify_session rejects these; this proves the
+    # middleware turns that into a 401 on a real route without raising.
+    assert _deny_status(secured_client, value) == 401
+
+
+# --- enforcement: the WebSocket gate -----------------------------------------
+
+
+def test_unauthenticated_websocket_is_denied_with_4401(secured_client: TestClient) -> None:
+    with pytest.raises(WebSocketDisconnect) as excinfo, secured_client.websocket_connect(
+        "/ws/scans/nope"
+    ):
+        pass
+    assert excinfo.value.code == 4401
+    assert excinfo.value.reason == "unauthorized"
+
+
+def test_authenticated_websocket_reaches_the_route(secured_client: TestClient) -> None:
+    # Log in so the cookie jar carries the session, then open a WS to an
+    # unknown job: the middleware lets it through and the route denies with its
+    # own 4404 — proof the auth gate runs before the route, not after.
+    assert secured_client.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
+    with pytest.raises(WebSocketDisconnect) as excinfo, secured_client.websocket_connect(
+        "/ws/scans/nope"
+    ):
+        pass
+    assert excinfo.value.code == 4404
+    assert excinfo.value.reason == "unknown job"
+
+
+# --- enforcement: server.main()'s bind policy --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("host", "loopback"),
+    [
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("localhost", True),
+        ("localhost.localdomain", True),
+        ("0.0.0.0", False),
+        ("10.0.0.5", False),
+        ("example.com", False),
+        ("", False),
+        ("LOCALHOST", False),
+    ],
+)
+def test_is_loopback_bind(host: str, loopback: bool) -> None:
+    assert server._is_loopback_bind(host) is loopback
+
+
+def test_main_refuses_a_non_loopback_bind_without_a_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("STEGOLINOPYPY_WEB_PASSWORD", raising=False)
+    with pytest.raises(SystemExit) as excinfo:
+        server.main(["--host", "0.0.0.0"])
+    assert excinfo.value.code == 2
+
+
+def test_main_refuses_a_non_loopback_bind_with_an_empty_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # docker-compose passes an empty value when the password is unset, so the
+    # refusal must treat "" exactly like unset.
+    monkeypatch.setenv("STEGOLINOPYPY_WEB_PASSWORD", "")
+    with pytest.raises(SystemExit) as excinfo:
+        server.main(["--host", "0.0.0.0"])
+    assert excinfo.value.code == 2
+
+
+def test_main_insecure_allows_a_non_loopback_bind(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STEGOLINOPYPY_WEB_PASSWORD", raising=False)
+    hosts: list[str] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: hosts.append(kw["host"]))
+    assert server.main(["--host", "0.0.0.0", "--insecure"]) == 0
+    assert hosts == ["0.0.0.0"]
+
+
+def test_main_password_allows_a_non_loopback_bind(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STEGOLINOPYPY_WEB_PASSWORD", PASSWORD)
+    hosts: list[str] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: hosts.append(kw["host"]))
+    assert server.main(["--host", "0.0.0.0"]) == 0
+    assert hosts == ["0.0.0.0"]
+
+
+def test_main_defaults_to_loopback_without_a_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The default bind is loopback, which needs neither a password nor --insecure.
+    monkeypatch.delenv("STEGOLINOPYPY_WEB_PASSWORD", raising=False)
+    hosts: list[str] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: hosts.append(kw["host"]))
+    assert server.main([]) == 0
+    assert hosts == ["127.0.0.1"]
+
+
+# --- enforcement: the no-password app keeps today's behavior -----------------
+
+
+def test_no_password_app_keeps_gated_routes_open() -> None:
+    with TestClient(create_app()) as client:
+        assert client.get("/api/scans").status_code == 200
+        assert client.get("/api/history").status_code == 200
+        # Without a password the middleware is absent, so an unknown /api path
+        # falls through to the SPA catch-all's JSON 404.
+        assert client.get("/api/nope").status_code == 404

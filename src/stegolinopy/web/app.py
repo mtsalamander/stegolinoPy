@@ -11,8 +11,10 @@ Flow:
     create_app() builds the app with a lifespan that owns the three stores:
     the JobManager and the DeviceManager (live scans and live device
     discovery are hard-stopped) and the HistoryStore (closed). It seeds the
-    auth state — the shared password, None until one is configured, and the
-    login throttle — synchronously, since neither needs a shutdown. It
+    auth state — the shared password (None until one is configured) and the
+    login throttle — and, when a password is set, attaches
+    SessionAuthMiddleware so every /api and /ws route outside the public
+    allowlist demands a valid session. Neither needs a shutdown. It
     registers the routers — meta, scans and its WS feed, devices and its WS
     feed, import, self-test, CVE, flow/pipeline, history, auth — then the
     error handlers (an HTTPException leaves as the envelope; a pydantic
@@ -56,7 +58,7 @@ from stegolinopy.web import (
     routes_scans,
     routes_selftest,
 )
-from stegolinopy.web.auth import LoginThrottle
+from stegolinopy.web.auth import LoginThrottle, SessionAuthMiddleware
 from stegolinopy.web.devices import DeviceManager
 from stegolinopy.web.jobs import JobManager
 
@@ -83,16 +85,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.history.close()
 
 
-def create_app(*, static_dir: Path | None = None) -> FastAPI:
-    """Build the ASGI app; static_dir overrides the bundled SPA location."""
+def create_app(*, static_dir: Path | None = None, password: str | None = None) -> FastAPI:
+    """Build the ASGI app; static_dir overrides the bundled SPA location, and
+    a non-None password turns on session auth."""
     app = FastAPI(
         title="stegolinopy",
         version=__version__,
         description="A modular network scanner — local web app.",
         lifespan=lifespan,
     )
-    app.state.password = None
+    app.state.password = password
     app.state.login_throttle = LoginThrottle()
+    if password:
+        # A configured password guards every route outside the public allowlist.
+        app.add_middleware(SessionAuthMiddleware, password=password)
     app.include_router(routes_meta.router)
     app.include_router(routes_scans.router)
     app.include_router(routes_scans.ws_router)

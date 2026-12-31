@@ -103,6 +103,7 @@ stegolinopy --analyze-pcap capture.pcap --format json
 | `STEGOLINOPYPY_FUZZ_SEED` | Seeds the parser fuzz corpus; default `20261226` keeps CI reproducible |
 | `STEGOLINOPYPY_HISTORY_DB` | Path to the scan-history sqlite3 database (default `~/.stegolinopy/history.db`) |
 | `STEGOLINOPYPY_PROFILES` | Path to the timing-template JSON (default `~/.stegolinopy/profiles.json`); the GUI's named timeout+concurrency presets |
+| `STEGOLINOPYPY_WEB_PASSWORD` | The web app's shared login password; setting it gates every route behind a session cookie, and a non-loopback bind then refuses to start without it (or `--insecure`) |
 
 ## Scan restriction policy
 
@@ -270,7 +271,7 @@ Capture bytes and frames are deliberately not persisted — history is for compa
 
 ## Interface language (i18n)
 
-English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (714 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
+English, German, and French ship out of the box. `--lang {en,de,fr}` / `STEGOLINOPYPY_LANG` / the GUI's Language dropdown select the language; the system locale is the default. All strings route through `stegolinopy.i18n.tr(key, **kwargs)` with English as the fallback table — adding a language means adding one `translations_xx.py` table (724 keys, key-symmetric with EN) and registering it (see the [tutorial, section 13](tutorial.md#13-internationalization)).
 
 ## Protocol dataflow animation
 

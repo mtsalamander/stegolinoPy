@@ -1,6 +1,6 @@
 # Web App — Architecture & Reference
 
-Last updated: 2026-12-31 19:55
+Last updated: 2026-12-31 20:33
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib core, optional extras). Use it solely on networks you own or are authorized to test.
 
@@ -51,7 +51,7 @@ The scan-restriction policy and the history database behave exactly as in the CL
 
 ## Security notes
 
-- **No authentication.** The server binds `127.0.0.1` by default and is meant for your own machine. `--host 0.0.0.0` (and the Docker image's CMD) exposes the unauthenticated app to your network — only do that where you trust it.
+- **Session authentication (opt-in password).** Set `STEGOLINOPYPY_WEB_PASSWORD` and the app gates every `/api/*` route — minus a small public allowlist (health, i18n, the three auth endpoints) — and every `/ws/*` feed behind an HMAC-signed session cookie: HttpOnly, SameSite=Strict, a 7-day TTL, and deliberately no `Secure` flag because the default deployment is plain-HTTP loopback. The SPA probes `/api/auth/session` on boot, shows a login overlay on a `401`, and carries a sign-out button; logins are throttled to 5 failures per client per 60 s. With no password configured a **loopback** bind stays auth-free (your own machine), but a **non-loopback** bind — `--host 0.0.0.0`, or the Docker image's CMD — then **refuses to start** unless you also pass `--insecure`, so an unauthenticated app is never exposed by accident.
 - The restriction policy is enforced server-side on every request: `private` mode by default (only RFC 1918 / loopback / link-local ranges), `allow`/`deny` CIDR overrides (deny wins over allow, allow wins over mode), and `public` mode for everything else. The UI asks for confirmation before a scan that would leave private ranges.
 - The history database is recon data: the file is created `0600` inside a `0700` directory.
 - Live WebSocket `finding` events carry summaries **without** capture hex; captures are served on demand from the detail endpoint.
@@ -66,6 +66,8 @@ Every error is the same envelope — `{"error": {"key", "params", "message"}}`. 
 | `422` | JSON shape wrong — key `invalid_request` with the offending `field`; or an import that parsed to zero findings (`import_empty`) |
 | `404` | Unknown job/profile/scan/device/language — key `not_found` (device jobs: `web_device_missing`) |
 | `409` | Conflict — e.g. deleting a built-in profile (`profile_builtin_protected`), or a fifth concurrent scan (`web_too_many_scans`) |
+| `401` | Locked — a guarded route without a valid session cookie (`web_auth_required`), or a wrong login password (`web_auth_invalid`) |
+| `429` | Login throttled — 5 failures in 60 s for this client (`web_auth_throttled`, with a `Retry-After` header) |
 
 Non-API GET paths that match no route fall back to `index.html` (SPA routing). If the built assets are missing, the API answers with a keyed `web_static_missing` hint instead.
 
@@ -78,6 +80,9 @@ Non-API GET paths that match no route fall back to `index.html` (SPA routing). I
 | DELETE | `/api/profiles/{name}` | Delete a profile |
 | GET | `/api/i18n` | The languages this build ships |
 | GET | `/api/i18n/{lang}` | One full translation table as JSON |
+| POST | `/api/auth/login` | `{password}` → `200 {"authenticated": true}` + a `Set-Cookie` session; a wrong password is `401` `web_auth_invalid`, a throttled client `429` `web_auth_throttled` (with `Retry-After`), and no configured password `400` `web_auth_not_configured` |
+| POST | `/api/auth/logout` | Clear the session cookie — always `204`, idempotent |
+| GET | `/api/auth/session` | The SPA boot probe: `200 {"authenticated": true}` with a live cookie (or when no password is configured), else `401` `web_auth_required` |
 | GET | `/api/mascot` | The header buddy's sprite data: personalities (character-grid frames, tempos, i18n keys) and palettes |
 | POST | `/api/scans/validate` | Dry-run a scan body → `{n_targets, public_hosts, public_count, truncated}` (the confirm dialog's numbers; no job starts) |
 | POST | `/api/scans` | Start a job → `201 {"job": {...}}` |
@@ -125,7 +130,7 @@ The `POST /api/scans` (and `/validate`) body:
 One connection per job: `ws://127.0.0.1:8765/ws/scans/{job_id}`.
 
 - On connect the feed sends `{"type": "snapshot", "seq": N, "job": {...}}` — the job's current state. The snapshot and the event subscription are taken back-to-back with no `await` between, so every queued event is newer than the snapshot: the stream is strictly `seq`-monotonic, and a client that ever sees a gap resyncs over REST.
-- A job that already finished replays its terminal event (`done` or `error`) and closes. An unknown job is denied pre-accept with close code `4404`.
+- A job that already finished replays its terminal event (`done` or `error`) and closes. An unknown job is denied pre-accept with close code `4404`; an unauthenticated one with `4401` (`unauthorized`). **Browser caveat:** uvicorn's WebSocket implementation discards a pre-accept application close code and instead queues a `1006` (abnormal closure) plus an HTTP `403` handshake rejection, so the `4404`/`4401` codes are test-only signals today (the `TestClient` preserves them) — in a real browser the auth gate is REST-driven (the SPA probes `/api/auth/session` and shows the login overlay on a `401`), and the `4401` handling in `ws.ts` is defense-in-depth for a mid-session expiry.
 - Live jobs then stream, each event stamped with a monotonic `seq`:
 
 | Event | Payload |
@@ -148,8 +153,8 @@ docker compose down --volumes       # tear down, history volume included
 ```
 
 - **Single-stage image** on `python:3.12-slim-bookworm`: the built SPA ships committed inside the package, so the image needs no Node build stage.
-- The CMD binds `0.0.0.0` (required for host reachability) — the no-auth warning above applies to the container too. Publish the port only where you trust the network.
-- History persists in a named volume mounted at `/root/.stegolinopy` and survives container restarts. `STEGOLINOPYPY_LANG` and `STEGOLINOPYPY_HISTORY_DB` pass through from the environment (empty values fall back to the defaults).
+- The CMD binds `0.0.0.0` (required for host reachability), so the container **refuses to start** without `STEGOLINOPYPY_WEB_PASSWORD` (or `--insecure`) — fail-closed, so an unauthenticated app is never exposed by accident. `docker-compose.yml` passes the password through; set it in your environment or a `.env` file.
+- History persists in a named volume mounted at `/root/.stegolinopy` and survives container restarts. `STEGOLINOPYPY_LANG`, `STEGOLINOPYPY_HISTORY_DB`, and `STEGOLINOPYPY_WEB_PASSWORD` pass through from the environment (empty values fall back to the defaults — and for the password, empty means "none", which the non-loopback bind refuses).
 - **LAN caveat:** Docker's VM cannot reach the LAN at layer 2, so `arpscan`, `discovery`, and `wol` do not work in-container (macOS/Windows Docker Desktop; on Linux, `--network host` restores LAN access). The container's sweet spot is Linux-server deployment and the analysis dashboard — run natively for live LAN scanning.
 
 ## Contributing to the frontend

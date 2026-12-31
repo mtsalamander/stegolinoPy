@@ -6,9 +6,10 @@
  * findings table, and detail drawer; devices sweeps networks, CVE merges
  * the live findings with the recorded history, Flow animates a module's
  * protocol steps, and the history view lists, imports, exports, compares,
- * and deletes recorded scans.
+ * and deletes recorded scans. A password-protected server fronts the views
+ * with a login gate until this browser holds a valid session.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api, type FindingSummary } from "./api";
 import { useI18n } from "./i18n";
 import { CveView } from "./components/CveView";
@@ -24,6 +25,7 @@ import { FlowView } from "./components/FlowView";
 import { HistoryView } from "./components/HistoryView";
 import { PipelineStages } from "./components/PipelineStages";
 import { LanguageSelect } from "./components/LanguageSelect";
+import { LoginOverlay } from "./components/LoginOverlay";
 import { MascotBuddy } from "./components/MascotBuddy";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ScanForm } from "./components/ScanForm";
@@ -38,9 +40,12 @@ type Connection =
 
 type View = "scan" | "devices" | "cve" | "flow" | "history";
 
+type Auth = { state: "checking" } | { state: "ok" } | { state: "required" };
+
 export default function App() {
   const { t } = useI18n();
   const [connection, setConnection] = useState<Connection>({ state: "loading" });
+  const [auth, setAuth] = useState<Auth>({ state: "checking" });
   const [view, setView] = useState<View>("scan");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [severity, setSeverity] = useState<Severity | null>(null);
@@ -71,8 +76,43 @@ export default function App() {
     };
   }, []);
 
-  // A reload restores the newest job so the live view survives a refresh.
+  // The boot probe: is this browser signed in? An unconfigured server answers
+  // 200 and stays auth-free; a configured one with a valid session answers 200
+  // too. Anything else — a 401 from a locked server, or an unreachable one —
+  // fails closed to "required" and shows the login gate, so gated content is
+  // never rendered on an unconfirmed session.
+  const reprobe = useCallback((): void => {
+    api
+      .session()
+      .then(
+        () => setAuth({ state: "ok" }),
+        () => setAuth({ state: "required" }),
+      );
+  }, []);
+
   useEffect(() => {
+    reprobe();
+  }, [reprobe]);
+
+  // Expiry hardening: a feed that ends — a finished job or a rejected
+  // reconnect — re-probes over REST, the reliable check, so a dead cookie
+  // flips the gate instead of leaving gated content on screen. A pre-accept
+  // WS close code never reaches a browser in production, so this deliberately
+  // does not rely on one. Harmless on a normal completion: the re-probe just
+  // confirms the session is still good.
+  useEffect(() => {
+    if (auth.state === "ok" && feedStatus === "ended") {
+      reprobe();
+    }
+  }, [auth.state, feedStatus, reprobe]);
+
+  // A reload restores the newest job so the live view survives a refresh —
+  // but only once signed in: /api/scans is gated, so probing it while
+  // locked would just 401.
+  useEffect(() => {
+    if (auth.state !== "ok") {
+      return;
+    }
     let alive = true;
     api
       .listScans()
@@ -87,7 +127,7 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [auth.state]);
 
   const jobRunning =
     job !== null && (job.status === "running" || job.status === "cancelling");
@@ -116,6 +156,13 @@ export default function App() {
     setSort({ key: "module", desc: false });
     setSelectedIndex(null);
     setView("scan");
+  };
+
+  // Sign out: clear the cookie, then re-probe — a configured server locks the
+  // gate again; an unconfigured one simply stays authenticated.
+  const onSignOut = (): void => {
+    setAuth({ state: "checking" });
+    void api.logout().catch(() => undefined).then(reprobe);
   };
 
   const dotClass =
@@ -150,6 +197,15 @@ export default function App() {
           </span>
           <MascotBuddy highCount={severityCounts.high ?? 0} />
           <ThemeToggle />
+          {auth.state === "ok" && (
+            <button
+              type="button"
+              className="rounded-md border border-edge px-2 py-1 text-sm leading-none text-muted hover:border-accent hover:text-accent-bright"
+              onClick={onSignOut}
+            >
+              {t("web_auth_logout")}
+            </button>
+          )}
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotClass}`} />
           <LanguageSelect />
         </div>
@@ -176,56 +232,64 @@ export default function App() {
         ))}
       </nav>
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
-        {view === "scan" && (
-          <div className="space-y-4">
-            <ScanForm
-              activeJobId={activeJobId}
-              jobRunning={jobRunning}
-              onStarted={onStarted}
-            />
-            {job !== null && (
-              <ProgressPanel job={job} feedStatus={feedStatus} />
-            )}
-            <PipelineStages jobId={activeJobId} running={jobRunning} />
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <SeverityChips
-                  counts={severityCounts}
-                  active={severity}
-                  onToggle={(next) =>
-                    setSeverity((prev) => (prev === next ? null : next))
-                  }
+        {auth.state === "required" ? (
+          <LoginOverlay onUnlocked={reprobe} />
+        ) : auth.state === "checking" ? (
+          <p className="text-sm text-muted">{t("web_auth_checking")}</p>
+        ) : (
+          <>
+            {view === "scan" && (
+              <div className="space-y-4">
+                <ScanForm
+                  activeJobId={activeJobId}
+                  jobRunning={jobRunning}
+                  onStarted={onStarted}
                 />
-                <ExportBar jobId={activeJobId} />
+                {job !== null && (
+                  <ProgressPanel job={job} feedStatus={feedStatus} />
+                )}
+                <PipelineStages jobId={activeJobId} running={jobRunning} />
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <SeverityChips
+                      counts={severityCounts}
+                      active={severity}
+                      onToggle={(next) =>
+                        setSeverity((prev) => (prev === next ? null : next))
+                      }
+                    />
+                    <ExportBar jobId={activeJobId} />
+                  </div>
+                  <FindingsTable
+                    findings={findings}
+                    hasJob={job !== null}
+                    filterText={filterText}
+                    onFilterText={setFilterText}
+                    severity={severity}
+                    sort={sort}
+                    onSort={onSort}
+                    selectedIndex={selectedIndex}
+                    onSelect={setSelectedIndex}
+                  />
+                </div>
+                {activeJobId !== null &&
+                  selectedIndex !== null &&
+                  selectedFinding !== undefined && (
+                    <FindingDetail
+                      jobId={activeJobId}
+                      finding={selectedFinding}
+                      index={selectedIndex}
+                      onClose={() => setSelectedIndex(null)}
+                    />
+                  )}
               </div>
-              <FindingsTable
-                findings={findings}
-                hasJob={job !== null}
-                filterText={filterText}
-                onFilterText={setFilterText}
-                severity={severity}
-                sort={sort}
-                onSort={onSort}
-                selectedIndex={selectedIndex}
-                onSelect={setSelectedIndex}
-              />
-            </div>
-            {activeJobId !== null &&
-              selectedIndex !== null &&
-              selectedFinding !== undefined && (
-                <FindingDetail
-                  jobId={activeJobId}
-                  finding={selectedFinding}
-                  index={selectedIndex}
-                  onClose={() => setSelectedIndex(null)}
-                />
-              )}
-          </div>
+            )}
+            {view === "devices" && <DevicesView />}
+            {view === "cve" && <CveView findings={findings} />}
+            {view === "flow" && <FlowView />}
+            {view === "history" && <HistoryView />}
+          </>
         )}
-        {view === "devices" && <DevicesView />}
-        {view === "cve" && <CveView findings={findings} />}
-        {view === "flow" && <FlowView />}
-        {view === "history" && <HistoryView />}
       </main>
     </div>
   );

@@ -1,5 +1,5 @@
 """Session auth primitives: the signed cookie, its gates, the throttle.
-Last updated: 2026-12-31 20:15
+Last updated: 2026-12-31 20:33
 
 What it is for:
     The web app's authentication building blocks: the HMAC-signed session
@@ -149,7 +149,7 @@ class SessionAuthMiddleware:
                         "type": "http.response.start",
                         "status": 401,
                         "headers": [
-                            (b"content-type", "application/json"),
+                            (b"content-type", b"application/json"),
                             (b"content-length", str(len(body)).encode()),
                         ],
                     }

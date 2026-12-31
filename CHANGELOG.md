@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   free-text filter, severity chips and column sort, detail drawer
   (finding JSON, hexdump, OSI tree), scan history with diff and delete,
   JSON/CSV/HTML/PCAP exports, EN/DE/FR client-side i18n; binds
-  `127.0.0.1` by default (no auth). Dockerfile and
+  `127.0.0.1` by default. Dockerfile and
   docker-compose.yml at the repo root; architecture and the REST/WS
   reference in `docs/web.md`
 - Web app Phase 2: the Devices tab (live discovery graph and table over
@@ -69,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the tag in its own column, and every recorded run stays diffable and
   exportable; legacy databases are migrated on open, so existing rows
   read back as `scan`
+- Web app session authentication: set `STEGOLINOPYPY_WEB_PASSWORD` and
+  every route except a small public allowlist (health, i18n, the three
+  auth endpoints) is gated behind an HMAC-signed session cookie — HttpOnly,
+  SameSite=Strict, a 7-day TTL, and no `Secure` flag (the default
+  deployment is plain-HTTP loopback). The SPA probes
+  `GET /api/auth/session` on boot, shows a login overlay on a `401`, and
+  offers a sign-out button; `POST /api/auth/login` and
+  `POST /api/auth/logout` are the endpoints
 
 ### Changed
 
@@ -76,6 +84,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spec — a start-end range, a CIDR or a bare IP (IPv4 and IPv6;
   hostnames are deliberately not accepted) — plus port specs, instead of
   a host list; the CLI's range positional follows the same contract
+- **Breaking (web app)**: a non-loopback bind now requires
+  `STEGOLINOPYPY_WEB_PASSWORD` (or `--insecure`) before the server starts
+  — the Docker image's CMD binds `0.0.0.0`, so `docker compose up` refuses
+  to start until you set the password in your environment or a `.env` file.
+  A loopback bind with no password is unchanged (auth-free, your own machine)
 - Input validation everywhere: the GUI re-checks its spinboxes before
   every scan, device sweep and profile save (translated error bubble
   instead of a crash) and the flow window validates host/port; the CLI
@@ -105,12 +118,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (4.5:1) in both palettes, and buttons show a visible focus color
 - The GUI's "Clear findings" action asks for confirmation before
   clearing the view (the scan history is not affected)
-- i18n grows by 52 keys since 0.3.0 — input tooltips, validation bounds,
+- i18n grows by 51 keys since 0.3.0 — input tooltips, validation bounds,
   flow-window warnings, device detail table, WoL gating,
   clear-confirmation strings, the web app's Phase 2 keys (CVE dashboard,
   history `origin`, device discovery, flow, theme toggle, import and
-  pipeline notices), and the REST error-envelope keys: EN/DE/FR reach
-  725 keys each and stay key-symmetric
+  pipeline notices), the REST error-envelope keys, and the session-auth
+  keys (login gate, throttling): EN/DE/FR reach 724 keys each and stay
+  key-symmetric
 - The main window mirrors the web app's shell: the gradient hero banner
   is replaced by a compact brand bar (brand title, `v…` version chip,
   tagline, a click-to-cycle mascot, the language picker and the theme
@@ -188,6 +202,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   route runs — and `GET /api/flow/steps` validates its `host` parameter
   as an IP literal or an RFC 1123 hostname (a keyed `400` otherwise), so
   oversized or malformed untrusted input never reaches the engine
+- The web app's session auth fails closed and is built for a plain-HTTP
+  loopback default: the cookie is HttpOnly + SameSite=Strict with a 7-day
+  TTL and no `Secure` flag, logins are throttled to 5 failures per client
+  per 60 s (a `Retry-After`), the session MAC is compared in constant time,
+  and rotating `STEGOLINOPYPY_WEB_PASSWORD` invalidates every live session
 
 ## [0.3.0] - 2026-12-28
 

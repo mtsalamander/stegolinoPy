@@ -1,5 +1,8 @@
-# Local web app for stegolinopy. No authentication (as of Phase 2) — the
-# published port is for your own host; do not expose it to untrusted networks.
+# Local web app for stegolinopy. The container binds 0.0.0.0, so the server
+# requires STEGOLINOPYPY_WEB_PASSWORD (or --insecure) before it starts —
+# fail-closed, so an unauthenticated app is never exposed by accident. Set the
+# password in your environment or a .env file; do not expose the port to
+# untrusted networks.
 #
 # Caveat: Docker's VM cannot reach the LAN at layer 2, so arpscan, discovery,
 # and wol do not work in-container. Run natively (or --network host on Linux)
@@ -12,9 +15,11 @@ services:
     volumes:
       - stegolinopy-home:/root/.stegolinopy
     environment:
-      # Empty values fall back to the defaults (both readers treat "" as unset).
+      # Empty falls back to the default; for the password, empty means "none",
+      # which the non-loopback bind refuses — set it to start the container.
       STEGOLINOPYPY_LANG: ${STEGOLINOPYPY_LANG:-}
       STEGOLINOPYPY_HISTORY_DB: ${STEGOLINOPYPY_HISTORY_DB:-}
+      STEGOLINOPYPY_WEB_PASSWORD: ${STEGOLINOPYPY_WEB_PASSWORD:-}
 
 volumes:
   stegolinopy-home:
