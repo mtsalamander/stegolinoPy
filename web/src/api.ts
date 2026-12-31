@@ -169,7 +169,7 @@ export interface HistoryRecord {
   finished_at: number | null;
   n_targets: number;
   n_findings: number;
-  origin: string;
+  origin: "scan" | "import";
 }
 
 export interface JobsResponse {
@@ -446,8 +446,6 @@ export const api = {
     request<FindingDetailResponse>(`/api/scans/${encodeURIComponent(id)}/findings/${index}`),
   cancelScan: (id: string) =>
     requestEmpty(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  deleteScan: (id: string) =>
-    requestEmpty(`/api/scans/${encodeURIComponent(id)}`, { method: "DELETE" }),
   startDevices: (body: DevicesBody) =>
     request<StartedDeviceJobResponse>("/api/devices", jsonPost(body)),
   listDevices: () => request<DevicesResponse>("/api/devices"),

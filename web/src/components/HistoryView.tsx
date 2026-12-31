@@ -248,6 +248,9 @@ export function HistoryView() {
               <th className="px-3 py-2 font-medium">
                 {t("history_col_findings")}
               </th>
+              <th className="px-3 py-2 font-medium">
+                {t("history_col_origin")}
+              </th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
@@ -276,6 +279,11 @@ export function HistoryView() {
                 </td>
                 <td className="px-3 py-1.5 text-muted">{scan.n_targets}</td>
                 <td className="px-3 py-1.5 text-muted">{scan.n_findings}</td>
+                <td className="px-3 py-1.5 text-muted">
+                  {scan.origin === "import"
+                    ? t("history_origin_import")
+                    : t("history_origin_scan")}
+                </td>
                 <td className="px-3 py-1.5">
                   <span className="inline-flex gap-3">
                     {EXPORT_FORMATS.map((format) => (

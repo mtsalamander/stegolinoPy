@@ -1,6 +1,6 @@
 # stegolinopy Tutorial
 
-Last updated: 2026-12-30 22:40
+Last updated: 2026-12-31 18:50
 
 A visual, step-by-step guide to installing, scanning, and analyzing with stegolinopy.
 
@@ -358,7 +358,7 @@ pip install "stegolinopy[web]"     # the built SPA ships inside the package — 
 stegolinopy-web                    # serves http://127.0.0.1:8765
 ```
 
-A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps running in parallel, untouched. The SPA has five tabs — Scan, Devices, CVE, Flow, and History — plus a cycling header mascot and a light/dark theme toggle. Scans run as asyncio tasks with live progress and findings streaming over a WebSocket feed: the scan inputs with the restriction-policy picker, a findings table with severity chips and free-text filtering, a detail drawer (finding JSON, raw hexdump, OSI tree), and JSON/CSV/HTML/PCAP exports. The Devices tab streams live discovery (passive ARP-cache read + bounded TCP sweep + reverse-DNS naming) over its own feed, the CVE tab lists every recorded NVD hit, and the Flow tab animates protocol steps from the same engine data the GUI animates from. Translation is client-side, from the same EN/DE/FR tables the CLI uses. A few backend capabilities are REST-only so far: JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports.
+A local browser UI over the same Tk-free scan engine — the tkinter GUI keeps running in parallel, untouched. The SPA has five tabs — Scan, Devices, CVE, Flow, and History — plus a cycling header mascot and a light/dark theme toggle. Scans run as asyncio tasks with live progress and findings streaming over a WebSocket feed: the scan inputs with the restriction-policy picker, a findings table with severity chips and free-text filtering, a detail drawer (finding JSON, raw hexdump, OSI tree), and JSON/CSV/HTML/PCAP exports. The Devices tab streams live discovery (passive ARP-cache read + bounded TCP sweep + reverse-DNS naming) over its own feed, the CVE tab lists every recorded NVD hit, and the Flow tab animates protocol steps from the same engine data the GUI animates from. Translation is client-side, from the same EN/DE/FR tables the CLI uses. JSON/PCAP import and json/csv/html export controls live in the History tab — which tags every recorded run with its origin, scan or import — while the Scan tab carries the built-in self-test button and the pipeline-stage strip animates live during a run.
 
 `stegolinopy-web` is a console script: `pyproject.toml` declares it under `[project.scripts]` (`stegolinopy-web = "stegolinopy.web.server:main"`), and pip generates the small wrapper in your virtual environment's `bin/` at install time. `python -m stegolinopy.web` starts the same server; `--host` and `--port` override the defaults (`127.0.0.1:8765`). History and language behave exactly as in the CLI — `STEGOLINOPYPY_HISTORY_DB` and `STEGOLINOPYPY_LANG` apply (see [section 5](#5-exit-codes-and-environment-variables)).
 

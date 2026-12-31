@@ -1,10 +1,10 @@
 # Web App — Architecture & Reference
 
-Last updated: 2026-12-30 22:40
+Last updated: 2026-12-31 18:50
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib core, optional extras). Use it solely on networks you own or are authorized to test.
 
-A local browser UI over the same Tk-free scan engine as the CLI and the tkinter GUI — which keeps running in parallel, untouched. The SPA has five tabs — Scan (inputs, live progress and findings, the findings table and detail drawer, exports), Devices (live discovery graph and table), CVE (recorded NVD hits), Flow (protocol-step animation), and History (recorded runs, diff, delete) — plus a cycling header mascot and a light/dark theme toggle, all in EN/DE/FR. A few backend capabilities are REST-only so far: JSON/PCAP import, the built-in self-test, pipeline-stage animation data, and recorded-scan exports. The big picture lives in the [README](../README.md); this document is the web app's own reference.
+A local browser UI over the same Tk-free scan engine as the CLI and the tkinter GUI — which keeps running in parallel, untouched. The SPA has five tabs — Scan (inputs, live progress and findings, the findings table and detail drawer, exports), Devices (live discovery graph and table), CVE (recorded NVD hits), Flow (protocol-step animation), and History (recorded runs, origin, import, export, diff, delete) — plus a cycling header mascot and a light/dark theme toggle, all in EN/DE/FR. JSON/PCAP import and json/csv/html export controls live in the History tab — which tags every recorded run with its origin, scan or import — while the Scan tab carries the built-in self-test button and the pipeline-stage strip animates live during a run. The big picture lives in the [README](../README.md); this document is the web app's own reference.
 
 ## Contents
 

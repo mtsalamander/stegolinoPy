@@ -65,9 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both animate from, with the GUI wrappers importing from them so
   neither UI can drift
 - Recorded scans carry an `origin` (`scan` or `import`): imported runs
-  are tagged with their provenance, and every recorded run stays
-  diffable and exportable; legacy databases are migrated on open, so
-  existing rows read back as `scan`
+  are tagged with their provenance, the web app's history table shows
+  the tag in its own column, and every recorded run stays diffable and
+  exportable; legacy databases are migrated on open, so existing rows
+  read back as `scan`
 
 ### Changed
 
