@@ -1,7 +1,6 @@
 # stegolinopy
 
-Last updated: 2026-12-30 22:40
-
+Last updated: 2027-01-01 00:30
 A modular network scanner built with modern Python engineering principles: simple, robust, extendable, and secure.
 
 ## Scope
