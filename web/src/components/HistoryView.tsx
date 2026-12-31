@@ -1,11 +1,13 @@
 /**
- * The history view: the recorded scans table with refresh, a two-scan
- * compare (new vs. resolved findings), and a single-scan delete behind
- * a confirm dialog — the same operations as the GUI's history window.
+ * The history view: the recorded scans table with refresh, JSON/PCAP
+ * import buttons, per-row export links (json, csv, html — no pcap, since
+ * recorded runs keep no capture bytes), a two-scan compare (new vs.
+ * resolved findings), and a single-scan delete behind a confirm dialog.
  */
 import { useEffect, useState } from "react";
 import {
   api,
+  historyExportUrl,
   type FindingJson,
   type HistoryDiffResponse,
   type HistoryRecord,
@@ -23,6 +25,9 @@ interface DiffState {
   ids: [number, number];
   result: HistoryDiffResponse;
 }
+
+/** The recorded-run export formats — no pcap: captures are not persisted. */
+const EXPORT_FORMATS = ["json", "csv", "html"] as const;
 
 function DiffFinding({ finding }: { finding: FindingJson }) {
   return (
@@ -45,6 +50,7 @@ export function HistoryView() {
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const load = async (): Promise<void> => {
     setBusy(true);
@@ -118,6 +124,30 @@ export function HistoryView() {
     }
   };
 
+  /**
+   * The GUI's import appends to the live model; the web import persists the
+   * file as an origin="import" history scan instead — so a successful import
+   * refreshes the list, and the file's name stands in for the GUI's {path}.
+   */
+  const importFile = async (file: File, kind: "json" | "pcap"): Promise<void> => {
+    setImporting(true);
+    setBanner(null);
+    try {
+      const bytes = await file.arrayBuffer();
+      const res =
+        kind === "json" ? await api.importJson(bytes) : await api.importPcap(bytes);
+      setBanner({
+        tone: "info",
+        text: t("imported", { count: res.n_findings, path: file.name }),
+      });
+      await load();
+    } catch (err) {
+      setBanner({ tone: "error", text: describeApiError(err, t) });
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const buttonCls =
     "rounded-md border border-edge px-3 py-1.5 text-sm text-ink hover:border-accent hover:text-accent-bright disabled:opacity-50";
 
@@ -148,6 +178,46 @@ export function HistoryView() {
         >
           {t("history_delete")}
         </button>
+        <label
+          className={`${buttonCls} cursor-pointer ${
+            busy || importing ? "cursor-not-allowed opacity-50" : ""
+          }`}
+        >
+          {t("import_json")}
+          <input
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            disabled={busy || importing}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file !== undefined) {
+                void importFile(file, "json");
+              }
+            }}
+          />
+        </label>
+        <label
+          className={`${buttonCls} cursor-pointer ${
+            busy || importing ? "cursor-not-allowed opacity-50" : ""
+          }`}
+        >
+          {t("import_pcap")}
+          <input
+            type="file"
+            accept=".pcap,.cap"
+            className="hidden"
+            disabled={busy || importing}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file !== undefined) {
+                void importFile(file, "pcap");
+              }
+            }}
+          />
+        </label>
       </div>
       {banner !== null && (
         <p
@@ -178,6 +248,7 @@ export function HistoryView() {
               <th className="px-3 py-2 font-medium">
                 {t("history_col_findings")}
               </th>
+              <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -205,6 +276,21 @@ export function HistoryView() {
                 </td>
                 <td className="px-3 py-1.5 text-muted">{scan.n_targets}</td>
                 <td className="px-3 py-1.5 text-muted">{scan.n_findings}</td>
+                <td className="px-3 py-1.5">
+                  <span className="inline-flex gap-3">
+                    {EXPORT_FORMATS.map((format) => (
+                      <a
+                        key={format}
+                        href={historyExportUrl(scan.id, format)}
+                        download
+                        aria-label={t(`export_${format}`)}
+                        className="text-accent-bright hover:underline"
+                      >
+                        {format}
+                      </a>
+                    ))}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>

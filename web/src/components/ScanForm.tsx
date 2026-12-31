@@ -2,9 +2,11 @@
  * The scan form: target spec, ports, timing, the module checklist, and
  * the policy picker in one card. Start runs the server's validate
  * endpoint first — public addresses pop the confirm dialog (mirroring
- * the GUI's askyesno) — then creates the job. The numeric inputs are
- * checked client-side against the server's limits; every other bound is
- * the server's keyed 400s, rendered here as translated banners.
+ * the GUI's askyesno) — then creates the job; the Self-Test button runs
+ * the loopback probe against the checked modules (every module when none
+ * is checked — the GUI's fallback). The numeric inputs are checked
+ * client-side against the server's limits; every other bound is the
+ * server's keyed 400s, rendered here as translated banners.
  */
 import { useEffect, useState } from "react";
 import {
@@ -54,6 +56,7 @@ export function ScanForm({ activeJobId, jobRunning, onStarted }: ScanFormProps) 
   const [helpName, setHelpName] = useState<string | null>(null);
   const [mode, setMode] = useState<PolicyMode>("private");
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [pending, setPending] = useState<{
     body: ScanBody;
@@ -173,6 +176,28 @@ export function ScanForm({ activeJobId, jobRunning, onStarted }: ScanFormProps) 
     }
   };
 
+  const selfTest = async (): Promise<void> => {
+    setTesting(true);
+    setBanner(null);
+    try {
+      // The GUI's fallback: no module checked means every module, which is
+      // the server's own null-means-all convention.
+      const res = await api.selfTest(selected.size > 0 ? [...selected] : null);
+      setBanner(
+        res.ok
+          ? { tone: "info", text: t("self_test_ok", { count: res.count }) }
+          : {
+              tone: "error",
+              text: t("self_test_failed", { exc: res.error ?? "" }),
+            },
+      );
+    } catch (err) {
+      setBanner({ tone: "error", text: describeApiError(err, t) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const toggleModule = (name: string): void => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -283,6 +308,14 @@ export function ScanForm({ activeJobId, jobRunning, onStarted }: ScanFormProps) 
               {t("stop")}
             </button>
           )}
+          <button
+            type="button"
+            disabled={busy || testing}
+            className="rounded-md border border-edge px-4 py-1.5 text-sm text-ink hover:border-accent hover:text-accent-bright disabled:opacity-50"
+            onClick={() => void selfTest()}
+          >
+            {testing ? t("self_test_running") : t("self_test")}
+          </button>
         </div>
       </form>
       {pending !== null && (

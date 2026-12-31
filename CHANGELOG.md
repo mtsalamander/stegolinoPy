@@ -53,8 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`POST /api/import/json`, `POST /api/import/pcap`), the loopback
   self-test (`POST /api/selftest`), pipeline-stage data
   (`GET /api/pipeline/stages`), and recorded-scan exports
-  (`GET /api/history/{scan_id}/export`) — the last four are API-only
-  so far
+  (`GET /api/history/{scan_id}/export`) — the last four now have their
+  SPA surfaces too: JSON/PCAP import buttons and per-row export links in
+  the history view, the loopback self-test button in the scan form, and
+  the live pipeline-stage strip under the scan progress
 - Shared engine modules at the package root — `devices.py` (Tk-free
   discovery sweep: passive ARP-cache read + bounded TCP sweep +
   reverse-DNS naming), `flow.py` (protocol step trees), `pipeline.py`

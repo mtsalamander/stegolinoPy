@@ -2,10 +2,11 @@
  * The app shell: brand bar (title, tagline, live server version, mascot,
  * theme toggle, connection dot, language picker), Scan / Devices / CVE /
  * Flow / Scan history tabs, and their views. The scan view composes the
- * form, live progress, exports, severity chips, findings table, and detail
- * drawer; devices sweeps networks, CVE merges the live findings with the
- * recorded history, Flow animates a module's protocol steps, and the
- * history view lists, compares, and deletes recorded scans.
+ * form, live progress, the pipeline-stage strip, exports, severity chips,
+ * findings table, and detail drawer; devices sweeps networks, CVE merges
+ * the live findings with the recorded history, Flow animates a module's
+ * protocol steps, and the history view lists, imports, exports, compares,
+ * and deletes recorded scans.
  */
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, type FindingSummary } from "./api";
@@ -21,6 +22,7 @@ import {
 } from "./components/FindingsTable";
 import { FlowView } from "./components/FlowView";
 import { HistoryView } from "./components/HistoryView";
+import { PipelineStages } from "./components/PipelineStages";
 import { LanguageSelect } from "./components/LanguageSelect";
 import { MascotBuddy } from "./components/MascotBuddy";
 import { ProgressPanel } from "./components/ProgressPanel";
@@ -184,6 +186,7 @@ export default function App() {
             {job !== null && (
               <ProgressPanel job={job} feedStatus={feedStatus} />
             )}
+            <PipelineStages jobId={activeJobId} running={jobRunning} />
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <SeverityChips
