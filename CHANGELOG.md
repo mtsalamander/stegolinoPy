@@ -142,8 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tools tab keeps only Run Tests and the OSI Model explorer
 - The i18n tables retire the 15 keys orphaned by the layout pass
   (dissolved buttons, their tooltips and hints, the old tool-group
-  titles) and gain the progress-card status-line key — EN/DE/FR reach
-  711 keys each and stay key-symmetric
+  titles) and gain the progress-card status-line key — EN/DE/FR stay
+  key-symmetric
 - Development Status classifier: Production/Stable → Beta
 - CI: bandit and pip-audit results now gate the security workflow (a
   silent `|| true` swallowed failures before); the coverage gate moved
@@ -195,7 +195,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failure, a failing self-test probe, and a scan or device-job failure
   travel as fixed machine keys (`web_import_invalid` loses its
   `{error}` param; new `web_scan_failed`, `web_devices_failed`,
-  `web_selftest_failed` — EN/DE/FR reach 714 keys each), with the full
+  `web_selftest_failed`), with the full
   exception logged server-side
 - `POST /api/devices` now caps its `networks` input — at most 32 CIDRs
   of at most 64 characters each, an overflow a keyed `422` before the
