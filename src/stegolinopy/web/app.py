@@ -1,5 +1,5 @@
 """FastAPI app factory for the stegolinopy web app.
-Last updated: 2026-12-29 21:22
+Last updated: 2026-12-30 14:33
 
 What it is for:
     Builds the ASGI app: the REST routers and the bundled React SPA. Every
@@ -8,17 +8,19 @@ What it is for:
     i18n coordinates, message the English fallback.
 
 Flow:
-    create_app() builds the app with a lifespan that owns the JobManager
-    and the HistoryStore (live scans are hard-stopped and the database
-    closed when the app shuts down), registers the routers (meta, then
-    scans, the WS feed, and history), then the error handlers
-    (an HTTPException leaves as the envelope; a pydantic RequestValidationError
-    becomes a keyed 422 envelope), then a catch-all route that serves the built SPA
-    from static/ (FileResponse for real files, index.html for unknown page
-    paths — the SPA's client-side router takes it from there). When the
-    built assets are missing (a source checkout that never ran npm run
-    build), the app still starts and answers "/" with a translated
-    web_static_missing hint instead of crashing.
+    create_app() builds the app with a lifespan that owns the three stores:
+    the JobManager and the DeviceManager (live scans and live device
+    discovery are hard-stopped) and the HistoryStore (closed). It registers
+    the routers — meta, scans and its WS feed, devices and its WS feed,
+    import, self-test, CVE, flow/pipeline, history — then the error handlers
+    (an HTTPException leaves as the envelope; a pydantic
+    RequestValidationError becomes a keyed 422 envelope), then a catch-all
+    route that serves the built SPA from static/ (FileResponse for real
+    files, index.html for unknown page paths — the SPA's client-side router
+    takes it from there). When the built assets are missing (a source
+    checkout that never ran npm run build), the app still starts and
+    answers "/" with a translated web_static_missing hint instead of
+    crashing.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -41,7 +43,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from stegolinopy import __version__
 from stegolinopy.history import HistoryStore
 from stegolinopy.i18n import tr
-from stegolinopy.web import routes_history, routes_meta, routes_scans
+from stegolinopy.web import (
+    routes_cve,
+    routes_devices,
+    routes_flow,
+    routes_history,
+    routes_import,
+    routes_meta,
+    routes_scans,
+    routes_selftest,
+)
+from stegolinopy.web.devices import DeviceManager
 from stegolinopy.web.jobs import JobManager
 
 #: Directory holding the built SPA, shipped inside the package.
@@ -57,11 +69,13 @@ def _envelope(key: str, params: dict[str, Any], message: str, status: int) -> JS
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Own the stores for the app's lifetime: stop live scans, close history."""
+    """Own the stores for the app's lifetime: stop live work, close history."""
     app.state.jobs = JobManager()
+    app.state.devices = DeviceManager()
     app.state.history = HistoryStore()
     yield
     await app.state.jobs.shutdown()
+    await app.state.devices.shutdown()
     app.state.history.close()
 
 
@@ -76,6 +90,13 @@ def create_app(*, static_dir: Path | None = None) -> FastAPI:
     app.include_router(routes_meta.router)
     app.include_router(routes_scans.router)
     app.include_router(routes_scans.ws_router)
+    app.include_router(routes_devices.router)
+    app.include_router(routes_devices.ws_router)
+    app.include_router(routes_import.router)
+    app.include_router(routes_selftest.router)
+    app.include_router(routes_cve.router)
+    app.include_router(routes_flow.router)
+    app.include_router(routes_flow.pipeline_router)
     app.include_router(routes_history.router)
 
     static = static_dir if static_dir is not None else STATIC_DIR

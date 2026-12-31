@@ -1,11 +1,12 @@
-"""Meta routes: health, module catalog, timing templates, i18n tables.
-Last updated: 2026-12-29 19:56
+"""Meta routes: health, module catalog, timing templates, i18n, mascot data.
+Last updated: 2026-12-30 14:33
 
 What it is for:
     Read-only endpoints the SPA needs before it can do anything: liveness +
     version, the module catalog with the timing limits the scan form
-    enforces, timing-template CRUD, and the translation tables for
-    client-side i18n.
+    enforces, timing-template CRUD, the translation tables for client-side
+    i18n, and the mascot's sprite data — served rather than copied into the
+    frontend, so the two can never drift apart.
 
 Flow:
     Every route is a pure function of existing engine state — no scan
@@ -31,6 +32,7 @@ from fastapi import APIRouter, HTTPException, Response
 from stegolinopy import __version__
 from stegolinopy.core.models import CONCURRENCY_MAX, CONCURRENCY_MIN, DEFAULT_CONCURRENCY, TIMEOUT_MAX, TIMEOUT_MIN
 from stegolinopy.i18n import available_languages, language_name, translations_for
+from stegolinopy.mascot import DEFAULT_PERSONALITY, PALETTES, PERSONALITIES, Personality
 from stegolinopy.modules import default_registry
 from stegolinopy.profiles import BUILTIN_PROFILES, ProfileStore, TimingProfile
 from stegolinopy.web.schemas import ProfileIn, error_detail
@@ -155,3 +157,37 @@ def language_table(lang: str) -> dict[str, Any]:
     if table is None:
         raise HTTPException(status_code=404, detail=error_detail("not_found"))
     return {"code": lang, "name": language_name(lang), "translations": table}
+
+
+def _sprite_size(personality: Personality) -> dict[str, int]:
+    """One frame's (width, height) in sprite pixels — sprite_size()'s per-personality view."""
+    rows = personality.frames[0]
+    return {"width": max(len(row) for row in rows), "height": len(rows)}
+
+
+@router.get("/mascot")
+def mascot() -> dict[str, Any]:
+    """The mascot personalities as sprite data, for the header buddy to animate.
+
+    The frames are character grids, not images: the client maps each character
+    through a palette to a rectangle, exactly as gui_mascot.draw() does, so a
+    personality costs a few hundred bytes instead of a committed asset that
+    could drift from the tkinter GUI's.
+    """
+    return {
+        "default": DEFAULT_PERSONALITY,
+        "personalities": [
+            {
+                "name": personality.name,
+                "tempo_ms": personality.tempo_ms,
+                "notes": list(personality.notes),
+                "react": personality.react,
+                "intro_key": personality.intro_key,
+                "label_key": personality.label_key,
+                "frames": personality.frames,
+                "size": _sprite_size(personality),
+            }
+            for personality in PERSONALITIES.values()
+        ],
+        "palettes": PALETTES,
+    }

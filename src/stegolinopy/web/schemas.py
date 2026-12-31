@@ -1,12 +1,12 @@
 """Pydantic request models and the shared error-envelope vocabulary.
-Last updated: 2026-12-29 20:37
+Last updated: 2026-12-30 14:20
 
 What it is for:
     The web layer's shared vocabulary: the request-body models (ProfileIn
-    for timing templates; ScanRequest and PolicyIn for scans) and
-    error_detail(), the one place that builds the {"key", "params",
-    "message"} payload every HTTPException carries — so app.py's handler
-    always emits the same envelope.
+    for timing templates; ScanRequest and PolicyIn for scans; DevicesIn for
+    discovery; SelfTestIn for the built-in self-test) and error_detail(),
+    the one place that builds the {"key", "params", "message"} payload every
+    HTTPException carries — so app.py's handler always emits the same envelope.
 
 Flow:
     Routes raise HTTPException(status, detail=error_detail(key, params));
@@ -75,3 +75,26 @@ class ScanRequest(BaseModel):
     concurrency: int = DEFAULT_CONCURRENCY
     modules: list[str] = Field(default_factory=list)
     policy: PolicyIn = Field(default_factory=PolicyIn)
+
+
+class DevicesIn(BaseModel):
+    """POST /api/devices body: the CIDR cover plus the discovery's timing.
+
+    Same division of labour as ScanRequest — pydantic guards the shapes, the
+    route raises the keyed 400s. The restriction policy is deliberately not
+    a field: discovery always probes with a server-side private policy.
+    """
+
+    networks: list[str]
+    timeout: float = 2.0
+    concurrency: int = DEFAULT_CONCURRENCY
+
+
+class SelfTestIn(BaseModel):
+    """POST /api/selftest body: an optional module subset to exercise.
+
+    `modules` stays nullable rather than defaulting to the registry's list so
+    "every module" and "the client did not say" are one and the same request.
+    """
+
+    modules: list[str] | None = None

@@ -1,14 +1,15 @@
-"""History routes: list, inspect, delete, and diff recorded scan runs.
-Last updated: 2026-12-29 21:22
+"""History routes: list, inspect, delete, export, and diff recorded scan runs.
+Last updated: 2026-12-30 14:33
 
 What it is for:
     The read-and-remove surface over the scan history database
     (history.py): GET /api/history lists the recorded runs newest-first,
-    GET /api/history/{scan_id} returns one run's findings, DELETE
-    /api/history/{scan_id} removes a run, and GET /api/history/diff
-    ?old=&new= compares two runs into what appeared and what got
-    resolved. Every miss leaves through the app's one error envelope,
-    keyed history_scan_missing.
+    GET /api/history/{scan_id} returns one run's findings, GET
+    /api/history/{scan_id}/export?format=json|csv|html re-renders a run as a
+    downloadable report, DELETE /api/history/{scan_id} removes a run, and
+    GET /api/history/diff ?old=&new= compares two runs into what appeared
+    and what got resolved. Every miss leaves through the app's one error
+    envelope, keyed history_scan_missing.
 
 Flow:
     The app's lifespan owns a single HistoryStore (app.state.history)
@@ -29,7 +30,9 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from stegolinopy.core.models import ScanReport
 from stegolinopy.history import HistoryStore
+from stegolinopy.output.csvhtml import findings_to_csv, findings_to_html
 from stegolinopy.web.schemas import error_detail
 
 router = APIRouter(prefix="/api/history", tags=["history"])
@@ -73,6 +76,43 @@ async def get_scan(scan_id: int, request: Request) -> dict[str, Any]:
     _scan_or_404(store, scan_id)
     findings = [finding.to_json() for finding in store.load_findings(scan_id)]
     return {"scan_id": scan_id, "findings": findings}
+
+
+@router.get("/{scan_id}/export")
+async def export_scan(scan_id: int, format: str, request: Request) -> Response:
+    """A recorded scan as json, csv, or html — pcap is deliberately absent.
+
+    The history schema stores the findings' facts but not their captures, so
+    there are no packet bytes to serialise; the three text formats are
+    everything a recorded run can still say.
+    """
+    store = _store(request)
+    _scan_or_404(store, scan_id)
+    report = ScanReport(targets=[], findings=store.load_findings(scan_id))
+    if format == "json":
+        body: str | bytes = report.to_json()
+        media_type = "application/json"
+    elif format == "csv":
+        body = findings_to_csv(report)
+        media_type = "text/csv"
+    elif format == "html":
+        body = findings_to_html(report)
+        media_type = "text/html"
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=error_detail(
+                "invalid_request",
+                {"field": "format", "reason": "must be one of: json, csv, html"},
+            ),
+        )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="history-{scan_id}.{format}"'
+        },
+    )
 
 
 @router.delete("/{scan_id}", status_code=204)

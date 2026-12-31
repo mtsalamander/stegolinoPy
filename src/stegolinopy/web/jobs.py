@@ -1,5 +1,5 @@
 """Scan jobs: background asyncio scans with a live per-subscriber event feed.
-Last updated: 2026-12-29 20:37
+Last updated: 2026-12-30 14:33
 
 What it is for:
     Runs one validated ScanPlan as a background asyncio task on uvicorn's own
@@ -60,11 +60,12 @@ class ScanPlan:
     targets: list[Target]
 
 
-def _finding_summary(finding: Finding) -> dict[str, Any]:
+def finding_summary(finding: Finding) -> dict[str, Any]:
     """The live-feed view of a finding: Finding.to_json() minus the capture.
 
     Captures are served on demand (GET .../findings/{index}); streaming
-    capture hex for every finding would bloat the WS feed.
+    capture hex for every finding would bloat the WS feed. The self-test
+    result reuses this shape, so the SPA renders both with one table.
     """
     layer = finding.osi_layer()
     return {
@@ -133,7 +134,7 @@ class ScanJob:
             self._publish(
                 {
                     "type": "finding",
-                    "finding": _finding_summary(finding),
+                    "finding": finding_summary(finding),
                     "duration": duration,
                 }
             )
@@ -178,7 +179,7 @@ class ScanJob:
         """Findings plus per-probe duration — the findings-table source."""
         summaries: list[dict[str, Any]] = []
         for finding in self.findings:
-            entry = _finding_summary(finding)
+            entry = finding_summary(finding)
             entry["duration_s"] = self.probe_timing.get(
                 (finding.module, str(finding.target)), 0.0
             )
