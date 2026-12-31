@@ -107,25 +107,36 @@ CHILDREN = {"gui": child_gui, "flow": child_flow, "analysis": child_analysis}
 # --------------------------------------------------------------------------
 
 def _find_window_id(pid: int) -> int | None:
-    """The on-screen window id owned by `pid` (largest area wins)."""
+    """The window id owned by `pid` (largest area wins).
+
+    On-screen windows first, then the full list as a fallback: a window
+    spawned from an IDE terminal can land on a different Mission Control
+    space and never join the on-screen list, while `screencapture -l`
+    still captures its surface (the uniform-frame check in _normalise()
+    guards against a bad capture).
+    """
     import Quartz
 
-    wins = Quartz.CGWindowListCopyWindowInfo(
+    options = (
         Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
-        Quartz.kCGNullWindowID,
-    ) or []
-    best_id, best_area = None, 0.0
-    for w in wins:
-        try:
-            if int(w["kCGWindowOwnerPID"]) != pid:
+        Quartz.kCGWindowListOptionAll,
+    )
+    for option in options:
+        wins = Quartz.CGWindowListCopyWindowInfo(option, Quartz.kCGNullWindowID) or []
+        best_id, best_area = None, 0.0
+        for w in wins:
+            try:
+                if int(w["kCGWindowOwnerPID"]) != pid:
+                    continue
+                bounds = w["kCGWindowBounds"]
+                area = float(bounds["Width"]) * float(bounds["Height"])
+                if area > best_area:
+                    best_id, best_area = int(w["kCGWindowNumber"]), area
+            except (KeyError, TypeError, ValueError):
                 continue
-            bounds = w["kCGWindowBounds"]
-            area = float(bounds["Width"]) * float(bounds["Height"])
-            if area > best_area:
-                best_id, best_area = int(w["kCGWindowNumber"]), area
-        except (KeyError, TypeError, ValueError):
-            continue
-    return best_id
+        if best_id is not None:
+            return best_id
+    return None
 
 
 def _wait_for_window(pid: int, timeout: float = 30.0) -> int:
