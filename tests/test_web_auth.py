@@ -1,5 +1,5 @@
-"""Session auth primitive tests: the signed cookie, its gates, the throttle.
-Last updated: 2026-12-31 20:15
+"""Session auth tests: the signed cookie, its gates, the throttle, the routes.
+Last updated: 2026-12-31 20:33
 
 What it is for:
     Pins web/auth.py's contract before any of it is wired into the app:
@@ -7,15 +7,20 @@ What it is for:
     accepts a fresh one and rejects tampering, the wrong password, expiry,
     and every shape of garbage — always False, never an exception;
     verify_request and client_of read a connection out of an ASGI scope;
-    and LoginThrottle blocks a client after 5 failures in a 60-second
-    window, slides that window, isolates clients, and evicts the oldest
-    beyond its bound.
+    LoginThrottle blocks a client after 5 failures in a 60-second window,
+    slides that window, isolates clients, and evicts the oldest beyond its
+    bound. Then pins the three auth routes end to end: login mints or
+    rejects (with the throttle and the configuration in the way), logout
+    clears, and the session probe answers 200 or the keyed 401.
 
 Flow:
-    No server involved: the cookie tests inject the clock (now=), the
-    throttle tests advance a hand-rolled fake over time.monotonic, and the
-    eviction case shrinks the client bound via monkeypatch instead of
-    recording 1025 clients — every case is deterministic.
+    The primitive cases need no server: the cookie tests inject the clock
+    (now=), the throttle tests advance a hand-rolled fake over
+    time.monotonic, and the eviction case shrinks the client bound via
+    monkeypatch instead of recording 1025 clients. The route cases drive
+    the real ASGI app through TestClient; the password rides on app.state
+    because create_app() only grows a password parameter with the
+    enforcement flip — every case is deterministic.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -27,14 +32,18 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Iterator
 
 import pytest
 
-# auth.py pulls in the [web] stack (pydantic via schemas, starlette) — the
-# same guard the sibling web tests use.
+# The whole file pulls in the [web] stack (fastapi, starlette, pydantic via
+# schemas) — the same guard the sibling web tests use.
 pytest.importorskip("fastapi")
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from stegolinopy.web import auth  # noqa: E402
+from stegolinopy.web.app import create_app  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
 
@@ -195,3 +204,95 @@ def test_throttle_evicts_the_oldest_client(monkeypatch: pytest.MonkeyPatch) -> N
     assert throttle.retry_after("old") is None, "the oldest client was evicted"
     assert throttle.retry_after("mid") is not None
     assert throttle.retry_after("new") is not None
+
+
+@pytest.fixture()
+def secured_client() -> Iterator[TestClient]:
+    """A TestClient on an app whose shared password is already configured."""
+    app = create_app()
+    app.state.password = PASSWORD
+    with TestClient(app) as client:
+        yield client
+
+
+def test_login_without_a_password_reports_not_configured() -> None:
+    with TestClient(create_app()) as client:
+        resp = client.post("/api/auth/login", json={"password": PASSWORD})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["key"] == "web_auth_not_configured"
+
+
+def test_login_with_a_wrong_password_is_rejected(secured_client: TestClient) -> None:
+    resp = secured_client.post("/api/auth/login", json={"password": PASSWORD + "x"})
+    assert resp.status_code == 401
+    assert resp.json()["error"]["key"] == "web_auth_invalid"
+    assert resp.headers.get("set-cookie") is None
+
+
+def test_login_with_the_password_sets_a_session_cookie(secured_client: TestClient) -> None:
+    resp = secured_client.post("/api/auth/login", json={"password": PASSWORD})
+    assert resp.status_code == 200
+    assert resp.json() == {"authenticated": True}
+    cookie = resp.headers["set-cookie"]
+    assert cookie.startswith(f"{auth.COOKIE_NAME}=")
+    assert f"Max-Age={auth.SESSION_TTL_SECONDS}" in cookie
+    assert "Path=/" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=strict" in cookie
+
+
+def test_session_probe_without_a_password_is_authenticated() -> None:
+    with TestClient(create_app()) as client:
+        resp = client.get("/api/auth/session")
+    assert resp.status_code == 200
+    assert resp.json() == {"authenticated": True}
+
+
+def test_session_probe_without_a_cookie_is_required(secured_client: TestClient) -> None:
+    resp = secured_client.get("/api/auth/session")
+    assert resp.status_code == 401
+    assert resp.json()["error"]["key"] == "web_auth_required"
+
+
+def test_session_probe_after_login_is_authenticated(secured_client: TestClient) -> None:
+    login = secured_client.post("/api/auth/login", json={"password": PASSWORD})
+    assert login.status_code == 200
+    resp = secured_client.get("/api/auth/session")
+    assert resp.status_code == 200
+    assert resp.json() == {"authenticated": True}
+
+
+def test_logout_clears_the_session(secured_client: TestClient) -> None:
+    secured_client.post("/api/auth/login", json={"password": PASSWORD})
+    resp = secured_client.post("/api/auth/logout")
+    assert resp.status_code == 204
+    cookie = resp.headers["set-cookie"]
+    assert cookie.startswith(f"{auth.COOKIE_NAME}=")
+    assert "Max-Age=0" in cookie
+    assert secured_client.get("/api/auth/session").status_code == 401
+
+
+def test_logout_without_a_session_is_idempotent(secured_client: TestClient) -> None:
+    assert secured_client.post("/api/auth/logout").status_code == 204
+    assert secured_client.post("/api/auth/logout").status_code == 204
+
+
+def test_login_throttles_repeated_failures(secured_client: TestClient) -> None:
+    for _ in range(5):
+        wrong = secured_client.post("/api/auth/login", json={"password": "wrong"})
+        assert wrong.status_code == 401
+    resp = secured_client.post("/api/auth/login", json={"password": PASSWORD})
+    assert resp.status_code == 429
+    body = resp.json()["error"]
+    assert body["key"] == "web_auth_throttled"
+    assert body["params"]["seconds"] >= 1
+    assert int(resp.headers["retry-after"]) >= 1
+
+
+def test_login_rejects_an_oversized_password() -> None:
+    with TestClient(create_app()) as client:
+        resp = client.post("/api/auth/login", json={"password": "a" * 1025})
+    assert resp.status_code == 422
+    body = resp.json()["error"]
+    assert body["key"] == "invalid_request"
+    assert body["params"]["field"] == "password"

@@ -1,5 +1,5 @@
 """English (en) translations for stegolinopy — the fallback source of truth.
-Last updated: 2026-12-30 22:47
+Last updated: 2026-12-31 20:33
 
 What it is for:
     Every user-facing string in stegolinopy is looked up by a stable key via
@@ -973,6 +973,16 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Show flow",
     "web_flow_endpoint_broadcast": "Broadcast",
     "web_pipeline_needs_job": "Run a scan first to see the pipeline stages.",
+    "web_auth_title": "Authentication required",
+    "web_auth_prompt": "This server is password-protected. Enter the password to continue.",
+    "web_auth_password": "Password",  # nosec  # a UI label, not a credential
+    "web_auth_submit": "Sign in",
+    "web_auth_invalid": "Wrong password.",
+    "web_auth_required": "Authentication required.",
+    "web_auth_throttled": "Too many failed sign-ins. Try again in {seconds} seconds.",
+    "web_auth_not_configured": "No password is configured on this server.",
+    "web_auth_logout": "Sign out",
+    "web_auth_checking": "Checking sign-in…",
     "web_scan_failed": "The scan hit an internal error — the server log has the details.",
     "web_devices_failed": "Device discovery hit an internal error — the server log has the details.",
     "web_selftest_failed": "The self-test probe hit an internal error — the server log has the details.",

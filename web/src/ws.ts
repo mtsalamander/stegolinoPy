@@ -3,10 +3,10 @@
  * snapshot-then-events protocol. Every event carries a monotonic seq; a gap
  * (a dropped event) or a reconnect fires onResync so REST — the
  * authoritative store — re-baselines the list. Reconnects use exponential
- * backoff while the job is still live; a terminal event or a 4404 (unknown
- * job) ends the feed for good. ScanFeed and DeviceFeed share all of that
- * through the module-private SocketFeed and differ only in the path they
- * dial and the events they type.
+ * backoff while the job is still live; a terminal event, a 4401
+ * (unauthorized), or a 4404 (unknown job) ends the feed for good. ScanFeed
+ * and DeviceFeed share all of that through the module-private SocketFeed
+ * and differ only in the path they dial and the events they type.
  */
 import type { DeviceInfo, DeviceJob, FindingSummary, Job } from "./api";
 
@@ -109,6 +109,7 @@ const TERMINAL_TYPES = new Set(["done", "error"]);
 const BACKOFF_START_MS = 500;
 const BACKOFF_MAX_MS = 8000;
 const UNKNOWN_JOB_CLOSE = 4404;
+const AUTH_CLOSE = 4401;
 
 /**
  * The socket mechanics both feeds share, written once: dial, exponential
@@ -164,7 +165,7 @@ class SocketFeed<TEvent extends { type: string; seq: number }> {
       if (this.closedByUser) {
         return;
       }
-      if (event.code === UNKNOWN_JOB_CLOSE || this.ended) {
+      if (event.code === UNKNOWN_JOB_CLOSE || event.code === AUTH_CLOSE || this.ended) {
         this.ended = true;
         this.opts.onStatus("ended");
         return;

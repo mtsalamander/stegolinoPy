@@ -1,12 +1,13 @@
 """Pydantic request models and the shared error-envelope vocabulary.
-Last updated: 2026-12-31 19:55
+Last updated: 2026-12-31 20:33
 
 What it is for:
     The web layer's shared vocabulary: the request-body models (ProfileIn
     for timing templates; ScanRequest and PolicyIn for scans; DevicesIn for
-    discovery; SelfTestIn for the built-in self-test) and error_detail(),
-    the one place that builds the {"key", "params", "message"} payload every
-    HTTPException carries — so app.py's handler always emits the same envelope.
+    discovery; LoginIn for the auth handshake; SelfTestIn for the built-in
+    self-test) and error_detail(), the one place that builds the
+    {"key", "params", "message"} payload every HTTPException carries — so
+    app.py's handler always emits the same envelope.
 
 Flow:
     Routes raise HTTPException(status, detail=error_detail(key, params));
@@ -102,3 +103,15 @@ class SelfTestIn(BaseModel):
     """
 
     modules: list[str] | None = None
+
+
+class LoginIn(BaseModel):
+    """POST /api/auth/login body: the shared password.
+
+    The cap is the whole constraint here: a missing or over-long password is
+    a keyed 422 from the app's validation handler, while every semantic
+    outcome — not configured, throttled, wrong password — is a route-side
+    keyed error the SPA translates.
+    """
+
+    password: Annotated[str, StringConstraints(max_length=1024)]

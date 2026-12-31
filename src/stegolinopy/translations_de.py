@@ -1,5 +1,5 @@
 """German (de) translations for stegolinopy.
-Last updated: 2026-12-30 22:47
+Last updated: 2026-12-31 20:33
 
 What it is for:
     The German message table registered with stegolinopy.i18n. Keys must match
@@ -977,6 +977,16 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Ablauf zeigen",
     "web_flow_endpoint_broadcast": "Broadcast",
     "web_pipeline_needs_job": "Führe zuerst einen Scan aus, um die Pipeline-Phasen zu sehen.",
+    "web_auth_title": "Authentifizierung erforderlich",
+    "web_auth_prompt": "Dieser Server ist passwortgeschützt. Passwort eingeben, um fortzufahren.",
+    "web_auth_password": "Passwort",  # nosec  # a UI label, not a credential
+    "web_auth_submit": "Anmelden",
+    "web_auth_invalid": "Falsches Passwort.",
+    "web_auth_required": "Authentifizierung erforderlich.",
+    "web_auth_throttled": "Zu viele fehlgeschlagene Anmeldungen. Erneut versuchen in {seconds} Sekunden.",
+    "web_auth_not_configured": "Auf diesem Server ist kein Passwort konfiguriert.",
+    "web_auth_logout": "Abmelden",
+    "web_auth_checking": "Anmeldung wird geprüft…",
     "web_scan_failed": "Der Scan ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",
     "web_devices_failed": "Die Gerätermittlung ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",
     "web_selftest_failed": "Der Selbsttest ist auf einen internen Fehler gestoßen — Details stehen im Server-Log.",

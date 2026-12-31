@@ -1,5 +1,5 @@
 """FastAPI app factory for the stegolinopy web app.
-Last updated: 2026-12-30 14:33
+Last updated: 2026-12-31 20:33
 
 What it is for:
     Builds the ASGI app: the REST routers and the bundled React SPA. Every
@@ -10,10 +10,12 @@ What it is for:
 Flow:
     create_app() builds the app with a lifespan that owns the three stores:
     the JobManager and the DeviceManager (live scans and live device
-    discovery are hard-stopped) and the HistoryStore (closed). It registers
-    the routers — meta, scans and its WS feed, devices and its WS feed,
-    import, self-test, CVE, flow/pipeline, history — then the error handlers
-    (an HTTPException leaves as the envelope; a pydantic
+    discovery are hard-stopped) and the HistoryStore (closed). It seeds the
+    auth state — the shared password, None until one is configured, and the
+    login throttle — synchronously, since neither needs a shutdown. It
+    registers the routers — meta, scans and its WS feed, devices and its WS
+    feed, import, self-test, CVE, flow/pipeline, history, auth — then the
+    error handlers (an HTTPException leaves as the envelope; a pydantic
     RequestValidationError becomes a keyed 422 envelope), then a catch-all
     route that serves the built SPA from static/ (FileResponse for real
     files, index.html for unknown page paths — the SPA's client-side router
@@ -44,6 +46,7 @@ from stegolinopy import __version__
 from stegolinopy.history import HistoryStore
 from stegolinopy.i18n import tr
 from stegolinopy.web import (
+    routes_auth,
     routes_cve,
     routes_devices,
     routes_flow,
@@ -53,6 +56,7 @@ from stegolinopy.web import (
     routes_scans,
     routes_selftest,
 )
+from stegolinopy.web.auth import LoginThrottle
 from stegolinopy.web.devices import DeviceManager
 from stegolinopy.web.jobs import JobManager
 
@@ -87,6 +91,8 @@ def create_app(*, static_dir: Path | None = None) -> FastAPI:
         description="A modular network scanner — local web app.",
         lifespan=lifespan,
     )
+    app.state.password = None
+    app.state.login_throttle = LoginThrottle()
     app.include_router(routes_meta.router)
     app.include_router(routes_scans.router)
     app.include_router(routes_scans.ws_router)
@@ -98,6 +104,7 @@ def create_app(*, static_dir: Path | None = None) -> FastAPI:
     app.include_router(routes_flow.router)
     app.include_router(routes_flow.pipeline_router)
     app.include_router(routes_history.router)
+    app.include_router(routes_auth.router)
 
     static = static_dir if static_dir is not None else STATIC_DIR
     index = static / "index.html"

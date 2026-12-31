@@ -1,5 +1,5 @@
 """French (fr) translations for stegolinopy.
-Last updated: 2026-12-30 22:47
+Last updated: 2026-12-31 20:33
 
 What it is for:
     The French message table registered with stegolinopy.i18n. Keys must match
@@ -991,6 +991,16 @@ TABLE: dict[str, str] = {
     "web_flow_show": "Afficher le flux",
     "web_flow_endpoint_broadcast": "Diffusion",
     "web_pipeline_needs_job": "Lancez d'abord un scan pour voir les étapes du pipeline.",
+    "web_auth_title": "Authentification requise",
+    "web_auth_prompt": "Ce serveur est protégé par mot de passe. Saisissez le mot de passe pour continuer.",
+    "web_auth_password": "Mot de passe",  # nosec  # a UI label, not a credential
+    "web_auth_submit": "Se connecter",
+    "web_auth_invalid": "Mot de passe incorrect.",
+    "web_auth_required": "Authentification requise.",
+    "web_auth_throttled": "Trop de connexions échouées. Réessayez dans {seconds} secondes.",
+    "web_auth_not_configured": "Aucun mot de passe n'est configuré sur ce serveur.",
+    "web_auth_logout": "Se déconnecter",
+    "web_auth_checking": "Vérification de la connexion…",
     "web_scan_failed": "Le scan a rencontré une erreur interne — le journal du serveur contient les détails.",
     "web_devices_failed": (
         "La découverte de périphériques a rencontré une erreur interne — "

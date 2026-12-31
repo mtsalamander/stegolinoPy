@@ -351,6 +351,10 @@ export interface PipelineStagesResponse {
   stages: PipelineStage[];
 }
 
+export interface SessionStatus {
+  authenticated: boolean;
+}
+
 export class ApiError extends Error {
   readonly key: string;
   readonly params: Record<string, unknown>;
@@ -472,4 +476,7 @@ export const api = {
     ),
   pipelineStages: (jobId: string) =>
     request<PipelineStagesResponse>(`/api/pipeline/stages?job_id=${encodeURIComponent(jobId)}`),
+  session: () => request<SessionStatus>("/api/auth/session"),
+  login: (password: string) => request<SessionStatus>("/api/auth/login", jsonPost({ password })),
+  logout: () => requestEmpty("/api/auth/logout", { method: "POST" }),
 };
