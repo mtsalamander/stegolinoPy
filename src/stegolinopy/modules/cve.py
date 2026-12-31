@@ -203,7 +203,12 @@ class CveScanModule(ScanModule):
                         description=_shorten(hit.description),
                     ),
                     key=f"cve:{hit.id}",
-                    data={"cve": hit.to_dict(), "product": product_name, "version": version},
+                    data={
+                        "cve": hit.to_dict(),
+                        "service": service.name,
+                        "product": product_name,
+                        "version": version,
+                    },
                 )
             )
 

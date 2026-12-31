@@ -1,15 +1,16 @@
 """Tests for the sqlite3 scan history (history.py) and its CLI wiring.
-Last updated: 2026-12-29 18:19
+Last updated: 2026-12-30 14:04
 
 What it is for:
     Regression coverage for the scan-history store: record/list/load
     round-trips, the STEGOLINOPYPY_HISTORY_DB redirect, persistence across
-    reopened connections, the new-vs-resolved diff (with multiplicity), the
-    language-neutral key identity, migration of pre-key databases, the
-    owner-only file permissions, deletion, and the CLI recording hook (real
-    scans recorded, --self-test not). The conftest autouse fixture points
-    the env var at a per-test tmp database, so nothing here touches the
-    real ~/.stegolinopy.
+    reopened connections, the origin tag (scan vs. import) and
+    findings_for_module(), the new-vs-resolved diff (with multiplicity), the
+    language-neutral key identity, migration of pre-key and pre-origin
+    databases, the owner-only file permissions, deletion, and the CLI
+    recording hook (real scans recorded, --self-test not). The conftest
+    autouse fixture points the env var at a per-test tmp database, so
+    nothing here touches the real ~/.stegolinopy.
 
 Flow:
     Store tests use ":memory:" or tmp_path databases; the CLI tests drive
@@ -85,6 +86,53 @@ def test_record_keeps_finding_data_json() -> None:
         scan_id = store.record(_report([_finding(data={"version": "1.2", "n": 3})]))
         (finding,) = store.load_findings(scan_id)
         assert finding.data == {"version": "1.2", "n": 3}
+
+
+def test_record_defaults_to_scan_origin() -> None:
+    with HistoryStore(":memory:") as store:
+        store.record(_report([]))
+        (scan,) = store.list_scans()
+        assert scan.origin == "scan"
+
+
+def test_origin_is_per_run_not_per_database(tmp_path) -> None:
+    """An imported run is tagged 'import'; an ordinary scan in the same
+    database keeps 'scan' — the UI badge has to tell them apart."""
+    with HistoryStore(tmp_path / "history.db") as store:
+        imported = store.record(_report([_finding()]), origin="import")
+        scanned = store.record(_report([]))
+        origins = {s.id: s.origin for s in store.list_scans()}
+        assert origins == {imported: "import", scanned: "scan"}
+
+
+def test_findings_for_module_returns_rows_newest_scan_first(tmp_path) -> None:
+    with HistoryStore(tmp_path / "history.db") as store:
+        older = store.record(_report([
+            _finding(module="cve", severity="high", summary="CVE-2020-1: overflow",
+                     key="cve:CVE-2020-1", data={"cve": {"id": "CVE-2020-1"}}),
+            _finding(module="bannerprobe", summary="not a CVE"),
+        ]))
+        newer = store.record(_report([
+            _finding(module="cve", severity="medium", summary="CVE-2024-9: second",
+                     key="cve:CVE-2024-9", data={"cve": {"id": "CVE-2024-9"}}),
+            _finding(module="cve", severity="low", port=None, summary="CVE-2024-8: no port",
+                     key="cve:CVE-2024-8", data={"cve": {"id": "CVE-2024-8"}}),
+        ]))
+        hits = store.findings_for_module("cve")
+        # Newest scan first, and only the module that was asked for: the
+        # bannerprobe row is not in here.
+        assert [h.scan_id for h in hits] == [newer, newer, older]
+        assert [h.summary for h in hits] == ["CVE-2024-9: second", "CVE-2024-8: no port",
+                                             "CVE-2020-1: overflow"]
+        # Severity comes from the row, not from a default: three distinct
+        # values in, three distinct values out.
+        assert [h.severity for h in hits] == ["medium", "low", "high"]
+        assert hits[0].host == "127.0.0.1"
+        assert hits[0].port == 22
+        assert hits[1].port is None
+        # data_json comes back raw and byte-identical to what was stored.
+        assert hits[0].data_json == '{"cve": {"id": "CVE-2024-9"}}'
+        assert store.findings_for_module("nonexistent") == []
 
 
 def test_env_var_redirects_the_database(tmp_path, monkeypatch) -> None:
@@ -294,6 +342,64 @@ def test_pre_key_database_is_migrated(tmp_path) -> None:
         # changed — everything after it diffs on key as usual.
         assert [f.key for f in diff.new] == ["bannerprobe:ok"]
         assert [f.key for f in diff.resolved] == [""]
+        # That database predates the origin column as well, so both
+        # migrations ran and the legacy run reads back as an ordinary scan.
+        assert store.list_scans()[0].origin == "scan"
+
+
+#: The schema as shipped in 0.3.0: findings keyed, but scans without origin.
+_PRE_ORIGIN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at REAL NOT NULL,
+    finished_at REAL NOT NULL,
+    n_targets INTEGER NOT NULL,
+    n_findings INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    module TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER,
+    summary TEXT NOT NULL,
+    key TEXT NOT NULL DEFAULT '',
+    data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS findings_scan_id ON findings(scan_id);
+"""
+
+
+def test_pre_origin_database_is_migrated(tmp_path) -> None:
+    """A database from before the origin column still opens, lists, records
+    and queries: its existing runs are ordinary scans."""
+    db = tmp_path / "preorigin.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(_PRE_ORIGIN_SCHEMA)
+    conn.execute(
+        "INSERT INTO scans (started_at, finished_at, n_targets, n_findings)"
+        " VALUES (?, ?, ?, ?)",
+        (1000.0, 1001.0, 1, 1),
+    )
+    conn.execute(
+        "INSERT INTO findings (scan_id, module, severity, host, port, summary, key, data_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (1, "cve", "high", "127.0.0.1", 80, "CVE-2024-1234: overflow", "cve:CVE-2024-1234",
+         '{"cve": {"id": "CVE-2024-1234"}}'),
+    )
+    conn.commit()
+    conn.close()
+
+    with HistoryStore(db) as store:
+        (legacy,) = store.list_scans()
+        assert legacy.origin == "scan"
+        imported = store.record(_report([]), origin="import")
+        origins = {s.id: s.origin for s in store.list_scans()}
+        assert origins == {legacy.id: "scan", imported: "import"}
+        (hit,) = store.findings_for_module("cve")
+        assert hit.scan_id == legacy.id
+        assert hit.data_json == '{"cve": {"id": "CVE-2024-1234"}}'
 
 
 def test_database_file_is_owner_only(tmp_path) -> None:

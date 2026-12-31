@@ -1,5 +1,5 @@
 """Scan history persistence (sqlite3) and scan-to-scan diff.
-Last updated: 2026-12-29 18:18
+Last updated: 2026-12-30 13:55
 
 What it is for:
     Every completed scan is recorded in a small sqlite3 database so the GUI
@@ -9,11 +9,15 @@ What it is for:
 Flow:
     HistoryStore(path=None) opens (creating parents on demand) the database
     at STEGOLINOPYPY_HISTORY_DB or ~/.stegolinopy/history.db. record()
-    stores one ScanReport as a scans row plus one findings row per finding;
-    list_scans() returns the newest runs; load_findings() reconstructs the
-    Finding objects; delete_scan() removes a run; scan_exists() checks
-    whether an id is recorded; diff() compares two runs by finding identity
-    (module, host, port, severity, key).
+    stores one ScanReport as a scans row plus one findings row per finding,
+    tagged with an origin ("scan" for a real run, "import" for findings
+    loaded from a JSON/PCAP file); list_scans() returns the newest runs;
+    load_findings() reconstructs the Finding objects; findings_for_module()
+    returns every stored finding of one module, each with its scan id and
+    raw data_json (the cross-scan CVE aggregate reads that); delete_scan()
+    removes a run; scan_exists() checks whether an id is recorded; diff()
+    compares two runs by finding identity (module, host, port, severity,
+    key).
 
 Threading:
     One connection (check_same_thread=False) guarded by a threading.Lock —
@@ -25,9 +29,10 @@ Scope:
     persisted (history is for comparison, not for re-analysis). The diff
     identity is language- and run-variance-neutral: it uses the
     machine-readable Finding.key, never the translated summary. Databases
-    from before the key column existed are migrated on open. The database
-    file is tightened to 0600 on every open, and the app's own directory to
-    0700 — recorded scans are recon data.
+    from before the key and origin columns existed are migrated on open,
+    so a legacy scan reads back as origin='scan'. The database file is
+    tightened to 0600 on every open, and the app's own directory to 0700 —
+    recorded scans are recon data.
 """
 # ------------------------------------------------------------------------------
 # Author         : mtsalamander
@@ -64,7 +69,8 @@ CREATE TABLE IF NOT EXISTS scans (
     started_at REAL NOT NULL,
     finished_at REAL NOT NULL,
     n_targets INTEGER NOT NULL,
-    n_findings INTEGER NOT NULL
+    n_findings INTEGER NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'scan'
 );
 CREATE TABLE IF NOT EXISTS findings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,13 +97,18 @@ def default_db_path() -> Path:
 
 @dataclass(frozen=True, slots=True)
 class ScanRecord:
-    """One recorded scan run (metadata only; findings live in the table)."""
+    """One recorded scan run (metadata only; findings live in the table).
+
+    origin is how the run got recorded: "scan" for a real scan, "import"
+    for findings loaded from a JSON/PCAP file.
+    """
 
     id: int
     started_at: float
     finished_at: float
     n_targets: int
     n_findings: int
+    origin: str = "scan"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +117,23 @@ class ScanDiff:
 
     new: list[Finding]
     resolved: list[Finding]
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleFinding:
+    """One stored finding, as raw as the database holds it.
+
+    Carries the scan id so a cross-scan aggregate (the CVE dashboard) can
+    tell which run a detection came from; data_json is deliberately
+    unparsed — interpreting it belongs to the caller that knows the module.
+    """
+
+    scan_id: int
+    host: str
+    port: int | None
+    severity: str
+    summary: str
+    data_json: str
 
 
 def _identity(finding: Finding) -> tuple[str, str, int | None, str, str]:
@@ -139,7 +167,11 @@ def _select(findings: list[Finding], wanted: Counter) -> list[Finding]:
 
 
 class HistoryStore:
-    """sqlite3-backed scan history: record, list, load, delete, diff."""
+    """sqlite3-backed scan history: record, list, load, delete, diff.
+
+    findings_for_module() reads one module's rows across every recorded
+    scan — the raw material of the web app's CVE aggregate.
+    """
 
     def __init__(self, path: str | Path | None = None) -> None:
         self._path = Path(path) if path is not None else default_db_path()
@@ -173,6 +205,11 @@ class HistoryStore:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(findings)")}
         if "key" not in columns:
             conn.execute("ALTER TABLE findings ADD COLUMN key TEXT NOT NULL DEFAULT ''")
+        # Same for the scans origin column: every pre-existing run predates
+        # it, so legacy rows read back as origin='scan' — which is the truth.
+        scan_columns = {row["name"] for row in conn.execute("PRAGMA table_info(scans)")}
+        if "origin" not in scan_columns:
+            conn.execute("ALTER TABLE scans ADD COLUMN origin TEXT NOT NULL DEFAULT 'scan'")
         conn.commit()
         if persistent:
             # Recorded scans are recon data (hosts, ports, banners): tighten
@@ -184,15 +221,20 @@ class HistoryStore:
                 logger.warning("history: could not tighten database permissions: %s", exc)
         return conn
 
-    def record(self, report: ScanReport, started_at: float | None = None) -> int:
-        """Store one completed scan; returns its scan id."""
+    def record(self, report: ScanReport, started_at: float | None = None,
+               origin: str = "scan") -> int:
+        """Store one completed scan; returns its scan id.
+
+        origin tags the run's provenance: "scan" for a real run, "import"
+        for findings loaded from a JSON/PCAP file.
+        """
         started = time.time() if started_at is None else started_at
         finished = time.time()
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO scans (started_at, finished_at, n_targets, n_findings)"
-                " VALUES (?, ?, ?, ?)",
-                (started, finished, len(report.targets), len(report.findings)),
+                "INSERT INTO scans (started_at, finished_at, n_targets, n_findings,"
+                " origin) VALUES (?, ?, ?, ?, ?)",
+                (started, finished, len(report.targets), len(report.findings), origin),
             )
             scan_id = int(cur.lastrowid or 0)
             self._conn.executemany(
@@ -219,7 +261,7 @@ class HistoryStore:
         """The newest scans first."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, started_at, finished_at, n_targets, n_findings"
+                "SELECT id, started_at, finished_at, n_targets, n_findings, origin"
                 " FROM scans ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
@@ -230,6 +272,7 @@ class HistoryStore:
                 finished_at=row["finished_at"],
                 n_targets=row["n_targets"],
                 n_findings=row["n_findings"],
+                origin=row["origin"],
             )
             for row in rows
         ]
@@ -250,6 +293,30 @@ class HistoryStore:
                 summary=row["summary"],
                 key=row["key"],
                 data=json.loads(row["data_json"]),
+            )
+            for row in rows
+        ]
+
+    def findings_for_module(self, module: str) -> list[ModuleFinding]:
+        """Every stored finding of one module, newest scan first.
+
+        Backs the cross-scan CVE aggregate; the raw data_json comes back
+        unparsed so this layer stays module-agnostic.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT scan_id, host, port, severity, summary, data_json"
+                " FROM findings WHERE module = ? ORDER BY scan_id DESC, id",
+                (module,),
+            ).fetchall()
+        return [
+            ModuleFinding(
+                scan_id=row["scan_id"],
+                host=row["host"],
+                port=row["port"],
+                severity=row["severity"],
+                summary=row["summary"],
+                data_json=row["data_json"],
             )
             for row in rows
         ]
