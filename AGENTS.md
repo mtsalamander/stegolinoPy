@@ -22,7 +22,8 @@ src/stegolinopy/          # package (src layout)
 tests/                    # pytest suite
 web/                      # frontend SOURCE (Vite + React 19 + TS strict + Tailwind v4)
   index.html src/ ...
-docs/                     # README is at root; tutorial.md, web.md, example_usage.md
+docs/                     # README is at root; tutorial.md, getting_started.md, web.md,
+                          #   example_usage.md, img/, make_images.py
 scripts/                  # build_pyz.py, capture_tutorial_screenshots.py
 ```
 

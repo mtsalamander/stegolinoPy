@@ -106,7 +106,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .              # or: pip install -e ".[gui]" / ".[dev]"
 ```
 
-Four console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`.
+Five console commands become available: `stegolinopy`, `stegolinopy-gui`, `stegolinopy-flow`, `stegolinopy-analysis`, `stegolinopy-web`.
 `python -m stegolinopy` runs the same CLI entry point (it is also what the single-file zipapp built by
 `scripts/build_pyz.py` dispatches into — zero-install distribution: one `.pyz` file, nothing but
 Python 3.10+). The OSI teaching window has no console script — start it with `python -m stegolinopy.gui_osi`
@@ -228,8 +228,8 @@ accidentally probing the public internet. In `private` mode "private/reserved" m
 loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`), carrier-grade NAT
 (`100.64/10`), documentation/test nets (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`),
 multicast/reserved (`224/4`, `240/4`, `ff00::/8`), and IPv6 unique-local (`fc00::/7`).
-Hostnames are always allowed (you can't tell until DNS resolves). Blocked targets abort
-with exit code 2:
+Hostnames are deliberately not accepted — resolve them to IP addresses first. Blocked
+targets abort with exit code 2:
 
 ```bash
 $ stegolinopy 8.8.8.8 -p 53
@@ -300,7 +300,7 @@ stegolinopy-gui
 | 3 | **Inputs** | Enter targets in the single **Range** field, a port list, timeout, concurrency — every field validates its content before anything starts (timeout 0.1–60.0 s, concurrency 1–4096, ports 0–65535) and a hover tooltip explains what it accepts |
 | 4 | **Range field** | The single **Range** input takes the whole scan target: a start-end range (`10.0.0.1-10.0.0.50`), a CIDR (`10.0.0.0/24`), or a single IP — the engine expands it to the smallest set of CIDR blocks (IPv4/IPv6, endpoint order self-corrects, no CIDR math needed); one range covers at most 65,536 addresses |
 | 5 | **Scan restriction** | Segmented control: **Private only** (default) / **Public only** / **Any** — mirrors the CLI `--scan-range` flag; public-IP scans ask for confirmation |
-| 6 | **Port presets** | One click fills the ports field: **Top ports** (57 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
+| 6 | **Port presets** | One click fills the ports field: **Top ports** (58 well-known), **Well-known (1-1024)**, **All ports** (1-65535, concurrency-bounded), **Custom**. Beside them, **Timing templates**: pick a named timeout+concurrency preset (**fast** / **balanced** / **patient**, plus your own saved ones) to apply it to both spinboxes; 💾 saves the current pair as a new template, 🗑 deletes a user template |
 | 7 | **Modules** | Checkboxes are generated from the registry — tick only what you need |
 | 8 | **Buttons** | Scan form: `▶ Start Scan`, `⏹ Stop`, `🧪 Self-Test`. Toolbar: `Export JSON`, `Export PCAP`, `Export CSV`, `Export HTML`, `Import JSON`, `Import PCAP`. Tools tab: `🧪 Run Tests`, `🧩 OSI Model`. Brand bar: `🌗` theme toggle, the language picker and the clickable mascot |
 | 9 | **Findings tables** | **Protocol Findings** (Scan tab: severity, module, **OSI Layer** (L4/L7/...), target, summary, **Capture** (bytes seen), **Frames** (TCP segments), **Timing** (probe duration)) holds every non-CVE finding; the **CVEs** table (severity, CVE ID, CVSS score, status, summary) lives on the CVE tab — CVE findings appear only there. Click a column header to sort; click a header to learn what it means. Rows light up under the pointer. The **Filter** bar above the Scan-tab table live-narrows both tables (free text over every cell + severity dropdown + a **severity-chip dashboard**: one live count pill per level, click a pill to filter, click it again to clear); right-click (or ctrl-click) a row for quick actions: analyze, copy, filter by severity/module/host |

@@ -159,7 +159,7 @@ docker compose down --volumes       # tear down, history volume included
 
 ## Contributing to the frontend
 
-Node 20+ is needed only for contributors; users just `pip install "stegolinopy[web]"`.
+Node ^20.19 or ≥ 22.12 is needed only for contributors (Vite 8's engine floor — and the E2E harness needs Node 22.4+); users just `pip install "stegolinopy[web]"`.
 
 ```bash
 cd web

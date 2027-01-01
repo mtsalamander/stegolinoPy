@@ -1,6 +1,6 @@
 # Security Policy
 
-Last updated: 2026-12-29 19:26
+Last updated: 2027-01-01 17:29
 
 ## Scope
 
@@ -49,5 +49,5 @@ a week.
 
 | Version | Supported |
 |---------|-----------|
-| 0.3.x   | yes       |
-| < 0.3   | no        |
+| 0.4.x   | yes       |
+| < 0.4   | no        |
