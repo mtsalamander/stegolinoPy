@@ -9,10 +9,14 @@
  * scan", once "scan history". One row per CVE per service is the dashboard's
  * cardinality (it answers "which CVEs has this installation ever recorded"),
  * and the live row wins because it carries the fresher facts.
+ *
+ * The record table is windowed through useVirtualRows; switching the
+ * severity badge resets the scroll, the way any filter change would.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type CveHit, type CveRecord, type FindingSummary } from "../api";
 import { describeApiError, useI18n, type Translate } from "../i18n";
+import { useVirtualRows } from "../state/useVirtualRows";
 import { SEV_TEXT } from "./FindingsTable";
 
 /** Badge order, high first — exactly the GUI's CveHeroBanner.SEVERITIES. */
@@ -247,6 +251,9 @@ export function CveView({ findings }: { findings: FindingSummary[] }) {
     severity === null ? rows : rows.filter((row) => row.severity === severity);
   const active = visible.find((row) => row.key === selected) ?? null;
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualRows(scrollRef, visible.length, severity);
+
   const headers = [
     t("cve_source_col"),
     t("cve.dialog.severity"),
@@ -286,62 +293,86 @@ export function CveView({ findings }: { findings: FindingSummary[] }) {
         </div>
       </div>
       {error !== null && <p className="text-sm text-danger">{error}</p>}
-      <div className="overflow-x-auto rounded-lg border border-edge">
+      <div
+        ref={scrollRef}
+        onScroll={virtual.onScroll}
+        className="max-h-[60vh] overflow-auto rounded-lg border border-edge"
+      >
         <table className="w-full border-collapse text-sm">
           <thead>
-            <tr className="border-b border-edge text-left text-xs text-muted">
+            <tr className="text-left text-xs text-muted">
               {headers.map((header) => (
-                <th key={header} scope="col" className="px-3 py-2 font-medium">
+                <th
+                  key={header}
+                  scope="col"
+                  className="sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[0_1px_0_0_var(--color-edge)]"
+                >
                   {header}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {visible.map((row) => (
-              <tr
-                key={row.key}
-                className={`cursor-pointer border-b border-edge/50 last:border-b-0 hover:bg-edge/40 focus-visible:outline-2 focus-visible:outline-accent ${
-                  row.key === selected ? "bg-accent-soft" : ""
-                }`}
-                tabIndex={0}
-                aria-selected={row.key === selected}
-                onClick={() => toggle(row.key)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    toggle(row.key);
-                  }
-                }}
-              >
-                <td className="px-3 py-1.5">
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-xs ${
-                      row.source === "live"
-                        ? "bg-accent-soft text-accent-bright"
-                        : "bg-edge/40 text-muted"
+            {virtual.topPad > 0 && (
+              <tr aria-hidden="true">
+                <td className="p-0" colSpan={6} style={{ height: virtual.topPad }} />
+              </tr>
+            )}
+            {visible.slice(virtual.start, virtual.end).map((row, offset) => {
+              const position = virtual.start + offset;
+              // The last rendered row drops its border: it would float above the spacer or double the container edge.
+              return (
+                <tr
+                  key={row.key}
+                  className={`h-9 cursor-pointer whitespace-nowrap hover:bg-edge/40 focus-visible:outline-2 focus-visible:outline-accent ${
+                    position === virtual.end - 1 ? "" : "border-b border-edge/50"
+                  } ${row.key === selected ? "bg-accent-soft" : ""}`}
+                  tabIndex={0}
+                  aria-selected={row.key === selected}
+                  onClick={() => toggle(row.key)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      toggle(row.key);
+                    }
+                  }}
+                >
+                  <td className="px-3 py-1.5">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-xs ${
+                        row.source === "live"
+                          ? "bg-accent-soft text-accent-bright"
+                          : "bg-edge/40 text-muted"
+                      }`}
+                    >
+                      {sourceText(row, t)}
+                    </span>
+                  </td>
+                  <td
+                    className={`px-3 py-1.5 ${
+                      SEV_TEXT[row.severity] ?? "text-ink"
                     }`}
                   >
-                    {sourceText(row, t)}
-                  </span>
-                </td>
-                <td
-                  className={`px-3 py-1.5 ${
-                    SEV_TEXT[row.severity] ?? "text-ink"
-                  }`}
-                >
-                  {row.severity}
-                </td>
-                <td className="px-3 py-1.5 text-ink">{row.hit?.id ?? DASH}</td>
-                <td className="px-3 py-1.5 text-ink">
-                  {scoreText(row.hit, t)}
-                </td>
-                <td className="px-3 py-1.5 text-muted">
-                  {orDash(row.hit?.status)}
-                </td>
-                <td className="px-3 py-1.5 text-muted">{row.summary}</td>
+                    {row.severity}
+                  </td>
+                  <td className="px-3 py-1.5 text-ink">{row.hit?.id ?? DASH}</td>
+                  <td className="px-3 py-1.5 text-ink">{scoreText(row.hit, t)}</td>
+                  <td className="px-3 py-1.5 text-muted">
+                    {orDash(row.hit?.status)}
+                  </td>
+                  <td className="px-3 py-1.5 text-muted">
+                    <div className="max-w-80 truncate" title={row.summary}>
+                      {row.summary}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {virtual.bottomPad > 0 && (
+              <tr aria-hidden="true">
+                <td className="p-0" colSpan={6} style={{ height: virtual.bottomPad }} />
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
         {hits !== null && visible.length === 0 && (

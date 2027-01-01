@@ -1,13 +1,17 @@
 /**
  * The device detail table: one row per discovered device with every known
  * fact, in the GUI's _TABLE_COLUMNS order, zebra-striped and selected in
- * lockstep with the graph. This file is also the home of the cell formatters
- * the graph's <title> tooltips reuse, so a row and its tooltip can never
+ * lockstep with the graph. Rows are windowed through useVirtualRows; the
+ * zebra parity follows the absolute row index, so the stripes never flicker
+ * at a window edge. This file is also the home of the cell formatters the
+ * graph's <title> tooltips reuse, so a row and its tooltip can never
  * disagree. Ports list bare numbers: the port/service-name lookup is
  * Python-side (services.lookup) and deliberately not exposed over REST.
  */
+import { useRef } from "react";
 import type { DeviceInfo } from "../api";
 import { useI18n, type Translate } from "../i18n";
+import { useVirtualRows } from "../state/useVirtualRows";
 
 /** The GUI's _TABLE_COLUMNS order, one column per known fact. */
 const COLUMNS = [
@@ -61,31 +65,50 @@ interface DevicesTableProps {
 
 export function DevicesTable({ devices, selected, onPick }: DevicesTableProps) {
   const { t } = useI18n();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualRows(scrollRef, devices.length);
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-edge">
+    <div
+      ref={scrollRef}
+      onScroll={virtual.onScroll}
+      className="max-h-[60vh] overflow-auto rounded-lg border border-edge"
+    >
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-edge text-left text-xs text-muted">
+          <tr className="text-left text-xs text-muted">
             {COLUMNS.map((column) => (
-              <th key={column} scope="col" className="px-3 py-2 font-medium">
+              <th
+                key={column}
+                scope="col"
+                className="sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[0_1px_0_0_var(--color-edge)]"
+              >
                 {t(`devices.col.${column}`)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {devices.map((device, position) => {
+          {virtual.topPad > 0 && (
+            <tr aria-hidden="true">
+              <td className="p-0" colSpan={COLUMNS.length} style={{ height: virtual.topPad }} />
+            </tr>
+          )}
+          {devices.slice(virtual.start, virtual.end).map((device, offset) => {
+            const position = virtual.start + offset;
             let rowTone = "";
             if (device.ip === selected) {
               rowTone = "bg-accent-soft";
             } else if (position % 2) {
               rowTone = "bg-edge/10";
             }
+            // The last rendered row drops its border: it would float above the spacer or double the container edge.
             return (
               <tr
                 key={device.ip}
-                className={`cursor-pointer border-b border-edge/50 last:border-b-0 hover:bg-edge/40 focus-visible:outline-2 focus-visible:outline-accent ${rowTone}`}
+                className={`h-9 cursor-pointer whitespace-nowrap hover:bg-edge/40 focus-visible:outline-2 focus-visible:outline-accent ${
+                  position === virtual.end - 1 ? "" : "border-b border-edge/50"
+                } ${rowTone}`}
                 tabIndex={0}
                 aria-selected={device.ip === selected}
                 onClick={() => onPick(device.ip)}
@@ -129,6 +152,11 @@ export function DevicesTable({ devices, selected, onPick }: DevicesTableProps) {
               </tr>
             );
           })}
+          {virtual.bottomPad > 0 && (
+            <tr aria-hidden="true">
+              <td className="p-0" colSpan={COLUMNS.length} style={{ height: virtual.bottomPad }} />
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

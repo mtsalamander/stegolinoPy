@@ -1,13 +1,16 @@
 /**
  * The findings table: a free-text filter over every cell, header-click
  * sorting, and row selection — each row keeps its original index so the
- * detail drawer can fetch it by REST index. The empty state distinguishes
+ * detail drawer can fetch it by REST index. Rows are windowed through
+ * useVirtualRows; the summary cell truncates with a title tooltip, the full
+ * text staying one click away in the drawer. The empty state distinguishes
  * "no scan yet", "the scan produced nothing", and "the filter matched
  * nothing", the same three strings the GUI uses.
  */
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useI18n } from "../i18n";
 import type { FindingSummary } from "../api";
+import { useVirtualRows } from "../state/useVirtualRows";
 
 export type SortKey = "module" | "target" | "severity" | "summary" | "osi";
 
@@ -120,6 +123,13 @@ export function FindingsTable({
     });
   }, [findings, filterText, severity, sort]);
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualRows(
+    scrollRef,
+    rows.length,
+    `${filterText}|${severity ?? ""}|${sort.key}|${sort.desc}`,
+  );
+
   let empty: string | null = null;
   if (rows.length === 0) {
     if (!hasJob) {
@@ -161,12 +171,19 @@ export function FindingsTable({
           </span>
         )}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-edge">
+      <div
+        ref={scrollRef}
+        onScroll={virtual.onScroll}
+        className="max-h-[60vh] overflow-auto rounded-lg border border-edge"
+      >
         <table className="w-full border-collapse text-sm">
           <thead>
-            <tr className="border-b border-edge text-left text-xs text-muted">
+            <tr className="text-left text-xs text-muted">
               {headers.map((header) => (
-                <th key={header.key} className="px-3 py-2 font-medium">
+                <th
+                  key={header.key}
+                  className="sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[0_1px_0_0_var(--color-edge)]"
+                >
                   <button
                     type="button"
                     className="hover:text-ink"
@@ -180,31 +197,47 @@ export function FindingsTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ finding, index }) => (
-              <tr
-                key={index}
-                className={`cursor-pointer border-b border-edge/50 last:border-b-0 hover:bg-edge/40 ${
-                  index === selectedIndex ? "bg-accent-soft" : ""
-                }`}
-                onClick={() => onSelect(index)}
-              >
-                <td className="px-3 py-1.5 text-ink">{finding.module}</td>
-                <td className="px-3 py-1.5 text-ink">
-                  {targetLabel(finding)}
-                </td>
-                <td
-                  className={`px-3 py-1.5 ${
-                    SEV_TEXT[finding.severity] ?? "text-ink"
-                  }`}
-                >
-                  {finding.severity}
-                </td>
-                <td className="px-3 py-1.5 text-muted">{finding.summary}</td>
-                <td className="px-3 py-1.5 text-muted">
-                  {finding.osi_layer ?? "—"}
-                </td>
+            {virtual.topPad > 0 && (
+              <tr aria-hidden="true">
+                <td className="p-0" colSpan={5} style={{ height: virtual.topPad }} />
               </tr>
-            ))}
+            )}
+            {rows.slice(virtual.start, virtual.end).map(({ finding, index }, offset) => {
+              const position = virtual.start + offset;
+              // The last rendered row drops its border: it would float above the spacer or double the container edge.
+              return (
+                <tr
+                  key={index}
+                  className={`h-9 cursor-pointer whitespace-nowrap hover:bg-edge/40 ${
+                    position === virtual.end - 1 ? "" : "border-b border-edge/50"
+                  } ${index === selectedIndex ? "bg-accent-soft" : ""}`}
+                  onClick={() => onSelect(index)}
+                >
+                  <td className="px-3 py-1.5 text-ink">{finding.module}</td>
+                  <td className="px-3 py-1.5 text-ink">{targetLabel(finding)}</td>
+                  <td
+                    className={`px-3 py-1.5 ${
+                      SEV_TEXT[finding.severity] ?? "text-ink"
+                    }`}
+                  >
+                    {finding.severity}
+                  </td>
+                  <td className="px-3 py-1.5 text-muted">
+                    <div className="max-w-80 truncate" title={finding.summary}>
+                      {finding.summary}
+                    </div>
+                  </td>
+                  <td className="px-3 py-1.5 text-muted">
+                    {finding.osi_layer ?? "—"}
+                  </td>
+                </tr>
+              );
+            })}
+            {virtual.bottomPad > 0 && (
+              <tr aria-hidden="true">
+                <td className="p-0" colSpan={5} style={{ height: virtual.bottomPad }} />
+              </tr>
+            )}
           </tbody>
         </table>
         {empty !== null && (
