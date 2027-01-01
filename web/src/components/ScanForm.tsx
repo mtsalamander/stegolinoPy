@@ -310,6 +310,7 @@ export function ScanForm({ activeJobId, jobRunning, onStarted }: ScanFormProps) 
           )}
           <button
             type="button"
+            id="scan-selftest"
             disabled={busy || testing}
             className="rounded-md border border-edge px-4 py-1.5 text-sm text-ink hover:border-accent hover:text-accent-bright disabled:opacity-50"
             onClick={() => void selfTest()}

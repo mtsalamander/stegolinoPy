@@ -12,6 +12,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
+      id="theme-toggle"
       aria-label={toLight ? t("web_theme_light") : t("web_theme_dark")}
       className="rounded-md border border-edge px-2 py-1 text-sm leading-none text-muted hover:border-accent hover:text-accent-bright"
       onClick={toggle}

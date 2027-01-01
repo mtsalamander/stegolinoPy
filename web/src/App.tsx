@@ -200,6 +200,7 @@ export default function App() {
           {auth.state === "ok" && (
             <button
               type="button"
+              id="web-logout"
               className="rounded-md border border-edge px-2 py-1 text-sm leading-none text-muted hover:border-accent hover:text-accent-bright"
               onClick={onSignOut}
             >
