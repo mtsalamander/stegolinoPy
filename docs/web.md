@@ -1,6 +1,6 @@
 # Web App — Architecture & Reference
 
-Last updated: 2026-12-31 20:33
+Last updated: 2027-01-01 15:25
 
 > **Private experimentation.** stegolinopy is a personal project for exploring Python's networking capabilities (stdlib core, optional extras). Use it solely on networks you own or are authorized to test.
 
@@ -169,4 +169,6 @@ npm run dev        # Vite dev server; /api and /ws proxy to a locally
 npm run build      # tsc && vite build → ../src/stegolinopy/web/static
 ```
 
-The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`, `tests/test_web_devices.py`, `tests/test_web_cve.py`, `tests/test_web_import.py`, `tests/test_web_selftest.py`) are hermetic and use real loopback fixtures — the lone injection is the self-test failure test's raising probe, because a genuine internal failure cannot be provoked on demand. Frontend tests (vitest), E2E runs, and table virtualization are still ahead — the suite today is the backend tests above.
+The build output (`index.html` + `assets/`) is **committed**: after any SPA change, run `npm run build` and commit both the source and the rebuilt assets — the wheel, the Docker image, and the tests all rely on them. Backend code satisfies the same gates as the rest of the repo (ruff, mypy strict, vulture, bandit — no `# type: ignore`); the web tests (`tests/test_web_api.py`, `tests/test_web_ws.py`, `tests/test_web_devices.py`, `tests/test_web_cve.py`, `tests/test_web_import.py`, `tests/test_web_selftest.py`) are hermetic and use real loopback fixtures — the lone injection is the self-test failure test's raising probe, because a genuine internal failure cannot be provoked on demand. Frontend tests run under vitest (jsdom) and cover the shared `useVirtualRows` hook's pure window math plus the tables' component behavior; the three unbounded tables (findings, devices, CVE hits) are virtualized through that hook — fixed 36px rows windowed into a bounded slice, with spacer rows carrying the skipped geometry and sticky headers — while the history table stays unwindowed because the backend caps it at 100 rows.
+
+End-to-end, `npm run test:e2e` runs a dependency-free CDP harness that spawns a real server and a headless Chrome and drives five scenarios through the SPA — the auth gate, all five tabs (with an exact 36px row-height check), theme persistence across a reload, the self-test probe, and logout. It needs no test dependencies: Node 22.4+ (the global `WebSocket`), a Chrome/Chromium binary, and Python with the `[web]` extra. `STEGOLINOPY_PYTHON` and `STEGOLINOPY_E2E_CHROME` override the interpreter and browser defaults; CI runs the suite as its own job.

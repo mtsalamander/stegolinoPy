@@ -5,6 +5,24 @@ All notable changes to stegolinopy are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Virtualized the three unbounded tables — findings, devices, and CVE
+  hits — through a shared `useVirtualRows` hook: fixed 36px rows
+  windowed into a bounded slice with sticky headers and spacer rows
+  carrying the skipped geometry, so a long scan never renders
+  thousands of rows at once; the history table stays unwindowed (the
+  backend caps it at 100 rows)
+- A dependency-free CDP end-to-end harness (`web/e2e/`,
+  `npm run test:e2e`): spawns a real server and headless Chrome, seeds
+  fixture history through the import API, and drives five scenarios
+  over the DevTools protocol — auth gate, tabs with an exact 36px
+  row-height check, theme persistence, the self-test probe, and
+  logout — with any page-side console error failing the run; CI runs
+  it as its own job
+
 ## [0.4.0] - 2026-12-31
 
 ### Added
